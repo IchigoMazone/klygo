@@ -30,7 +30,8 @@ from PIL import Image
 import psutil
 import torch
 
-from klygo import files, media, models, outputs
+from klygo import files, media, models
+from klygo.models.detection import results as outputs
 
 MODES = ("raw-non-stream", "raw-stream", "native-non-stream", "native-stream",
          "managed-non-stream", "managed-stream")

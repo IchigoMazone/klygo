@@ -34,10 +34,20 @@ Focused guides:
    Manages lifecycle state (`LOADING`, `READY`), `metadata`, `details`, `flags`, call-local runtime parameter overrides (`_use_metadata`), Rich terminal inspection (`info()`).
 2. **Layer 2 — Task Engine ([`Detector`](api/Detector.md) in `detection/base.py`)**:
    Implements the complete object-detection pipeline (`predict()`, backend-owned Ultralytics inference via `native=True`, compact materialized results via `packed=True`, streaming via `stream=True`, coordinate restoration, benchmarking, persistence, and lifecycle controls) and uses lazy accelerator lifecycle helpers in `models/runtime`. Built-in wrappers own native inference and conversion; custom wrappers can implement `forward` directly.
-3. **Layer 3 — Concrete & Application Wrappers (`detection/*.py` & custom subclasses)**:
+3. **Layer 3 — Concrete & Application Wrappers (`detection/detectors/*.py` & custom subclasses)**:
    Before `forward()` runs, `predict()` resolves priority names and `<group>_` prefixes into `self.metadata`. Wrappers then read visible `model_config`, `processor_config`, and `post_config` dictionaries, call the native model explicitly, format its output, and call `outputs.build_detections()`. This keeps routing and model behavior editable in every backend.
 
 See [native execution and compatibility](execution/README.md) for the optional prediction-session hook, module responsibilities and preserved legacy helpers.
+
+### Native architectures and additional VLMs
+
+- [`TorchTinyYOLOV2Detect`](api/TorchTinyYOLOV2Detect.md): Tiny YOLOv2 built only with torch.nn.
+- [`KerasTinyYOLOV2Detect`](api/KerasTinyYOLOV2Detect.md): the same architecture built only with keras.layers.
+- [`Florence2Detect`](api/Florence2Detect.md): Florence-2 generation, box detection and phrase grounding.
+
+The two native architecture entries require a compatible trained checkpoint for
+useful predictions; their defaults build random weights. See the
+[native architecture guide](execution/native-architectures.md) for loading and verification limits.
 
 ### Supported Backend Families
 
@@ -84,7 +94,7 @@ See [native execution and compatibility](execution/README.md) for the optional p
 | **Export a loaded model's Klygo configuration** | [`BaseModel.export()`](api/BaseModel.md) | `path = detector.export("artifacts/model.json")` |
 | **Export a registry entry without loading weights** | [`models.export()`](api/export.md) | `path = models.export("ultralytics/yolo11n.pt", "artifacts/yolo.json")` |
 | **Save using the backend** | [Native model persistence](api/Detector.md#native-model-persistence) | `detector.model.save("model.pt")` for Ultralytics |
-| **Set or inspect the default backend environment** | [`set_backend()`](api/set_backend.md) / [`get_backend()`](api/get_backend.md) | `models.set_backend("Keras", engine="torch")` |
+| **Inspect the default backend environment** | [`get_backend()`](api/get_backend.md) | `models.get_backend()` |
 | **Silence noisy framework logs and warnings** | [`suppress_warnings()`](api/suppress_warnings.md) | `with models.suppress_warnings(): ...` |
 
 </details>
@@ -112,7 +122,6 @@ See [native execution and compatibility](execution/README.md) for the optional p
 | [`load(model, **kwargs)`](api/load.md) | Resolve and instantiate a model from exported JSON, metadata, `Config`, a registry name, or an in-memory module. Weight files and directories are rejected. | [Run](../../examples/models/load.py) |
 | [`export(model, output_path="config.json", ...)`](api/export.md) | Resolve a registered model name and write its configuration without loading weights. | [Run](../../examples/models/export.py) |
 | [`configure(model_id, ...)`](api/configure.md) | Bind a `model_id`, `implementation` class, and parameter overrides to a validated metadata schema. | [Run](../../examples/models/configure.py) |
-| [`set_backend(backend, engine=None)`](api/set_backend.md) | Configure `KLYGO_BACKEND` and optional `KERAS_BACKEND` environment variables. | [Run](../../examples/models/set_backend.py) |
 | [`get_backend()`](api/get_backend.md) | Return the active `KLYGO_BACKEND` environment setting or `"auto"`. | [Run](../../examples/models/get_backend.py) |
 
 </details>
@@ -164,7 +173,8 @@ from torchvision.models.detection import (
     fasterrcnn_mobilenet_v3_large_fpn,
 )
 from torchvision.transforms.functional import pil_to_tensor
-from klygo import models, outputs, utils
+from klygo import models, utils
+from klygo.models.detection import results as outputs
 
 
 class TorchvisionFasterRCNN(models.Detector):
@@ -209,7 +219,8 @@ class TorchvisionFasterRCNN(models.Detector):
 import numpy as np
 import keras
 import keras_hub
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class KerasHubDFineDetector(models.Detector):
@@ -257,7 +268,8 @@ class KerasHubDFineDetector(models.Detector):
 
 ```python
 from ultralytics import YOLO
-from klygo import models, outputs, utils
+from klygo import models, utils
+from klygo.models.detection import results as outputs
 
 
 class CustomUltralyticsDetector(models.Detector):
@@ -294,7 +306,8 @@ class CustomUltralyticsDetector(models.Detector):
 
 ```python
 from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
-from klygo import models, outputs, utils
+from klygo import models, utils
+from klygo.models.detection import results as outputs
 
 
 class CustomHFZeroShotDetector(models.Detector):
@@ -340,7 +353,8 @@ class CustomHFZeroShotDetector(models.Detector):
 <summary><b>Step 3 &amp; 4: Configure Schema and Load Any Custom Detector</b> <i>(Click to expand)</i></summary>
 
 ```python
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class MinimalDetector(models.Detector):
@@ -389,3 +403,9 @@ For a complete, real-image benchmark running **Ultralytics YOLOv8**, **Ultralyti
 Built-in KerasHub detection is available as `models.load("dfine_nano_coco")`.
 See the [Keras execution guide](execution/api/keras.md) for engine selection, native crop
 geometry, thresholds, and the runnable D-FINE example.
+
+Additional detection adapters expose Detectron2 Faster R-CNN, MMDetection RTMDet,
+TensorFlow SSD MobileNet V2, PaddleDetection PP-YOLOE+ S, KerasHub RetinaNet and
+KerasCV YOLOv8-M. Each registered entry constructs its named pretrained architecture.
+See [additional backends](execution/additional-backends.md) for installation,
+checkpoint configuration, examples and native output contracts.

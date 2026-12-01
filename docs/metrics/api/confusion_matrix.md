@@ -15,7 +15,8 @@ Dictionary: `labels`, `background_index`, and `matrix` as a list of count rows. 
 ## Example
 
 ```python
-from klygo import metrics, outputs, utils
+from klygo import metrics, utils
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9),

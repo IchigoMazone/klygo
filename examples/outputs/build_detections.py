@@ -2,7 +2,7 @@
 
 from PIL import Image
 
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 
 image = Image.new("RGB", (80, 60), "white")

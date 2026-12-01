@@ -7,7 +7,8 @@ from unittest.mock import patch
 from PIL import Image
 import torch
 
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 from klygo.models import detection
 
 _HAS_TORCHVISION = importlib.util.find_spec("torchvision") is not None
@@ -38,7 +39,7 @@ class TestFasterRCNN(unittest.TestCase):
     def test_registered_model_runs_through_torchvision_backend_on_cpu(self):
         native = FakeFasterRCNN()
         with patch(
-            "klygo.models.detection.faster_rcnn.fasterrcnn_mobilenet_v3_large_fpn",
+            "klygo.models.detection.detectors.torchvision_faster_rcnn.fasterrcnn_mobilenet_v3_large_fpn",
             return_value=native,
         ) as constructor:
             detector = models.load(

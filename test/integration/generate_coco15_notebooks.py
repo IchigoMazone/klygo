@@ -138,7 +138,7 @@ def notebook(class_id: int, class_name: str, source_id: int):
             lazy_image = media.load(image_path, verbose=False)[0]
             prepared = preprocessing.auto_orient()(lazy_image)
             result = model.predict(prepared, prompt=[TARGET_CLASS], verbose=False)[0]
-            assert isinstance(result, outputs.detect.Detection)
+            assert isinstance(result, outputs.Detection)
             result.transform(postprocessing.threshold(0.25), postprocessing.nms(0.5))
             result.transform(postprocessing.select(labels=[TARGET_CLASS]))
             tp, fp, fn = score_image(truth_by_id[image_id], result)

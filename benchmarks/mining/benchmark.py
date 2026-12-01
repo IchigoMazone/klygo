@@ -6,7 +6,8 @@ from time import perf_counter
 import numpy as np
 from PIL import Image
 
-from klygo import files, media, mining, outputs
+from klygo import files, media, mining
+from klygo.models.detection import results as outputs
 
 
 FRAMES = 64

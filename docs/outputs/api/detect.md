@@ -4,7 +4,7 @@ The module contains `Box`, `Detection`, `Detections`, and `build_detections`.
 
 ```python
 from PIL import Image
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 image = Image.new("RGB", (80, 60), "white")
 box = outputs.Box([10, 10, 40, 35], label="item", score=0.92)

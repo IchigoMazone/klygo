@@ -30,7 +30,7 @@ class TestManagedPipeline(unittest.TestCase):
         with patch.object(base, "_materialize_model_image", side_effect=lambda image, **kwargs: image), patch.object(
             base, "ThreadPoolExecutor", wraps=base.ThreadPoolExecutor
         ) as pool:
-            batches = list(base._prepared_batches(source, 4, 1, 1, backend="Ultralytics"))
+            batches = list(base._prepared_batches(source, 4, 1, 1, input_format="bgr"))
         self.assertEqual([image for part, _ in batches for image in part], list(range(12)))
         self.assertEqual(pool.call_count, 2)
 
@@ -47,7 +47,7 @@ class TestManagedPipeline(unittest.TestCase):
         with patch.object(base, "_materialize_model_image", side_effect=decode), patch.object(
             base, "ThreadPoolExecutor", wraps=base.ThreadPoolExecutor
         ) as pool:
-            batches = base._prepared_batches(VideoSource(range(12)), 4, 1, 1, backend="Ultralytics")
+            batches = base._prepared_batches(VideoSource(range(12)), 4, 1, 1, input_format="bgr")
             try:
                 self.assertEqual(next(batches), (list(range(4)), list(range(4))))
                 self.assertTrue(second_started.wait(2))
@@ -85,7 +85,7 @@ class TestManagedPipeline(unittest.TestCase):
 
         with patch.object(base, "_materialize_model_image", side_effect=decode):
             with self.assertRaisesRegex(ValueError, "decode failed"):
-                list(base._prepared_batches(VideoSource(source()), 4, 1, 1, backend="Ultralytics"))
+                list(base._prepared_batches(VideoSource(source()), 4, 1, 1, input_format="bgr"))
         self.assertTrue(closed.is_set())
 
     def test_default_video_batches_keep_reads_ordered_when_closed_early(self):
@@ -108,7 +108,7 @@ class TestManagedPipeline(unittest.TestCase):
             finally:
                 closed.set()
 
-        batches = base._prepared_batches(VideoSource(source()), 4, 1, 1, backend="Ultralytics")
+        batches = base._prepared_batches(VideoSource(source()), 4, 1, 1, input_format="bgr")
         part, pixels = next(batches)
         batches.close()
         self.assertEqual([image.frame_index for image in part], list(range(4)))
@@ -133,7 +133,7 @@ class TestManagedPipeline(unittest.TestCase):
         with patch.object(base, "Event", return_value=stopped), patch.object(
             base, "_materialize_model_image", side_effect=decode
         ):
-            batches = base._prepared_batches(VideoSource(range(12)), 4, 1, 1, backend="Ultralytics")
+            batches = base._prepared_batches(VideoSource(range(12)), 4, 1, 1, input_format="bgr")
             try:
                 self.assertEqual(next(batches)[0], list(range(4)))
                 self.assertTrue(second_started.wait(2))
@@ -152,7 +152,7 @@ class TestManagedPipeline(unittest.TestCase):
         images = [preprocessing.resize((10, 6))(
             media.LazyImage("unused.mp4", backend="opencv", frame_index=i, reader=reader)
         ) for i in range(8)]
-        batches = list(base._prepared_batches(VideoSource(images), 4, 1, 1, backend="Ultralytics"))
+        batches = list(base._prepared_batches(VideoSource(images), 4, 1, 1, input_format="bgr"))
         pixels = [image for _, part in batches for image in part]
         self.assertEqual([image.shape for image in pixels], [(6, 10, 3)] * 8)
         self.assertEqual([int(image[0, 0, 0]) for image in pixels], list(range(8)))
@@ -174,7 +174,7 @@ class TestManagedPipeline(unittest.TestCase):
     def test_default_prefetch_prepares_next_batch_during_inference(self):
         second_started = Event()
 
-        def decode(image):
+        def decode(image, input_format="pil"):
             if image == 1:
                 second_started.set()
             return image
@@ -203,7 +203,7 @@ class TestManagedPipeline(unittest.TestCase):
                     finally:
                         closed.set()
 
-                with patch.object(base, "_materialize_model_image", side_effect=lambda image: image):
+                with patch.object(base, "_materialize_model_image", side_effect=lambda image, input_format="pil": image):
                     batches = base._prepared_batches(source(), 1, workers, prefetch)
                     self.assertEqual(next(batches), ([0], [0]))
                     batches.close()
@@ -220,7 +220,7 @@ class TestManagedPipeline(unittest.TestCase):
             finally:
                 closed.set()
 
-        def decode(image):
+        def decode(image, input_format="pil"):
             if image == 1:
                 raise ValueError("decode failed")
             return image
@@ -233,7 +233,7 @@ class TestManagedPipeline(unittest.TestCase):
     def test_single_batch_still_uses_parallel_workers(self):
         rendezvous = Event()
 
-        def decode(image):
+        def decode(image, input_format="pil"):
             if image == 1:
                 rendezvous.set()
             elif not rendezvous.wait(2):
@@ -255,7 +255,7 @@ class TestManagedPipeline(unittest.TestCase):
             finally:
                 closed.set()
 
-        with patch.object(base, "_materialize_model_image", side_effect=lambda image: image):
+        with patch.object(base, "_materialize_model_image", side_effect=lambda image, input_format="pil": image):
             batches = base._prepared_batches(source(), 2, 4, 2)
             self.assertEqual(next(batches), ([0, 1], [0, 1]))
             batches.close()
@@ -275,7 +275,7 @@ class TestManagedPipeline(unittest.TestCase):
                 finally:
                     closed.set()
 
-            def decode(image):
+            def decode(image, input_format="pil"):
                 if image == 1:
                     raise ValueError("decode failed")
                 return image
@@ -302,7 +302,7 @@ class TestManagedPipeline(unittest.TestCase):
             reader = Reader()
             originals = [media.LazyImage(path, backend="opencv", frame_index=i, reader=reader) for i in range(8)]
             images = [preprocessing.resize((10, 6))(image) for image in originals]
-            batches = list(base._prepared_batches(images, 3, 4, 2, backend="Ultralytics"))
+            batches = list(base._prepared_batches(images, 3, 4, 2, input_format="bgr"))
             self.assertEqual([index for index, _ in reads], list(range(8)))
             self.assertTrue(all(name.startswith("klygo-source") for _, name in reads))
             prepared = [image for _, part in batches for image in part]
@@ -315,7 +315,7 @@ class TestManagedPipeline(unittest.TestCase):
         image = media.LazyImage("unused.mp4", backend="opencv", frame_index=0)
         pixels = np.zeros((12, 20, 3), dtype=np.uint8)
         image._image = pixels
-        batches = list(base._prepared_batches([image], 1, 2, 1, backend="Ultralytics"))
+        batches = list(base._prepared_batches([image], 1, 2, 1, input_format="bgr"))
         self.assertIs(image._image, pixels)
         self.assertIs(batches[0][1][0], pixels)
 
@@ -396,7 +396,7 @@ class TestManagedPipeline(unittest.TestCase):
         pixels = np.zeros((6, 10, 3), dtype=np.uint8)
         pixels[:, :, 0] = 123
         image = Image.fromarray(pixels)
-        prepared = base._materialize_model_image(image, backend="Ultralytics")
+        prepared = base._materialize_model_image(image, input_format="bgr")
         np.testing.assert_array_equal(prepared, pixels[:, :, ::-1])
         self.assertTrue(prepared.flags.c_contiguous)
         np.testing.assert_array_equal(np.asarray(image), pixels)
@@ -407,7 +407,7 @@ class TestManagedPipeline(unittest.TestCase):
         boxes = np.array([[1, 2, 8, 9]], dtype=np.float32)
         scores = np.array([0.9], dtype=np.float32)
         ids = np.array([0], dtype=np.int32)
-        from klygo.outputs import detect
+        from klygo.models.detection import results as detect
 
         with patch.object(detect, "_coords", side_effect=AssertionError("slow box path")):
             frame = detector._pack_detection(
@@ -421,11 +421,14 @@ class TestManagedPipeline(unittest.TestCase):
         self.assertGreater(frame.scores[0], 0.8)
 
     def test_native_yolo_does_not_forward_loading_weights(self):
-        detector = models.Detector(backend="Ultralytics", model_id="yolov8n.pt")
-        detector.names = {0: "object"}
-        options = detector._native_runtime_options(
-            {"model": {"weights": "checkpoint.pt", "imgsz": 320}, "post": {}}, None
-        )
+        class StubNativeDetector(models.Detector):
+            def predict_native(self, source, prompt=None, *, metadata=None, verbose=True, **kwargs):
+                opts = dict((metadata or {}).get("model", {}))
+                opts.pop("weights", None)
+                return opts
+
+        detector = StubNativeDetector(metadata={"flags": {"model": True, "post": False}, "model": {"weights": "checkpoint.pt", "imgsz": 320}, "post": {}})
+        options = detector.predict([Image.new("RGB", (8, 8))], native=True, verbose=False)
         self.assertNotIn("weights", options)
         self.assertEqual(options["imgsz"], 320)
 
@@ -436,12 +439,12 @@ class TestManagedPipeline(unittest.TestCase):
         resolved, _ = utils.resolve_images(images, step=2, max_frames=2, stream=True, copy_pil=False)
         self.assertEqual(len(resolved), 2)
         with patch.object(base, "ThreadPoolExecutor", side_effect=AssertionError("pool spawned")):
-            batches = list(base._prepared_batches(resolved, 2, 1, 1, backend="Ultralytics"))
+            batches = list(base._prepared_batches(resolved, 2, 1, 1, input_format="bgr"))
         self.assertEqual(len(batches), 1)
         self.assertIs(batches[0][0][0], images[0])
         self.assertIs(batches[0][0][1], images[2])
 
-    def test_native_stream_returns_lazy_detections(self):
+    def test_native_stream_returns_raw_model_stream(self):
         from types import SimpleNamespace
 
         closed = Event()
@@ -467,34 +470,43 @@ class TestManagedPipeline(unittest.TestCase):
 
                 return gen() if stream else list(gen())
 
-        detector = models.Detector(backend="Ultralytics", metadata={"flags": {"model": False, "post": True}, "model": {}, "post": {"threshold": 0.25, "iou": 0.7}})
+        class NativeStreamDetector(models.Detector):
+            def predict_native(self, source, prompt=None, *, metadata=None, verbose=True, **kwargs):
+                stream = bool((metadata or {}).get("model", {}).get("stream", False))
+                return self.model.predict(source=source, stream=stream)
+
+        detector = NativeStreamDetector(metadata={"flags": {"model": True, "post": True}, "model": {}, "post": {"threshold": 0.25, "iou": 0.7}})
         detector.model = StreamBackend()
         detector.names = {0: "object"}
         result = detector.predict([Image.new("RGB", (8, 8))] * 3, native=True, model_stream=True, verbose=False)
-        self.assertTrue(result.is_stream)
         self.assertEqual(yielded, [])
-        first = next(iter(result))
-        self.assertEqual(first.frame_index, 0)
+        first = next(result)
         self.assertEqual(yielded, [0])
+        self.assertEqual(first.names, {0: "object"})
         result.close()
         self.assertTrue(closed.is_set())
 
-    def test_native_in_memory_pil_reuses_caller_image_without_to_pil(self):
+    def test_native_in_memory_pil_returns_raw_backend_output(self):
         from types import SimpleNamespace
 
         class Backend:
             names = {0: "object"}
 
             def predict(self, source=None, stream=False, **options):
-                return [SimpleNamespace(orig_img=np.zeros((8, 8, 3), dtype=np.uint8), path="image0.jpg", names=self.names, boxes=None, speed={}) for _ in source]
+                return [SimpleNamespace(orig_img=source[0], path="image0.jpg", names=self.names, boxes=None, speed={})]
 
-        detector = models.Detector(backend="Ultralytics", metadata={"flags": {"model": False, "post": True}, "model": {}, "post": {"threshold": 0.25, "iou": 0.7}})
+        class NativeDetector(models.Detector):
+            def predict_native(self, source, prompt=None, *, metadata=None, verbose=True, **kwargs):
+                return self.model.predict(source=source)
+
+        detector = NativeDetector(metadata={"flags": {"model": False, "post": True}, "model": {}, "post": {"threshold": 0.25, "iou": 0.7}})
         detector.model = Backend()
         detector.names = {0: "object"}
         img = Image.new("RGB", (8, 8))
         with patch.object(media, "to_pil", side_effect=AssertionError("redundant to_pil")):
             res = detector.predict([img], native=True, verbose=False)
-        self.assertIs(res[0]._source, img)
+        self.assertIsInstance(res, list)
+        self.assertIs(res[0].orig_img, img)
 
     def test_clone_value_isolates_nested_metadata_and_arrays(self):
         from klygo.models import utils

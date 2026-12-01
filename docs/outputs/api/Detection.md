@@ -16,7 +16,7 @@ frame.add_box([20, 30, 160, 190], label="car", score=0.9)
 ```
 
 ```python
-from klygo import outputs
+from klygo.models.detection import results as outputs
 frame = outputs.Detection([], source_id="sample", frame_index=0, image_size=(100, 80))
 frame.add_box([5, 5, 30, 25], label="car", score=0.8)
 frame.keep(["car"])

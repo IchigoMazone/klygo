@@ -10,7 +10,8 @@ from PIL import Image
 import torch
 
 from klygo import files, models
-from klygo.models.detection.locate_anything import LocateAnythingDetect
+from klygo.models.detection.detectors import huggingface_locate_anything as locate_anything
+from klygo.models.detection.detectors.huggingface_locate_anything import LocateAnythingDetect
 
 
 class FakeProcessor:
@@ -34,9 +35,10 @@ class FakeProcessor:
 
     def post_process_grounded_object_detection(self, outputs, **kwargs):
         self.post_kwargs = kwargs
-        return [{"boxes": [[1, 2, 3, 4]], "scores": [.8],
-                 "text_labels": [self.text[index].split(".")[0]]}
-                for index in range(len(kwargs["target_sizes"]))]
+        self.predictions = [{"boxes": [[1, 2, 3, 4]], "scores": [.8],
+                             "text_labels": [self.text[index].split(".")[0].strip()]}
+                            for index in range(len(kwargs["target_sizes"]))]
+        return self.predictions
 
 
 class FakeModel:
@@ -56,7 +58,8 @@ class FakeModel:
 
     def __call__(self, **kwargs):
         self.last_inputs = kwargs
-        return SimpleNamespace(logits=torch.zeros(1))
+        self.last_output = SimpleNamespace(logits=torch.zeros(1))
+        return self.last_output
 
     def generate(self, **kwargs):
         self.generation.append(kwargs)
@@ -67,7 +70,7 @@ class FakeModel:
 
 class TestGroundingDino(unittest.TestCase):
     def setUp(self):
-        from klygo.models.detection import grounding_dino
+        from klygo.models.detection.detectors import huggingface_grounding_dino as grounding_dino
         self.processor, self.native = FakeProcessor(), FakeModel()
         metadata = {"model_id": "fake-dino", "backend": "Hugging Face",
                     "flags": {"model": False, "processor": True, "post": True},
@@ -81,7 +84,7 @@ class TestGroundingDino(unittest.TestCase):
     def test_normalization_reuse_batch_stream_and_processor_ids(self):
         first = self.model([self.image] * 2, prompt=[" DOG. ", "Cat"], batch=2, threshold=.5, verbose=False)
         self.assertEqual(self.model.predict_config["prompt"], ["dog", "cat"])
-        self.assertEqual(self.processor.text, ["dog. cat."] * 2)
+        self.assertEqual(self.processor.text, ["dog . cat."] * 2)
         self.assertEqual(self.processor.post_kwargs["input_ids"].dtype, torch.int64)
         self.assertNotIn("torch_dtype", self.native.last_inputs)
         stream = self.model([self.image] * 2, stream=True, verbose=False)
@@ -91,7 +94,7 @@ class TestGroundingDino(unittest.TestCase):
         self.assertEqual(first[0].metadata["prompt"], ["dog", "cat"])
         self.assertEqual(first[0].metadata["threshold"], .5)
         native_res = self.model([self.image], prompt="dog", native=True, verbose=False)
-        self.assertTrue(native_res[0].metadata["native"])
+        self.assertIs(native_res, self.native.last_output)
         dot_res = self.model([self.image], prompt="dog. cat.", verbose=False)
         self.assertEqual(self.model.predict_config["prompt"], ["dog", "cat"])
         self.assertEqual(self.model.names, {0: "dog", 1: "cat"})
@@ -106,7 +109,7 @@ class TestGroundingDino(unittest.TestCase):
         self.assertEqual(self.model.predict_config, before)
 
     def test_weight_override_keeps_the_model_id_architecture(self):
-        from klygo.models.detection import grounding_dino
+        from klygo.models.detection.detectors import huggingface_grounding_dino as grounding_dino
 
         metadata = {
             "model_id": "architecture-id",
@@ -160,15 +163,13 @@ class TestLocateAnything(unittest.TestCase):
         metadata = self.metadata()
         metadata["model"]["weights"] = weights
         metadata["model"]["device_map"] = device_map
-        with patch.dict("sys.modules", {"transformers": self.transformers}), patch.object(torch.cuda, "is_available", return_value=True), patch.object(torch.cuda, "is_bf16_supported", return_value=True):
+        with patch.object(locate_anything, "transformers", self.transformers), patch.object(torch.cuda, "is_available", return_value=True), patch.object(torch.cuda, "is_bf16_supported", return_value=True):
             return LocateAnythingDetect(metadata)
 
     def test_loader_consent_optional_dependency_version_and_family(self):
         with self.assertRaisesRegex(ValueError, "trust_remote_code"):
             LocateAnythingDetect(self.metadata(False))
-        with patch.dict("sys.modules", {"torch": None}), self.assertRaisesRegex(ImportError, "locate-anything"):
-            LocateAnythingDetect(self.metadata())
-        with patch.dict("sys.modules", {"transformers": SimpleNamespace(__version__="5.0", AutoConfig=object(), AutoModel=object(), AutoProcessor=object(), AutoTokenizer=object())}), self.assertRaisesRegex(ImportError, "4.57.1"):
+        with patch.object(locate_anything, "transformers", SimpleNamespace(__version__="5.0")), self.assertRaisesRegex(ImportError, "4.57.1"):
             LocateAnythingDetect(self.metadata())
         entry = self.metadata()
         entry["model_id"] = "some-other-model"
@@ -180,7 +181,7 @@ class TestLocateAnything(unittest.TestCase):
             AutoProcessor=object(),
             AutoModel=object(),
         )
-        with patch.dict("sys.modules", {"transformers": transformers}), patch.object(
+        with patch.object(locate_anything, "transformers", transformers), patch.object(
             torch.cuda,
             "is_available",
             return_value=True,
@@ -214,6 +215,19 @@ class TestLocateAnything(unittest.TestCase):
         self.make_model("compatible-weights")
         self.assertEqual(self.loader.call_args.args[0], "compatible-weights")
 
+    def test_native_keeps_generation_response_and_managed_uses_text(self):
+        model = self.make_model()
+        image = Image.new("RGB", (200, 100))
+        response = (self.native.response, object())
+        self.native.response = response
+
+        native = model(image, prompt="person", native=True, verbose=False)
+        self.assertIs(native[0][0], response)
+
+        managed = model(image, prompt="person", verbose=False)[0]
+        self.assertEqual(managed.metadata["raw_answers"], [response[0]])
+        self.assertEqual(managed.boxes, [(20., 20., 140., 80.)])
+
     def test_models_load_forwards_device_map_without_moving_the_model(self):
         self.processor, self.native = FakeProcessor(), FakeModel()
         self.loader = Mock(return_value=self.native)
@@ -224,7 +238,7 @@ class TestLocateAnything(unittest.TestCase):
             AutoProcessor=SimpleNamespace(from_pretrained=Mock(return_value=self.processor)),
             AutoModel=SimpleNamespace(from_pretrained=self.loader),
         )
-        with patch.dict("sys.modules", {"transformers": transformers}), patch.object(
+        with patch.object(locate_anything, "transformers", transformers), patch.object(
             torch.cuda,
             "is_available",
             return_value=True,

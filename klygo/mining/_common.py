@@ -19,7 +19,7 @@ import numpy as np
 from PIL import Image
 
 from klygo import files, media, preprocessing, validators
-from klygo.outputs import Detections
+from klygo.models.detection.results import Detections
 
 
 def _require(data: Detections) -> None:

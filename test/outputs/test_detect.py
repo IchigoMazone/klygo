@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
-from klygo import files, outputs, postprocessing
+from klygo import files, postprocessing
+from klygo.models.detection import results as outputs
 
 def frame(source_id="image-a", index=0, labels=("car", "person")):
     boxes = [outputs.Box([i, i, i + 5, i + 6], label=label, score=.9-i*.1, class_id=i)
@@ -689,10 +690,10 @@ class TestOutputs(unittest.TestCase):
         tracemalloc.start()
         frames = [
             outputs.Detection._from_arrays(
-                outputs.detect.np.array(raw_boxes, dtype=outputs.detect.np.float64),
-                outputs.detect.np.array(raw_scores, dtype=outputs.detect.np.float64),
-                outputs.detect.np.array([0 if i % 2 == 0 else 1 for i in range(10)], dtype=outputs.detect.np.int64),
-                outputs.detect.np.arange(10, dtype=outputs.detect.np.int64),
+                outputs.np.array(raw_boxes, dtype=outputs.np.float64),
+                outputs.np.array(raw_scores, dtype=outputs.np.float64),
+                outputs.np.array([0 if i % 2 == 0 else 1 for i in range(10)], dtype=outputs.np.int64),
+                outputs.np.arange(10, dtype=outputs.np.int64),
                 list(raw_labels),
                 source_id="video",
                 frame_index=idx,

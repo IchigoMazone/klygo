@@ -13,7 +13,8 @@ from matplotlib.figure import Figure
 import numpy as np
 from PIL import Image, ImageDraw
 
-from klygo import files, media, outputs, validators
+from klygo import files, media, validators
+from klygo.models.detection import results as outputs
 
 from ._render import _finalize_figure
 from .draw_bboxes import draw as _draw

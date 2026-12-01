@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from klygo import media, preprocessing as p
-from klygo.outputs.detect import Box, Detection, Detections
+from klygo.models.detection.results import Box, Detection, Detections
 
 
 def _image_path(tmp_path: Path, size=(100, 50)) -> Path:

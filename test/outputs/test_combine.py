@@ -1,6 +1,6 @@
 """Regression coverage for source-safe detection combination."""
 import unittest
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 
 def frame(identity="image", index=0, size=(100, 100), boxes=None):

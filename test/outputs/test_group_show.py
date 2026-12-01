@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from klygo import outputs, graphics
+from klygo import graphics
+from klygo.models.detection import results as outputs
 
 
 def collection():

@@ -7,7 +7,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 
-from klygo.outputs.detect import Box, Detection, Detections, _array_module
+from klygo.models.detection.results import Box, Detection, Detections, _array_module
 
 Result = Detection | Detections
 
@@ -214,6 +214,8 @@ def _filter_score(result: Result, minimum: float) -> None:
     def threshold_frame(frame: Detection) -> None:
         if len(frame._labels) == 0:
             frame._slice_keep([], "filter_boxes")
+            return
+        if frame.metadata.get("confidence_available") is False:
             return
         module = _array_module(frame.device)
         keep = module.flatnonzero(frame._scores >= minimum)

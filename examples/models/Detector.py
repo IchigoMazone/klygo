@@ -7,7 +7,8 @@ sys.path.pop(0)
 
 from PIL import Image
 
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class DemoDetector(models.Detector):

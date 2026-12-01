@@ -42,6 +42,6 @@ from klygo import models
 with patch.dict(os.environ, {}, clear=False):
     os.environ.pop("KLYGO_BACKEND", None)
     print("Default:", models.get_backend())
-    models.set_backend("Torchvision")
+    os.environ["KLYGO_BACKEND"] = "Torchvision"
     print("Configured:", models.get_backend())
 ```

@@ -13,30 +13,57 @@ from .base import BaseModel
 from . import utils
 from .detection.base import Detector
 
-__all__ = ["load", "export", "configure", "set_backend", "get_backend"]
+__all__ = ["load", "export", "configure", "get_backend"]
 
 CLASS_MAPPING = {
-    "DFineDetect": "klygo.models.detection.dfine.DFineDetect",
-    "klygo.models.detection.DFineDetect": "klygo.models.detection.dfine.DFineDetect",
-    "klygo.models.detection.dfine.DFineDetect": "klygo.models.detection.dfine.DFineDetect",
+    "TorchTinyYOLOV2Detect": "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect",
+    "klygo.models.detection.TorchTinyYOLOV2Detect": "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect",
+    "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect": "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect",
+    "KerasTinyYOLOV2Detect": "klygo.models.detection.detectors.keras_tiny_yolov2.KerasTinyYOLOV2Detect",
+    "klygo.models.detection.KerasTinyYOLOV2Detect": "klygo.models.detection.detectors.keras_tiny_yolov2.KerasTinyYOLOV2Detect",
+    "klygo.models.detection.detectors.keras_tiny_yolov2.KerasTinyYOLOV2Detect": "klygo.models.detection.detectors.keras_tiny_yolov2.KerasTinyYOLOV2Detect",
+    "Florence2Detect": "klygo.models.detection.detectors.huggingface_florence2.Florence2Detect",
+    "klygo.models.detection.Florence2Detect": "klygo.models.detection.detectors.huggingface_florence2.Florence2Detect",
+    "klygo.models.detection.detectors.huggingface_florence2.Florence2Detect": "klygo.models.detection.detectors.huggingface_florence2.Florence2Detect",
+    "KerasCVYOLOV8Detect": "klygo.models.detection.detectors.keras_cv_yolov8.KerasCVYOLOV8Detect",
+    "klygo.models.detection.KerasCVYOLOV8Detect": "klygo.models.detection.detectors.keras_cv_yolov8.KerasCVYOLOV8Detect",
+    "klygo.models.detection.detectors.keras_cv_yolov8.KerasCVYOLOV8Detect": "klygo.models.detection.detectors.keras_cv_yolov8.KerasCVYOLOV8Detect",
+    "KerasHubRetinaNetDetect": "klygo.models.detection.detectors.keras_hub_retinanet.KerasHubRetinaNetDetect",
+    "klygo.models.detection.KerasHubRetinaNetDetect": "klygo.models.detection.detectors.keras_hub_retinanet.KerasHubRetinaNetDetect",
+    "klygo.models.detection.detectors.keras_hub_retinanet.KerasHubRetinaNetDetect": "klygo.models.detection.detectors.keras_hub_retinanet.KerasHubRetinaNetDetect",
+    "PaddlePPYOLOEDetect": "klygo.models.detection.detectors.paddle_ppyoloe.PaddlePPYOLOEDetect",
+    "klygo.models.detection.PaddlePPYOLOEDetect": "klygo.models.detection.detectors.paddle_ppyoloe.PaddlePPYOLOEDetect",
+    "klygo.models.detection.detectors.paddle_ppyoloe.PaddlePPYOLOEDetect": "klygo.models.detection.detectors.paddle_ppyoloe.PaddlePPYOLOEDetect",
+    "TensorFlowSSDMobileNetV2Detect": "klygo.models.detection.detectors.tensorflow_ssd_mobilenet_v2.TensorFlowSSDMobileNetV2Detect",
+    "klygo.models.detection.TensorFlowSSDMobileNetV2Detect": "klygo.models.detection.detectors.tensorflow_ssd_mobilenet_v2.TensorFlowSSDMobileNetV2Detect",
+    "klygo.models.detection.detectors.tensorflow_ssd_mobilenet_v2.TensorFlowSSDMobileNetV2Detect": "klygo.models.detection.detectors.tensorflow_ssd_mobilenet_v2.TensorFlowSSDMobileNetV2Detect",
+    "MMDetRTMDetDetect": "klygo.models.detection.detectors.mmdet_rtmdet.MMDetRTMDetDetect",
+    "klygo.models.detection.MMDetRTMDetDetect": "klygo.models.detection.detectors.mmdet_rtmdet.MMDetRTMDetDetect",
+    "klygo.models.detection.detectors.mmdet_rtmdet.MMDetRTMDetDetect": "klygo.models.detection.detectors.mmdet_rtmdet.MMDetRTMDetDetect",
+    "Detectron2FasterRCNNDetect": "klygo.models.detection.detectors.detectron2_faster_rcnn.Detectron2FasterRCNNDetect",
+    "klygo.models.detection.Detectron2FasterRCNNDetect": "klygo.models.detection.detectors.detectron2_faster_rcnn.Detectron2FasterRCNNDetect",
+    "klygo.models.detection.detectors.detectron2_faster_rcnn.Detectron2FasterRCNNDetect": "klygo.models.detection.detectors.detectron2_faster_rcnn.Detectron2FasterRCNNDetect",
+    "DFineDetect": "klygo.models.detection.detectors.keras_hub_dfine.DFineDetect",
+    "klygo.models.detection.DFineDetect": "klygo.models.detection.detectors.keras_hub_dfine.DFineDetect",
+    "klygo.models.detection.detectors.keras_hub_dfine.DFineDetect": "klygo.models.detection.detectors.keras_hub_dfine.DFineDetect",
     "Detector": Detector,
-    "GroundingDinoDetect": "klygo.models.detection.grounding_dino.GroundingDinoDetect",
-    "YOLODetect": "klygo.models.detection.yolo.YOLODetect",
-    "YOLOWorldDetect": "klygo.models.detection.yolo_world.YOLOWorldDetect",
-    "LocateAnythingDetect": "klygo.models.detection.locate_anything.LocateAnythingDetect",
-    "FasterRCNNDetect": "klygo.models.detection.faster_rcnn.FasterRCNNDetect",
+    "GroundingDinoDetect": "klygo.models.detection.detectors.huggingface_grounding_dino.GroundingDinoDetect",
+    "YOLODetect": "klygo.models.detection.detectors.ultralytics_yolo.YOLODetect",
+    "YOLOWorldDetect": "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorldDetect",
+    "LocateAnythingDetect": "klygo.models.detection.detectors.huggingface_locate_anything.LocateAnythingDetect",
+    "FasterRCNNDetect": "klygo.models.detection.detectors.torchvision_faster_rcnn.FasterRCNNDetect",
     "klygo.models.detection.Detector": Detector,
     "klygo.models.detection.base.Detector": Detector,
-    "klygo.models.detection.GroundingDinoDetect": "klygo.models.detection.grounding_dino.GroundingDinoDetect",
-    "klygo.models.detection.YOLODetect": "klygo.models.detection.yolo.YOLODetect",
-    "klygo.models.detection.YOLOWorldDetect": "klygo.models.detection.yolo_world.YOLOWorldDetect",
-    "klygo.models.detection.LocateAnythingDetect": "klygo.models.detection.locate_anything.LocateAnythingDetect",
-    "klygo.models.detection.FasterRCNNDetect": "klygo.models.detection.faster_rcnn.FasterRCNNDetect",
-    "klygo.models.detection.grounding_dino.GroundingDinoDetect": "klygo.models.detection.grounding_dino.GroundingDinoDetect",
-    "klygo.models.detection.yolo.YOLODetect": "klygo.models.detection.yolo.YOLODetect",
-    "klygo.models.detection.yolo_world.YOLOWorldDetect": "klygo.models.detection.yolo_world.YOLOWorldDetect",
-    "klygo.models.detection.locate_anything.LocateAnythingDetect": "klygo.models.detection.locate_anything.LocateAnythingDetect",
-    "klygo.models.detection.faster_rcnn.FasterRCNNDetect": "klygo.models.detection.faster_rcnn.FasterRCNNDetect",
+    "klygo.models.detection.GroundingDinoDetect": "klygo.models.detection.detectors.huggingface_grounding_dino.GroundingDinoDetect",
+    "klygo.models.detection.YOLODetect": "klygo.models.detection.detectors.ultralytics_yolo.YOLODetect",
+    "klygo.models.detection.YOLOWorldDetect": "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorldDetect",
+    "klygo.models.detection.LocateAnythingDetect": "klygo.models.detection.detectors.huggingface_locate_anything.LocateAnythingDetect",
+    "klygo.models.detection.FasterRCNNDetect": "klygo.models.detection.detectors.torchvision_faster_rcnn.FasterRCNNDetect",
+    "klygo.models.detection.detectors.huggingface_grounding_dino.GroundingDinoDetect": "klygo.models.detection.detectors.huggingface_grounding_dino.GroundingDinoDetect",
+    "klygo.models.detection.detectors.ultralytics_yolo.YOLODetect": "klygo.models.detection.detectors.ultralytics_yolo.YOLODetect",
+    "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorldDetect": "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorldDetect",
+    "klygo.models.detection.detectors.huggingface_locate_anything.LocateAnythingDetect": "klygo.models.detection.detectors.huggingface_locate_anything.LocateAnythingDetect",
+    "klygo.models.detection.detectors.torchvision_faster_rcnn.FasterRCNNDetect": "klygo.models.detection.detectors.torchvision_faster_rcnn.FasterRCNNDetect",
 }
 
 _REGISTRY_CACHE: Optional[Dict[str, Any]] = None
@@ -466,12 +493,6 @@ def configure(
     base.setdefault("details", None)
     base.setdefault("priority", None)
     return utils.resolve_metadata(base, kwargs)
-
-def set_backend(backend: str, engine: Optional[str] = None) -> None:
-    """Set the default Klygo backend and optional Keras engine environment."""
-    os.environ["KLYGO_BACKEND"] = str(backend)
-    if engine is not None:
-        os.environ["KERAS_BACKEND"] = str(engine)
 
 def get_backend() -> str:
     """Return the configured backend, or ``"auto"`` when unset."""

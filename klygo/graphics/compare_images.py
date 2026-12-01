@@ -2,7 +2,8 @@
 from typing import Optional, Union
 from os import PathLike
 from PIL import Image, ImageDraw
-from klygo import media, outputs, validators
+from klygo import media, validators
+from klygo.models.detection import results as outputs
 from .draw_bboxes import draw as _draw
 from .show_image import show as _show
 

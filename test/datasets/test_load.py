@@ -6,8 +6,9 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from klygo import archive, config, datasets, files, media, outputs, metrics
-from klygo.outputs.detect import Detections
+from klygo import archive, config, datasets, files, media, metrics
+from klygo.models.detection import results as outputs
+from klygo.models.detection.results import Detections
 from test.datasets.test_api import TextPath, make_dataset
 
 

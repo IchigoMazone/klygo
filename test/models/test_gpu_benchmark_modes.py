@@ -46,7 +46,8 @@ class TestGpuBenchmarkModes(unittest.TestCase):
         for mode in ("native-stream","native-non-stream","managed-stream","managed-non-stream"):
             result = execute(detector,"yolo",None,mode,[Image.new("RGB",(8,8))],args)
             list(result)
-            result.close()
+            if hasattr(result, "close"):
+                result.close()
         self.assertEqual(detector.model.calls,[True,False,False,False])
         self.assertFalse(detector.metadata["model"]["stream"])
         self.assertFalse(detector.predict_config["model_stream"])

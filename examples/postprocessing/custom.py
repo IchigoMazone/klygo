@@ -1,6 +1,7 @@
 """Executable example for klygo.postprocessing.custom."""
 
-from klygo import outputs, postprocessing as post
+from klygo import postprocessing as post
+from klygo.models.detection import results as outputs
 
 frame = outputs.Detection(
     [

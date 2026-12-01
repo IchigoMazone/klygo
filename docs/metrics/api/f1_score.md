@@ -15,7 +15,8 @@ Dictionary: `f1`, `precision`, `recall`. When `precision + recall == 0`, `f1` re
 ## Example
 
 ```python
-from klygo import metrics, outputs
+from klygo import metrics
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9),

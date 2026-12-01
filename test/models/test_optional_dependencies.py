@@ -45,7 +45,8 @@ import builtins
 import sys
 
 blocked_roots = {
-    "jax", "keras", "keras_hub", "tensorflow", "torch", "torchvision", "transformers", "ultralytics"
+    "jax", "keras", "keras_hub", "tensorflow", "torch", "torchvision", "transformers", "ultralytics",
+    "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv"
 }
 real_import = builtins.__import__
 
@@ -74,7 +75,8 @@ assert not blocked_roots.intersection(sys.modules)
 import sys
 import klygo.models
 
-frameworks = {"jax", "keras", "tensorflow", "torch", "torchvision", "transformers", "ultralytics"}
+frameworks = {"jax", "keras", "tensorflow", "torch", "torchvision", "transformers", "ultralytics",
+              "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv"}
 assert not frameworks.intersection(sys.modules), frameworks.intersection(sys.modules)
 '''
         completed = subprocess.run(
@@ -89,9 +91,10 @@ assert not frameworks.intersection(sys.modules), frameworks.intersection(sys.mod
     def test_missing_model_extras_raise_actionable_errors(self):
         script = r'''
 import builtins
-from klygo.models import _compat as common
+import importlib
 
-blocked_roots = {"jax", "keras", "tensorflow", "torch"}
+blocked_roots = {"keras", "keras_hub", "tensorflow", "torch", "torchvision", "transformers", "ultralytics",
+                 "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv"}
 real_import = builtins.__import__
 
 def block_optional(name, globals=None, locals=None, fromlist=(), level=0):
@@ -100,18 +103,27 @@ def block_optional(name, globals=None, locals=None, fromlist=(), level=0):
     return real_import(name, globals, locals, fromlist, level)
 
 builtins.__import__ = block_optional
-for backend, extra in (
-    ("Hugging Face", "klygo[transformers]"),
-    ("Torchvision", "klygo[torchvision]"),
-    ("Ultralytics", "klygo[ultralytics]"),
-    ("KerasHub", "klygo[keras-hub]"),
+for module_name, extra in (
+    ("klygo.models.detection.detectors.torch_tiny_yolov2", "klygo[torch]"),
+    ("klygo.models.detection.detectors.keras_tiny_yolov2", "klygo[keras]"),
+    ("klygo.models.detection.detectors.huggingface_florence2", "klygo[florence2]"),
+    ("klygo.models.detection.detectors.huggingface_grounding_dino", "klygo[transformers]"),
+    ("klygo.models.detection.detectors.torchvision_faster_rcnn", "klygo[torchvision]"),
+    ("klygo.models.detection.detectors.ultralytics_yolo", "klygo[ultralytics]"),
+    ("klygo.models.detection.detectors.huggingface_locate_anything", "klygo[locate-anything]"),
+    ("klygo.models.detection.detectors.detectron2_faster_rcnn", "Detectron2"),
+    ("klygo.models.detection.detectors.mmdet_rtmdet", "MMDetection"),
+    ("klygo.models.detection.detectors.tensorflow_ssd_mobilenet_v2", "tensorflow"),
+    ("klygo.models.detection.detectors.paddle_ppyoloe", "PaddleDetection"),
+    ("klygo.models.detection.detectors.keras_hub_retinanet", "keras-hub"),
+    ("klygo.models.detection.detectors.keras_cv_yolov8", "keras-cv"),
 ):
     try:
-        common.current_device(None, backend=backend)
+        importlib.import_module(module_name)
     except ImportError as exc:
-        assert extra in str(exc), (backend, str(exc))
+        assert extra in str(exc), (module_name, str(exc))
     else:
-        raise AssertionError(f"{backend} did not report its missing extra")
+        raise AssertionError(f"{module_name} did not report its missing extra")
 '''
         completed = subprocess.run(
             [sys.executable, "-c", script],

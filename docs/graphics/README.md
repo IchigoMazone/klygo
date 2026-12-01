@@ -18,7 +18,7 @@ Local Tutorial Notebooks (`tutorials/graphics/`, 1-to-1 with `klygo/graphics/` s
 <details open>
 <summary><b>Non-destructive rendering, adaptive backends, and dataset inspection</b> <i>(Click to expand or collapse)</i></summary>
 
-`klygo.graphics` separates visual presentation into four focused submodules that interoperate with `klygo.media`, `klygo.outputs`, and `klygo.datasets`:
+`klygo.graphics` separates visual presentation into four focused submodules that interoperate with `klygo.media`, `klygo.models.detection.results`, and `klygo.datasets`:
 
 | Submodule | Primary API | Input / Output Representation | Key Architectural Behavior |
 | :--- | :--- | :--- | :--- |

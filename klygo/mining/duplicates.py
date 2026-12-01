@@ -15,7 +15,7 @@ from typing import Any
 import numpy as np
 
 from klygo import files
-from klygo.outputs import Detections
+from klygo.models.detection.results import Detections
 from klygo import validators
 from klygo.utils.progress import _iter_progress
 

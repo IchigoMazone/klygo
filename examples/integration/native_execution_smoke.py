@@ -21,7 +21,8 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import numpy as np
 from PIL import Image
 
-from klygo import files, media, models, outputs, graphics
+from klygo import files, media, models, graphics
+from klygo.models.detection import results as outputs
 
 
 class HuggingFaceDetector(models.Detector):

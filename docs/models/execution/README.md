@@ -6,14 +6,36 @@ The former `models/backend` package has been removed. Old imports from
 `klygo.models.backend` must migrate; custom Detector convenience methods remain
 supported.
 
+Concrete model implementations live in `klygo/models/detection/detectors/`.
+The shared `base.py`, `hooks.py`, `functional.py`, `results.py` and `_labels.py`
+remain in `detection/`. The private Keras runner lives beside its concrete
+implementations in `detectors/_keras_detector.py`.
+
+Public class imports and registry IDs are unchanged:
+
+```python
+from klygo import models
+from klygo.models.detection import YOLODetect, DFineDetect
+
+model = models.load("yolov8n.pt")
+```
+
+Direct implementation imports use `klygo.models.detection.detectors.<module>`.
+
+`models.detection.functional.source_size(image)` is the public image-size helper
+shared by results and native adapters. It returns `(width, height)` for PIL,
+LazyImage and HW/HWC arrays, preferring array shape over NumPy's scalar `size`.
+Sources without shape/size metadata return `None`; CHW/batched layouts require
+an explicit conversion or size before calling the helper.
+
 ## Responsibilities
 
 | Location | Responsibility |
 | --- | --- |
 | `models/detection/base.py` | Managed pipeline and optional prediction-session lifecycle |
-| `models/detection/yolo.py`, `yolo_world.py` | Native Ultralytics calls and predictor reuse |
-| `models/detection/grounding_dino.py`, `locate_anything.py` | Transformers inputs and output-device alignment |
-| `models/detection/faster_rcnn.py` | Native Torchvision inputs, inference and results |
+| `models/detection/detectors/ultralytics_yolo.py`, `ultralytics_yolo_world.py` | Native Ultralytics calls and predictor reuse |
+| `models/detection/detectors/huggingface_grounding_dino.py`, `huggingface_locate_anything.py` | Transformers inputs and output-device alignment |
+| `models/detection/detectors/torchvision_faster_rcnn.py` | Native Torchvision inputs, inference and results |
 | `models/_frameworks/` | Private framework-specific conversion helpers shared by related models |
 | `models/runtime/` | Lazy Torch/Keras device, precision, inference context, barriers and cache management |
 | `models/_compat.py` | Historical custom-wrapper convenience dispatch |

@@ -45,7 +45,8 @@ and a CUDA device. No implicit CPU/GPU conversion is performed by metrics.
 ## Example
 
 ```python
-from klygo import outputs, metrics
+from klygo import metrics
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detections([outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9)],

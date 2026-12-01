@@ -28,9 +28,9 @@ from klygo import (
     files,
     media,
     mining,
-    outputs,
     preprocessing,
 )
+from klygo.models.detection import results as outputs
 
 
 COCO_VAL_IMAGES_URL = "http://images.cocodataset.org/zips/val2017.zip"

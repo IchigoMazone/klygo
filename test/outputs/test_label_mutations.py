@@ -2,7 +2,7 @@
 
 import unittest
 
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 
 def make_frame(source_id: str, frame_index: int, labels: list[str]) -> outputs.Detection:

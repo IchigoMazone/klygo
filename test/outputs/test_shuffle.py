@@ -4,8 +4,9 @@ import tempfile
 import unittest
 from PIL import Image
 
-from klygo import files, media, outputs
-from klygo.outputs import Box, Detection, Detections
+from klygo import files, media
+from klygo.models.detection import results as outputs
+from klygo.models.detection.results import Box, Detection, Detections
 
 
 class TestDetectionsShuffle(unittest.TestCase):

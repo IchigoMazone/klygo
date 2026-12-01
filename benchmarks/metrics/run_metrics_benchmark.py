@@ -46,7 +46,8 @@ import numpy as np
 import torch
 
 from benchmarks.gpu_suite.evaluate_release import _md_table, collect_environment
-from klygo import archive, datasets, files, metrics, models, outputs, utils
+from klygo import archive, datasets, files, metrics, models, utils
+from klygo.models.detection import results as outputs
 
 ALL_MODELS = (
     "yolo",

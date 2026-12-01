@@ -8,7 +8,7 @@ import tempfile
 from typing import Any, Mapping, Optional
 
 from klygo import archive, config, datasets, files, mining, validators
-from klygo.outputs import Detections
+from klygo.models.detection.results import Detections
 
 
 _METRIC_ALIASES = {

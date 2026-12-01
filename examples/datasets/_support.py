@@ -5,7 +5,7 @@ from typing import Any
 from PIL import Image
 
 from klygo import config, files, media
-from klygo.outputs.detect import Box, Detection, Detections
+from klygo.models.detection.results import Box, Detection, Detections
 
 
 def make_dataset(

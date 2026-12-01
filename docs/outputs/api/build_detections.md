@@ -22,7 +22,7 @@ See [`build_detections.py`](../../../examples/outputs/build_detections.py).
 
 ```python
 from PIL import Image
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 frames = outputs.build_detections(
     [Image.new("RGB", (80, 60))],

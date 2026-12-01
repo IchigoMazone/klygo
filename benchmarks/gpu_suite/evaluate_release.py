@@ -36,12 +36,12 @@ from klygo import (
     media,
     metrics,
     mining,
-    outputs,
     postprocessing,
     preprocessing,
     utils,
     graphics,
 )
+from klygo.models.detection import results as outputs
 
 
 def _pkg_version(name: str) -> str:

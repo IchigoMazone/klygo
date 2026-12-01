@@ -7,7 +7,8 @@ The Locate Anything flag explicitly opts into that checkpoint's custom code.
 import os
 import unittest
 
-from klygo import files, models, outputs
+from klygo import files, models
+from klygo.models.detection import results as outputs
 
 
 class TestRealDetectionOptIn(unittest.TestCase):
@@ -36,7 +37,7 @@ class TestRealDetectionOptIn(unittest.TestCase):
         detector = models.load(entry)
         try:
             result = detector(source, prompt=["person"], verbose=False)
-            self.assertIsInstance(result, outputs.detect.Detections)
+            self.assertIsInstance(result, outputs.Detections)
             self.assertEqual(len(result), 1)
             self.assertEqual(result[0].text_prompt, ["person"])
             detector(source, verbose=False)

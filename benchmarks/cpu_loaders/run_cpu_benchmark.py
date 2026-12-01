@@ -33,11 +33,11 @@ from klygo import (
     datasets,
     files,
     media,
-    outputs,
     preprocessing,
     utils,
     graphics,
 )
+from klygo.models.detection import results as outputs
 
 
 def _collect_cpu_env(dataset_tag: str) -> dict[str, Any]:

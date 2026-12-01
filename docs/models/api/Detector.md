@@ -16,8 +16,8 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
 `Detector` subclasses [`models.BaseModel`](BaseModel.md) and sets `task="Object-Detection"`. Every detector implements `forward(images, prompt=None)`. Before that method runs, `predict()` resolves priority arguments and `<group>_` prefixes into the active `self.metadata` groups. A wrapper reads those groups explicitly, performs preprocessing, calls its native model, formats the result, and passes it to `outputs.build_detections()`. `run_inference()` remains an optional adapter for framework-specific execution, not a required wrapper pattern.
 
 1. **Persistent Prediction Configuration & Public Properties**:
-   - `self.device`: Query the active accelerator device of `self.model` through `models.runtime`.
-   - `self.dtype`: Query the active numeric dtype of `self.model` through `models.runtime`.
+   - `self.device`: Read the current model device, with metadata as a fallback.
+   - `self.dtype`: Read the current model dtype, with metadata as a fallback.
    - `self.predict_config`: Independent, defensive `deepcopy` snapshot of effective inference options (such as `prompt`, `threshold`, `iou`). External mutation of the returned dictionary does not mutate model state.
    - Persistent settings: `predict()` automatically retains configured `prompt`, `threshold`, and `iou` across successive calls. Passing `prompt=None` clears the remembered prompt and restores default vocabulary. Execution controls (`batch`, `workers`, `prefetch`, `vid_stride`, `max_frames`, `stream`, `native`, `packed`, `verbose`) are never persisted.
 2. **Optional Execution Helpers and Native Wrappers**:
@@ -29,7 +29,7 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
    - Resolves single images, lists of images, directories, or video streams through `klygo.media`.
    - Applies call-local parameter overrides (`**kwargs`) validated against `metadata.flags` and `metadata.priority`.
    - Automatically restores bounding-box coordinates to original image dimensions when inputs carry a `klygo.preprocessing` transformation trace.
-   - Supports `stream=True` to return the same `klygo.outputs.Detections` type in lazy one-pass mode, processing long videos in bounded memory. When `media.load(..., stream=True)` already created a stream, `predict(source)` detects `source.is_stream` automatically; callers declare streaming only once. Use materialized media when random access is required.
+   - Supports `stream=True` to return the same `klygo.models.detection.results.Detections` type in lazy one-pass mode, processing long videos in bounded memory. When `media.load(..., stream=True)` already created a stream, `predict(source)` detects `source.is_stream` automatically; callers declare streaming only once. Use materialized media when random access is required.
    - Uses one decode worker and one prefetched batch by default. Preparation of upcoming batches overlaps inference; `prefetch` bounds the batches ahead of the current batch. Higher `workers` values decode independent images and preprocess decoded video frames concurrently; `workers=0` or `prefetch=0` disables background decoding. Video reads stay in source order, preventing worker scheduling from causing backward seeks on a shared reader. For plain OpenCV video sources, the default Ultralytics single-worker path prepares a whole batch on its source producer without a separate decode executor or per-frame Futures. Image inputs and sources with collection-level transforms or filters retain separate source and decode preparation so those stages can overlap. Known single-batch inputs with default workers avoid thread-pool startup. RGB image normalization keeps an independent copy without a second RGB conversion. Temporary decoded video pixels are not retained by output frames.
    - Managed Ultralytics inputs use contiguous BGR arrays, including PIL inputs and lazily transformed images, so compatible initialized predictors can reuse the prepared-input path. Native array outputs remain arrays during result packing; output ownership, validation, precision, coordinate restoration, and public signatures are unchanged.
    - `native=True` bypasses Klygo media decoding while preserving standardized `Detections` output. Ultralytics may own source decoding; backends without a source loader accept in-memory images directly. `prompt` and registered inference parameters keep their normal public names, such as `threshold` and `iou`. Pipeline controls `stream`, `batch`, `workers`, `prefetch`, `vid_stride`, and `max_frames` are unavailable in native mode. Backend-specific controls use their registered prefix, for example `model_stream=True`.
@@ -47,11 +47,11 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
 
 ## Key Methods and Properties
 
-- `device`: Read-only property returning active accelerator device (e.g., `torch.device("cpu")`).
-- `dtype`: Read-only property returning active data type (e.g., `torch.float32`).
+- `device`: Read-only current model device string. For a model spread over multiple devices, reports the first parameter's device.
+- `dtype`: Read-only current model dtype string. For mixed precision models, reports the first parameter's dtype.
 - `predict_config`: Read-only defensive snapshot dictionary of remembered inference parameters.
 - `predict(source, prompt=None, batch=1, workers=1, prefetch=1, vid_stride=1, max_frames=None, stream=False, native=False, packed=False, verbose=True, **kwargs) -> Detections`: Run Klygo-managed or supported backend-native detection.
-- `forward(images, prompt=None) -> list[Detection]`: Pure inference hook implemented by subclasses on a batch of `PIL.Image.Image` instances.
+- `forward(images, prompt=None, native=False) -> Any`: Subclasses return original model output when `native=True`, or managed `Detection` frames otherwise.
 - `benchmark(source=None, iterations=10, warmup=3, **kwargs) -> dict[str, Any]`: Measure latency and FPS in isolation without mutating persistent model settings.
 - `warmup() -> None`: Warm up the accelerator pipeline on a 640×640 image.
 - `export(output_path="config.json", overwrite=False) -> pathlib.Path`: Export the resolved registry configuration directly to a JSON file.
@@ -125,7 +125,8 @@ results = detector.predict("images/", packed=True)
 """Executable example for klygo.models.Detector."""
 
 from PIL import Image
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class ToyDetector(models.Detector):

@@ -13,8 +13,7 @@ Public API (10 functions, 2 base classes, 3 submodules):
         4. load(...)           Instantiate a ready model from a path, id, or configured spec.
         5. export(...)         Export a loaded model to a target format (e.g. ONNX/TorchScript).
         6. configure(...)      Bind custom implementation and runtime overrides to a model spec.
-        7. set_backend(...)    Configure backend/engine preferences (e.g. Keras torch/jax/tf).
-        8. get_backend(...)    Inspect the active backend configuration.
+        7. get_backend(...)    Inspect the active backend configuration.
 
     Schema & metadata (`metadata.py`):
         9. metadata(...)       Build a structured model parameter schema.
@@ -36,13 +35,13 @@ from . import base
 from . import errors
 from .base import BaseModel
 from .detection.base import Detector
-from .load import load, export, configure, set_backend, get_backend
+from .load import load, export, configure, get_backend
 from .metadata import details, flags, metadata, priority
 from .utils import suppress_warnings
 
 __all__ = [
     "base", "BaseModel", "Detector",
-    "load", "export", "configure", "set_backend", "get_backend",
+    "load", "export", "configure", "get_backend",
     "metadata", "priority", "details", "flags",
     "errors", "utils", "suppress_warnings",
 ]

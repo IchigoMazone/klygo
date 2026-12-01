@@ -15,7 +15,7 @@ from klygo import (
     graphics,
 )
 from klygo.models.detection.base import Detector
-from klygo.outputs.detect import Detection, Detections
+from klygo.models.detection.results import Detection, Detections
 
 
 class RealLocalDetector(Detector):

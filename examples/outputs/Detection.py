@@ -2,7 +2,8 @@
 
 from PIL import Image
 
-from klygo import files, outputs
+from klygo import files
+from klygo.models.detection import results as outputs
 
 image = Image.new("RGB", (80, 60), "white")
 box = outputs.Box([10, 10, 40, 35], label="item", score=0.92, class_id=3)

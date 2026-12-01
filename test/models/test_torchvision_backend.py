@@ -1,4 +1,4 @@
-"""Torchvision backend hooks without selecting a model architecture."""
+"""Torchvision output hook tests without selecting a model architecture."""
 
 import importlib.util
 import unittest
@@ -6,9 +6,9 @@ import unittest
 
 @unittest.skipUnless(importlib.util.find_spec("torchvision"), "install klygo[torchvision]")
 class TestTorchvisionBackend(unittest.TestCase):
-    def test_runtime_hooks_accept_a_caller_owned_module(self):
+    def test_detection_output_hook_accepts_a_caller_owned_module(self):
         import torch
-        from klygo.models._frameworks import torchvision
+        from klygo.models.detection.hooks import DetectionOutput
 
         class CallerModel(torch.nn.Module):
             def __init__(self):
@@ -24,16 +24,13 @@ class TestTorchvisionBackend(unittest.TestCase):
                 ]
 
         model = CallerModel().eval()
-        inputs = torchvision.cast_inputs(
-            [torch.zeros((3, 8, 8))],
-            dev=torch.device("cpu"),
-            dtype=torch.float32,
-        )
-        results = torchvision.format_results(torchvision.run_inference(model, inputs))
-        self.assertEqual(results[0]["labels"], [7])
-        self.assertEqual(results[0]["class_ids"], [7])
-        self.assertEqual(results[0]["boxes"], [[1.0, 2.0, 3.0, 4.0]])
-
+        inputs = [torch.zeros((3, 8, 8))]
+        with torch.inference_mode():
+            raw = model(inputs)
+        results = DetectionOutput().format(raw)
+        self.assertEqual(results[0]["labels"], ["7"])
+        self.assertEqual(results[0]["class_ids"].tolist(), [7])
+        self.assertEqual(results[0]["boxes"].tolist(), [[1.0, 2.0, 3.0, 4.0]])
 
 
 if __name__ == "__main__":

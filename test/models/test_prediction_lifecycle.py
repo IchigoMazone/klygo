@@ -14,12 +14,13 @@ from unittest.mock import patch
 from PIL import Image
 import numpy as np
 
-from klygo import files, models, outputs
+from klygo import files, models
+from klygo.models.detection import results as outputs
 
 _HAS_ULTRALYTICS = importlib.util.find_spec("ultralytics") is not None
 if _HAS_ULTRALYTICS:
-    from klygo.models.detection.yolo import YOLODetect
-    from klygo.models.detection.yolo_world import YOLOWorldDetect
+    from klygo.models.detection.detectors.ultralytics_yolo import YOLODetect
+    from klygo.models.detection.detectors.ultralytics_yolo_world import YOLOWorldDetect
 else:
     YOLODetect = None
     YOLOWorldDetect = None
@@ -163,10 +164,10 @@ class TestPredictionLifecycle(unittest.TestCase):
         threads = []
         original = base._materialize_model_image
 
-        def record(image):
+        def record(image, input_format="pil"):
             threads.append(current_thread().name)
             time.sleep(0.01)
-            return original(image)
+            return original(image, input_format=input_format)
 
         with patch.object(base, "_materialize_model_image", side_effect=record):
             result = self.model(
@@ -190,8 +191,10 @@ class TestPredictionLifecycle(unittest.TestCase):
         self.assertTrue(result.is_packed)
         self.assertEqual(len(result), 4)
         self.assertEqual(result.total_objects, 4)
-        with self.assertRaisesRegex(ValueError, "stream and packed"):
+        with self.assertRaisesRegex(ValueError, "packed=True requires a materialized managed result"):
             self.model.predict(self.image, stream=True, packed=True)
+        with self.assertRaisesRegex(ValueError, "packed=True requires a materialized managed result"):
+            self.model.predict(self.image, native=True, packed=True)
 
     def test_multi_image_source_is_not_mislabeled_as_video(self):
         result = self.model.predict([self.image, self.image], verbose=False)
@@ -236,13 +239,26 @@ class TestPredictionLifecycle(unittest.TestCase):
             self.model(self.image, prompt="dog")
         self.assertIsNone(self.model.predict_config["prompt"])
 
+    def test_device_dtype_follow_model_changes_in_info_and_benchmark(self):
+        import torch
+
+        self.model.model = torch.nn.Linear(2, 2)
+        self.model.model.to(dtype=torch.float64)
+        self.assertEqual(self.model.dtype, "float64")
+        self.assertEqual(self.model.info()["dtype"], "float64")
+        report = self.model.benchmark(self.image, iterations=1, warmup=0)
+        self.assertEqual(report["dtype"], "float64")
+        self.model.model.to(device="meta", dtype=torch.float16)
+        self.assertEqual(self.model.device, "meta")
+        self.assertEqual(self.model.dtype, "float16")
+
     def test_stride_preserves_source_positions_with_batches_and_streams(self):
         for stream in (False, True):
             result = self.model([self.image] * 8, vid_stride=2, batch=2, stream=stream, verbose=False)
             self.assertEqual([frame.frame_index for frame in result], [0, 2, 4, 6])
 
     def test_reused_backend_objects_do_not_rewrite_previous_results(self):
-        shared = outputs.detect.Detection([], image_size=self.image.size, source=self.image,
+        shared = outputs.Detection([], image_size=self.image.size, source=self.image,
                                           metadata={"nested": {"values": [1]}})
         with patch.object(self.model, "forward", return_value=[shared]):
             first = self.model(self.image, prompt="dog", threshold=.4, verbose=False)
@@ -267,9 +283,9 @@ class TestWrapperLifecycle(unittest.TestCase):
         if cls is None:
             self.skipTest("ultralytics extra not installed")
         target = (
-            "klygo.models.detection.yolo_world.YOLOWorld"
+            "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorld"
             if cls is YOLOWorldDetect
-            else "klygo.models.detection.yolo.YOLO"
+            else "klygo.models.detection.detectors.ultralytics_yolo.YOLO"
         )
         with patch(target, FakeYOLO):
             return cls(definition("Ultralytics"))
@@ -282,7 +298,7 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.options[-1]["classes"], [1])
         model(self.image, prompt=None, verbose=False)
         self.assertEqual(model.model.options[-1]["classes"], [0])
-        with self.assertRaisesRegex(ValueError, "Unknown YOLO"):
+        with self.assertRaisesRegex(ValueError, "Unknown class labels/IDs"):
             model(self.image, prompt="dog")
         self.assertEqual(model.names, {0: "person", 1: "car"})
 
@@ -303,39 +319,31 @@ class TestWrapperLifecycle(unittest.TestCase):
         model = self.wrapper(YOLODetect)
         model.settings["model"]["nms"] = True
         model.settings["post"]["extra_post_param"] = 999
-        with patch.object(
-            model,
-            "_config_snapshot",
-            wraps=model._config_snapshot,
-        ) as config_snapshot:
-            result = model.predict(
-                [self.image, self.image],
-                native=True,
-                threshold=0.4,
-                iou=0.6,
-                packed=True,
-                verbose=False,
-            )
+        with self.assertRaisesRegex(ValueError, "packed=True requires a materialized managed result"):
+            model.predict([self.image], native=True, packed=True, verbose=False)
 
-        self.assertIsInstance(result, outputs.Detections)
-        self.assertFalse(result.is_stream)
-        self.assertTrue(result.is_packed)
+        result = model.predict(
+            [self.image, self.image],
+            native=True,
+            threshold=0.4,
+            iou=0.6,
+            verbose=False,
+        )
+
+        self.assertIsInstance(result, list)
         self.assertEqual(len(result), 2)
-        self.assertTrue(all(frame.metadata["native"] for frame in result))
         self.assertEqual(model.model.options[-1]["conf"], 0.4)
         self.assertEqual(model.model.options[-1]["iou"], 0.6)
         self.assertTrue(model.model.options[-1]["nms"])
         self.assertNotIn("extra_post_param", model.model.options[-1])
-        self.assertEqual(model.model.options[-1]["vid_stride"], 1)
-        self.assertEqual(config_snapshot.call_count, 1)
-        result[0].metadata["predict_config"]["threshold"] = 0.1
-        self.assertEqual(result[1].metadata["predict_config"]["threshold"], 0.4)
 
     def test_native_yolo_preserves_folder_source_type(self):
         model = self.wrapper(YOLODetect)
         with tempfile.TemporaryDirectory() as temporary:
-            result = model.predict(files.path(temporary), native=True, verbose=False)
-        self.assertEqual(result.metadata["source_type"], "folder")
+            folder = files.path(temporary)
+            result = model.predict(folder, native=True, verbose=False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(model.model.sources[-1], folder)
 
     def test_native_yolo_validates_controls_and_rejects_stream(self):
         model = self.wrapper(YOLODetect)
@@ -365,13 +373,14 @@ class TestWrapperLifecycle(unittest.TestCase):
             prompt="car",
             verbose=False,
         )
-        self.assertEqual(prompted[0].metadata["prompt"], ["car"])
+        self.assertIsInstance(prompted, list)
         self.assertEqual(model.model.options[-1]["classes"], [1])
 
     def test_native_is_supported_by_all_detector_subclasses(self):
         model = RecordingDetector()
         result = model.predict(self.image, native=True, verbose=False)
-        self.assertTrue(result[0].metadata["native"])
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 1)
 
     def test_generic_native_uses_in_memory_inputs_without_media_resolution(self):
         model = RecordingDetector()
@@ -384,9 +393,9 @@ class TestWrapperLifecycle(unittest.TestCase):
             )
 
         resolve_images.assert_not_called()
+        self.assertIsInstance(result, list)
         self.assertEqual(len(result), 2)
         self.assertEqual(len(model.calls), 1)
-        self.assertTrue(all(frame.metadata["native"] for frame in result))
 
     def test_generic_native_rejects_managed_sources_and_controls(self):
         model = RecordingDetector()
@@ -397,26 +406,6 @@ class TestWrapperLifecycle(unittest.TestCase):
             model.predict(self.image, native=True, workers=2, verbose=False)
         with self.assertRaisesRegex(ValueError, "batch"):
             model.predict(self.image, native=True, batch=2, verbose=False)
-
-    def test_native_source_reuses_backend_image_size(self):
-        model = RecordingDetector()
-
-        class NativeSource:
-            def __init__(self, path, frame_index=None):
-                self.path = path
-                self.frame_index = frame_index
-                self._cached_size = None
-
-        raw = SimpleNamespace(path="video.mp4", orig_shape=(720, 1280))
-        with (
-            patch("klygo.files.exists", return_value=True),
-            patch("klygo.files.extension", return_value=".mp4"),
-            patch("klygo.media.LazyImage", NativeSource),
-        ):
-            source = model._native_image(raw, 7)
-
-        self.assertEqual(source.frame_index, 7)
-        self.assertEqual(source._cached_size, (1280, 720))
 
     def test_world_changes_only_once_and_restores_native_state(self):
         model = self.wrapper(YOLOWorldDetect)
@@ -462,8 +451,9 @@ class TestWrapperLifecycle(unittest.TestCase):
             verbose=False,
         )
         model(self.image, prompt="cat", verbose=False)
+        self.assertIsInstance(result, list)
         for frame in result:
-            self.assertEqual(frame.metadata["prompt"], ["dog"])
+            self.assertEqual(frame.names, {0: "dog"})
         self.assertEqual(model.model.names, {0: "cat"})
         self.assertEqual(model.predict_config["prompt"], ["cat"])
 

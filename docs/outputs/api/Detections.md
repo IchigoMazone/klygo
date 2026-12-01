@@ -78,7 +78,8 @@ cleaned_results.transform(
 
 
 ```python
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 model = models.load("yolov8n.pt")
 results = model.predict("images/", stream=False)
 results.drop(["unknown"])

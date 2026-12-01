@@ -52,7 +52,8 @@ desktop auto display can open a viewer and OpenCV waits for a key.
 ```python
 """Compare two Detection frames and save without opening a viewer."""
 from PIL import Image
-from klygo import files, outputs, graphics
+from klygo import files, graphics
+from klygo.models.detection import results as outputs
 
 first = outputs.Detection(
     [outputs.Box((40, 50, 140, 170), label="cat", score=0.9)],

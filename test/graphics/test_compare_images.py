@@ -4,7 +4,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from PIL import Image
-from klygo import files, media, outputs, graphics
+from klygo import files, media, graphics
+from klygo.models.detection import results as outputs
 
 module = importlib.import_module("klygo.graphics.compare_images")
 

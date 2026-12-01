@@ -1,6 +1,6 @@
 """Same-source group operations retain independent annotation collections."""
 import unittest
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 
 def collection(source="image", size=(100, 100), index=0, labels=("cat", "dog")):

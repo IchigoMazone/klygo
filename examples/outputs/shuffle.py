@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from klygo import files, media
-from klygo.outputs import Box, Detection, Detections
+from klygo.models.detection.results import Box, Detection, Detections
 
 
 with TemporaryDirectory() as directory:

@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from klygo import files, graphics
-from klygo.outputs import Box, Detection
+from klygo.models.detection.results import Box, Detection
 
 
 class TestGraphicsLayoutAndCharts(unittest.TestCase):

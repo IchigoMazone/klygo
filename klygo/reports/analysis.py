@@ -9,7 +9,7 @@ from typing import Any, Mapping, Optional, Sequence
 import numpy as np
 
 from klygo import metrics as klygo_metrics, mining, postprocessing as post, validators
-from klygo.outputs import Detections
+from klygo.models.detection.results import Detections
 
 from .loaders import load
 

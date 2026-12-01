@@ -7,7 +7,7 @@ import numpy as np
 from PIL import Image
 
 from klygo import files, reports, utils
-from klygo.outputs import Box, Detection, Detections
+from klygo.models.detection.results import Box, Detection, Detections
 
 
 class TestReports(unittest.TestCase):

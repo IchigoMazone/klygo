@@ -9,7 +9,7 @@ from PIL import Image
 from rich.console import Console
 
 from klygo import files, mining
-from klygo.outputs import Box, Detection, Detections
+from klygo.models.detection.results import Box, Detection, Detections
 
 try:
     import cupy as cp

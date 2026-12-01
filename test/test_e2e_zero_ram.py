@@ -2,7 +2,8 @@
 import tempfile
 import unittest
 from PIL import Image
-from klygo import files, outputs, postprocessing as post
+from klygo import files, postprocessing as post
+from klygo.models.detection import results as outputs
 
 class MockDetector:
     def predict(self, sources, stream=False, **kwargs):

@@ -30,9 +30,11 @@ Klygo does not probe Torch, JAX, and TensorFlow to select a compute engine autom
 ## Built-in D-FINE Nano COCO
 
 ```python
+import os
+os.environ["KERAS_BACKEND"] = "torch"
+
 from klygo import models
 
-models.set_backend("Keras", engine="torch")  # Before importing Keras.
 detector = models.load("dfine_nano_coco", device="cuda:0", threshold=0.25, iou=0.5)
 results = detector.predict("image.jpg", prompt=["person", "car"], verbose=False)
 # results is outputs.Detections; results[0] is outputs.Detection.
@@ -65,6 +67,6 @@ Output annotation storage follows the standard Detector contract; CUDA model
 inference does not automatically imply CUDA annotation storage. Collections can
 subsequently use `.cuda()` and the GPU metrics APIs.
 
-[Runnable example](../../../../examples/models/dfine.py) ·
+[Runnable example](../../../../examples/models/keras_hub_dfine.py) ·
 [Regression tests](../../../../test/models/test_dfine.py) ·
 [Official D-FINE API](https://keras.io/keras_hub/api/models/d_fine/d_fine_object_detector/)

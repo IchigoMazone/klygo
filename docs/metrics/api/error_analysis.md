@@ -15,7 +15,8 @@ Dictionary: `counts` and `details`, both keyed by error category. Every FP is as
 ## Example
 
 ```python
-from klygo import metrics, outputs, utils
+from klygo import metrics, utils
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9),

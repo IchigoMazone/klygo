@@ -1,6 +1,6 @@
-# `klygo.outputs`
+# `klygo.models.detection.results`
 
-`klygo.outputs` provides a three-level detection hierarchy: `Box`, `Detection`, and `Detections`. The same `Detections` type supports ordinary materialized results, compact packed arrays with lazy frame facades, and bounded-memory one-pass streams.
+`klygo.models.detection.results` provides a three-level detection hierarchy: `Box`, `Detection`, and `Detections`. The same `Detections` type supports ordinary materialized results, compact packed arrays with lazy frame facades, and bounded-memory one-pass streams.
 
 ```python
 from klygo import models, postprocessing as post

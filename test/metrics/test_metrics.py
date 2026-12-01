@@ -2,7 +2,8 @@
 
 import unittest
 
-from klygo import metrics, outputs
+from klygo import metrics
+from klygo.models.detection import results as outputs
 
 
 def _make_pair():

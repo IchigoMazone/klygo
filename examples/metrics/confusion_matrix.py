@@ -1,5 +1,6 @@
 """Runnable example for metrics.confusion_matrix."""
-from klygo import metrics, outputs, utils
+from klygo import metrics, utils
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9),

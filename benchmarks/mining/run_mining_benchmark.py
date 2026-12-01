@@ -56,7 +56,8 @@ from typing import Any
 import numpy as np
 
 from benchmarks.gpu_suite.evaluate_release import _md_table, collect_environment
-from klygo import archive, datasets, files, mining, outputs, utils
+from klygo import archive, datasets, files, mining, utils
+from klygo.models.detection import results as outputs
 
 
 def _split_train_val(

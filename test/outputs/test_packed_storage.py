@@ -7,7 +7,8 @@ import unittest
 
 from PIL import Image
 
-from klygo import files, outputs, postprocessing
+from klygo import files, postprocessing
+from klygo.models.detection import results as outputs
 
 
 def frame(index, boxes=2):

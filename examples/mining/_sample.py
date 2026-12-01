@@ -3,7 +3,8 @@
 import numpy as np
 from PIL import Image
 
-from klygo import files, media, outputs
+from klygo import files, media
+from klygo.models.detection import results as outputs
 
 
 def sample_data() -> outputs.Detections:

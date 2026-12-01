@@ -422,5 +422,377 @@
       "threshold": 0.25,
       "iou": 0.5
     }
+  },
+  "detectron2-faster-rcnn-r50-fpn": {
+    "class": "klygo.models.detection.Detectron2FasterRCNNDetect",
+    "model_id": "COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml",
+    "details": {
+      "name": "Detectron2 Faster R-CNN R50-FPN 3x COCO",
+      "task": "Object-Detection",
+      "backend": "Detectron2",
+      "library": "detectron2"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "config",
+        "weights",
+        "device",
+        "names"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "config": "COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml",
+      "weights": null,
+      "device": "cpu",
+      "names": null
+    },
+    "post": {
+      "threshold": 0.25
+    }
+  },
+  "mmdet-rtmdet-tiny": {
+    "class": "klygo.models.detection.MMDetRTMDetDetect",
+    "model_id": "rtmdet_tiny_8xb32-300e_coco",
+    "details": {
+      "name": "MMDetection RTMDet Tiny COCO",
+      "task": "Object-Detection",
+      "backend": "MMDetection",
+      "library": "mmdet"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "config",
+        "weights",
+        "device",
+        "names",
+        "pipeline"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "config": null,
+      "weights": null,
+      "device": "cpu",
+      "names": null,
+      "pipeline": null
+    },
+    "post": {
+      "threshold": 0.25
+    }
+  },
+  "tf-ssd-mobilenet-v2-320-coco": {
+    "class": "klygo.models.detection.TensorFlowSSDMobileNetV2Detect",
+    "model_id": "ssd_mobilenet_v2_320x320_coco17_tpu-8",
+    "details": {
+      "name": "TensorFlow SSD MobileNet V2 320x320 COCO17",
+      "task": "Object-Detection",
+      "backend": "TensorFlow",
+      "library": "tensorflow"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "directory",
+        "signature",
+        "names",
+        "label_offset",
+        "cache_dir",
+        "archive_url"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "directory": null,
+      "signature": "serving_default",
+      "names": null,
+      "label_offset": 0,
+      "cache_dir": "artifacts/models/tensorflow",
+      "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v2_320x320_coco17_tpu-8.tar.gz"
+    },
+    "post": {
+      "threshold": 0.25
+    }
+  },
+  "paddle-ppyoloe-plus-s-coco": {
+    "class": "klygo.models.detection.PaddlePPYOLOEDetect",
+    "model_id": "ppyoloe/ppyoloe_plus_crn_s_80e_coco",
+    "details": {
+      "name": "PaddleDetection PP-YOLOE+ CSPResNet-S 80e COCO",
+      "task": "Object-Detection",
+      "backend": "PaddleDetection",
+      "library": "paddle"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "weights",
+        "load_weights"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "device": "cpu",
+      "weights": null,
+      "load_weights": true
+    },
+    "post": {
+      "threshold": 0.25
+    }
+  },
+  "retinanet_resnet50_fpn_coco": {
+    "class": "klygo.models.detection.KerasHubRetinaNetDetect",
+    "model_id": "retinanet_resnet50_fpn_coco",
+    "details": {
+      "name": "KerasHub RetinaNet ResNet50-FPN COCO",
+      "task": "Object-Detection",
+      "backend": "Keras",
+      "library": "keras_hub"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "weights",
+        "load_weights",
+        "names"
+      ],
+      "post": [
+        "threshold",
+        "iou"
+      ]
+    },
+    "model": {
+      "device": null,
+      "weights": null,
+      "load_weights": true,
+      "names": null
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.5
+    }
+  },
+  "yolo_v8_m_pascalvoc": {
+    "class": "klygo.models.detection.KerasCVYOLOV8Detect",
+    "model_id": "yolo_v8_m_pascalvoc",
+    "details": {
+      "name": "KerasCV YOLOv8-M Pascal VOC",
+      "task": "Object-Detection",
+      "backend": "Keras",
+      "library": "keras_cv"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "weights",
+        "load_weights",
+        "image_size"
+      ],
+      "post": [
+        "threshold",
+        "iou"
+      ]
+    },
+    "model": {
+      "device": null,
+      "weights": null,
+      "load_weights": true,
+      "image_size": [
+        640,
+        640
+      ]
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.5
+    }
+  },
+  "torch-tiny-yolov2-voc": {
+    "class": "klygo.models.detection.TorchTinyYOLOV2Detect",
+    "model_id": "torch-tiny-yolov2-voc",
+    "details": {
+      "name": "Torch Tiny YOLOv2 VOC",
+      "task": "Object-Detection",
+      "backend": "PyTorch",
+      "library": "torch"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "weights",
+        "device",
+        "image_size",
+        "anchors"
+      ],
+      "post": [
+        "threshold",
+        "iou",
+        "max_detections"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": "cpu",
+      "image_size": 416,
+      "anchors": [
+        [
+          1.08,
+          1.19
+        ],
+        [
+          3.42,
+          4.41
+        ],
+        [
+          6.63,
+          11.38
+        ],
+        [
+          9.42,
+          5.11
+        ],
+        [
+          16.62,
+          10.52
+        ]
+      ]
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.5,
+      "max_detections": 100
+    }
+  },
+  "keras-tiny-yolov2-voc": {
+    "class": "klygo.models.detection.KerasTinyYOLOV2Detect",
+    "model_id": "keras-tiny-yolov2-voc",
+    "details": {
+      "name": "Keras Tiny YOLOv2 VOC",
+      "task": "Object-Detection",
+      "backend": "Keras",
+      "library": "keras"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "weights",
+        "device",
+        "image_size",
+        "anchors"
+      ],
+      "post": [
+        "threshold",
+        "iou",
+        "max_detections"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": null,
+      "image_size": 416,
+      "anchors": [
+        [
+          1.08,
+          1.19
+        ],
+        [
+          3.42,
+          4.41
+        ],
+        [
+          6.63,
+          11.38
+        ],
+        [
+          9.42,
+          5.11
+        ],
+        [
+          16.62,
+          10.52
+        ]
+      ]
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.5,
+      "max_detections": 100
+    }
+  },
+  "florence-2-base": {
+    "class": "klygo.models.detection.Florence2Detect",
+    "model_id": "florence-community/Florence-2-base",
+    "details": {
+      "name": "Florence-2 Base",
+      "task": "Object-Detection",
+      "backend": "Hugging Face",
+      "library": "transformers",
+      "num_params": "0.23B"
+    },
+    "flags": {
+      "model": false,
+      "processor": false,
+      "generation": true
+    },
+    "priority": {
+      "model": [
+        "weights",
+        "device",
+        "device_map"
+      ],
+      "generation": [
+        "max_new_tokens",
+        "num_beams",
+        "do_sample"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": "cpu",
+      "device_map": null
+    },
+    "processor": {},
+    "generation": {
+      "max_new_tokens": 1024,
+      "num_beams": 3,
+      "do_sample": false
+    }
   }
 }

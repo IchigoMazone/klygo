@@ -2,7 +2,8 @@
 import unittest
 from PIL import Image
 import klygo
-from klygo import archive, config, datasets, files, media, models, outputs, postprocessing, preprocessing, graphics
+from klygo import archive, config, datasets, files, media, models, postprocessing, preprocessing, graphics
+from klygo.models.detection import results as outputs
 
 class TestPublicApi(unittest.TestCase):
     def test_public_modules(self):

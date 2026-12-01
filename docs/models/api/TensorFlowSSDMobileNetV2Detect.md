@@ -1,0 +1,35 @@
+# `TensorFlowSSDMobileNetV2Detect`
+
+```python
+from klygo import models
+
+detector = models.load("tf-ssd-mobilenet-v2-320-coco")
+results = detector.predict("image.jpg", threshold=0.4)
+```
+
+This Detector subclass builds the concrete architecture described in the
+[backend guide](../execution/additional-backends.md). Its registered defaults
+load official pretrained weights. Keras models require KERAS_BACKEND to be set
+before imports and the selected engine to be installed.
+
+## Contract
+
+`TensorFlowSSDMobileNetV2Detect(metadata, **kwargs)` accepts the resolved model schema. Config and
+checkpoint overrides must match the chosen architecture. `forward(images,
+prompt=None, native=False, **kwargs)` returns original model forward output
+in native mode and managed Detection frames otherwise. `predict()` owns media
+loading, batching, streaming and result collection. Class-name prompts select
+existing classes in managed output. Native mode preserves the backend's original
+payload and its object identity.
+
+## Errors
+
+Optional dependency failures raise ImportError. Unsupported device overrides,
+class layouts, pipeline configurations or input shapes raise ValueError.
+Framework loading and inference exceptions propagate.
+
+## Example and tests
+
+- [Runnable example](../../../examples/models/tensorflow_ssd_mobilenet_v2.py)
+- [Regression tests](../../../test/models/test_additional_backends.py)
+- [Setup and complete usage](../execution/additional-backends.md)
