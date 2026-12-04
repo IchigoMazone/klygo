@@ -37,7 +37,7 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
    - `packed=True` returns materialized `Detections` using shared compact arrays and lazy frame facades. It cannot be combined with `stream=True`.
 4. **Lifecycle & Isolated Benchmarking**:
    - `warmup()`: Run a single 640×640 dummy inference pass to initialize GPU kernels.
-   - `benchmark(source=None, iterations=10, warmup=3, **kwargs)`: Measure mean latency (ms), throughput (FPS), device, and dtype inside accelerator synchronization. Temporary overrides apply only during the benchmark run and are safely restored on completion or failure.
+   - `benchmark(source=None, iterations=None, warmup=None, *, preset=None, ...)`: Defaults to 20 prepared-input measurements and five warmups; synchronizes loaded Torch CUDA devices around timing. `preset="compatibility"` selects modular API checks, checkpoint/resume and rotating logs. Temporary overrides are restored on completion or failure. See the [benchmark reference](benchmark.md).
 
 ## Parameters
 
@@ -53,7 +53,7 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
 - `predict_config`: Read-only defensive snapshot dictionary of remembered inference parameters.
 - `predict(source, prompt=None, batch=1, workers=1, prefetch=1, vid_stride=1, max_frames=None, stream=False, native=False, packed=False, verbose=True, **kwargs) -> Detections`: Run Klygo-managed or supported backend-native detection.
 - `forward(images, prompt=None, native=False) -> Any`: Subclasses return original model output when `native=True`, or managed `Detection` frames otherwise.
-- `benchmark(source=None, iterations=10, warmup=3, **kwargs) -> dict[str, Any]`: Measure latency and FPS in isolation without mutating persistent model settings.
+- `benchmark(source=None, prompt=..., iterations=None, warmup=None, *, preset=None, video_source=None, modules=None, seed=42, save=None, resume=False, verbose=True, **kwargs) -> dict[str, Any]`: Measure latency or run compatibility checks without mutating persistent model settings.
 - `warmup() -> None`: Warm up the accelerator pipeline on a 640×640 image.
 - `export(output_path="config.json", overwrite=False) -> pathlib.Path`: Export the resolved registry configuration directly to a JSON file.
 - `help() -> None`: Display a Rich guide covering parameters and usage.

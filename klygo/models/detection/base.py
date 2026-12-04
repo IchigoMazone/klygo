@@ -603,11 +603,76 @@ class Detector(BaseModel):
         self,
         source: Optional[Any] = None,
         prompt: Any = _UNSET,
-        iterations: int = 20,
-        warmup: int = 5,
+        iterations: Optional[int] = None,
+        warmup: Optional[int] = None,
+        *,
+        preset: Optional[str] = None,
+        video_source: Any = None,
+        modules: Optional[Sequence[str]] = None,
+        seed: int = 42,
+        save: Any = None,
+        resume: bool = False,
+        verbose: bool = True,
         **kwargs,
     ) -> Dict[str, Any]:
-        """Measure prepared-input pipeline latency without persisting overrides."""
+        """Measure latency or run modular compatibility checks without changing state.
+
+        Parameters
+        ----------
+        source : object, optional
+            Finite image source. Compatibility uses 16 generated RGB images when
+            omitted, or requires exactly 16 supplied images.
+        prompt : object, optional
+            Registered model prompt; omission retains the current prompt.
+        iterations, warmup : int, optional
+            Latency defaults are 20 and 5. Compatibility requires 1 and 0.
+        preset : {None, "compatibility"}, optional
+            None measures the prepared-input pipeline; compatibility exercises
+            prediction contracts through independently selectable modules.
+        video_source : path-like, optional
+            Compatibility video containing exactly 32 decoded frames. A synthetic
+            32-frame video is generated when omitted.
+        modules : sequence of str, optional
+            Compatibility module names. See the benchmark reference for choices.
+        seed : int, default=42
+            Scoped random seed for compatibility checks.
+        save : path-like, optional
+            Report directory; existing checkpoints require resume=True.
+        resume : bool, default=False
+            Reuse completed cases only when their manifest matches.
+        verbose : bool, default=True
+            Display a bounded rolling compatibility status line.
+        **kwargs : object
+            Registered inference overrides, scoped to this benchmark.
+
+        Returns
+        -------
+        dict
+            Latency statistics, or a compatibility manifest and case outcomes.
+
+        Raises
+        ------
+        ValueError
+            Invalid preset, source, controls, or incompatible checkpoint.
+        FileExistsError
+            A checkpoint exists and resume is disabled.
+        """
+        if preset is not None:
+            from .._benchmark import compatibility
+
+            options = dict(kwargs)
+            if prompt is not _UNSET:
+                options["prompt"] = prompt
+            return compatibility(
+                self, source, video_source=video_source, modules=modules,
+                seed=seed, save=save, resume=resume, verbose=verbose,
+                preset=preset, iterations=iterations, warmup=warmup,
+                options=options,
+            )
+        if video_source is not None or modules is not None or save is not None or resume:
+            raise ValueError("Suite controls require preset='compatibility'")
+        iterations = 20 if iterations is None else iterations
+        warmup = 5 if warmup is None else warmup
         validators.validate_count(iterations, "iterations")
         validators.validate_count(warmup, "warmup", minimum=0)
         if any(key in kwargs for key in ("stream", "batch", "workers", "prefetch", "vid_stride", "max_frames")):
@@ -628,8 +693,12 @@ class Detector(BaseModel):
                 for _ in range(warmup):
                     self._infer_batch(images, prompts, metadata)
                 for _ in range(iterations):
+                    from .._benchmark import _synchronize
+
+                    _synchronize(self)
                     start = time.perf_counter()
                     self._infer_batch(images, prompts, metadata)
+                    _synchronize(self)
                     latencies.append(time.perf_counter() - start)
 
             average = statistics.mean(latencies)

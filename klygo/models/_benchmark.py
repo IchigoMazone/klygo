@@ -1,0 +1,607 @@
+"""Single-model compatibility cases and resumable result storage."""
+
+from collections import Counter
+from collections.abc import Sequence
+from contextlib import contextmanager
+from datetime import datetime, timezone
+import gc
+import hashlib
+import importlib.metadata
+import itertools
+import logging
+from logging.handlers import RotatingFileHandler
+import platform
+import random
+import sys
+import tempfile
+import time
+
+import numpy as np
+from PIL import Image
+
+from klygo import files, media, preprocessing, validators
+from . import utils
+from .detection.results import Detections
+
+MODULES = ("loading", "modes", "sources", "batching", "scheduling", "sampling",
+           "prompts", "outputs", "preprocessing", "state", "device_map", "cleanup")
+_REUSE = {"PASS", "EXPECTED_ERROR"}
+
+
+def _plain(value, *, content=False):
+    """Build deterministic, JSON-safe configuration and content identities."""
+    if value is None or isinstance(value, (bool, int, float, str)):
+        if content and isinstance(value, str) and files.is_file(value):
+            return {"path": str(files.path(value).resolve()), "sha256": files.hash(value)}
+        if content and isinstance(value, str) and files.is_dir(value):
+            root = files.path(value).resolve()
+            return {"directory": str(root), "files": {
+                str(p.relative_to(root)): files.hash(p) for p in files.find(root)}}
+        return value
+    if isinstance(value, dict):
+        return {str(k): ({"redacted_sha256": hashlib.sha256(str(v).encode()).hexdigest()}
+                        if str(k).lower() in {"token", "use_auth_token", "password", "api_key"}
+                        or str(k).lower().endswith(("_token", "_password", "_api_key"))
+                        else _plain(v, content=content))
+                for k, v in sorted(value.items(), key=lambda x: str(x[0]))}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v, content=content) for v in value]
+    if isinstance(value, Image.Image):
+        return {"size": list(value.size), "mode": value.mode,
+                "sha256": hashlib.sha256(value.tobytes()).hexdigest()}
+    if isinstance(value, np.ndarray):
+        return {"shape": list(value.shape), "dtype": str(value.dtype),
+                "sha256": hashlib.sha256(value.tobytes()).hexdigest()}
+    if isinstance(value, media.LazyImage):
+        return _plain(media.to_pil(value), content=content)
+    if isinstance(value, media.MediaFrames):
+        return [_plain(frame, content=content) for frame in value]
+    if hasattr(value, "__fspath__"):
+        return _plain(str(value), content=content)
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, type):
+        return f"{value.__module__}.{value.__qualname__}"
+    return str(value)
+
+
+def _digest(value):
+    return hashlib.sha256(repr(_plain(value)).encode("utf-8")).hexdigest()
+
+
+def _weights(model):
+    """Fingerprint loaded values so resume cannot reuse a different checkpoint."""
+    backend = getattr(model, "model", None)
+    digest = hashlib.sha256()
+    state = getattr(backend, "state_dict", None)
+    if callable(state):
+        partial = False
+        for name, tensor in sorted(state().items()):
+            digest.update(name.encode("utf-8"))
+            if getattr(tensor, "is_meta", False):
+                partial = True
+                digest.update(b"offloaded-meta-parameter")
+                continue
+            if hasattr(tensor, "detach"):
+                tensor = tensor.detach().cpu()
+                # Byte views also support bfloat16, which NumPy cannot represent.
+                import torch
+                data = tensor.contiguous().reshape(-1).view(torch.uint8).numpy()
+            else:
+                data = np.asarray(tensor.numpy())
+            digest.update(str((list(tensor.shape), str(tensor.dtype))).encode("utf-8"))
+            digest.update(data.tobytes())
+        if partial:
+            digest.update(repr(_plain(model._metadata.to_dict(), content=True)).encode())
+        return {"kind": "partial_state_dict" if partial else "state_dict", "sha256": digest.hexdigest()}
+    variables = getattr(backend, "weights", None)
+    if variables is not None:
+        for variable in variables:
+            value = np.asarray(variable.numpy())
+            digest.update(str((list(value.shape), str(value.dtype))).encode("utf-8"))
+            digest.update(value.tobytes())
+        return {"kind": "variables", "sha256": digest.hexdigest()}
+    return {"kind": "metadata_only", "sha256": _digest(_plain(model._metadata.to_dict(), content=True))}
+
+
+def _environment():
+    import klygo
+
+    versions = {}
+    for name in ("klygo", "numpy", "pillow", "torch", "transformers", "ultralytics",
+                 "torchvision", "keras", "keras-hub", "keras-cv", "tensorflow",
+                 "paddlepaddle", "mmdet", "detectron2", "opencv-python"):
+        try:
+            versions[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            versions[name] = None
+    root = files.path(__file__).parent.parent
+    code = {str(p.relative_to(root)): files.hash(p)
+            for p in files.find(root) if files.extension(p) in {".py", ".json"}}
+    torch = sys.modules.get("torch")
+    if torch is None:
+        try:
+            import torch
+        except ImportError:
+            torch = None
+    gpu = ([{"name": torch.cuda.get_device_name(index),
+             "memory_bytes": torch.cuda.get_device_properties(index).total_memory}
+            for index in range(torch.cuda.device_count())]
+           if torch is not None and torch.cuda.is_available() else [])
+    return {"python": platform.python_version(), "platform": platform.platform(),
+            "processor": platform.processor(), "gpu": gpu,
+            "source_version": klygo.__version__, "versions": versions,
+            "source_code_sha256": _digest(code)}
+
+
+def _synchronize(model):
+    """Synchronize loaded Torch CUDA devices, including HF-dispatched modules."""
+    torch = sys.modules.get("torch")
+    if torch is None or not torch.cuda.is_available():
+        return
+    devices = {str(model.device)}
+    devices.update(str(v) if not isinstance(v, int) else f"cuda:{v}"
+                   for v in getattr(model.model, "hf_device_map", {}).values())
+    for device in sorted(devices):
+        if device.startswith("cuda"):
+            torch.cuda.synchronize(device)
+
+
+@contextmanager
+def _seeded(seed):
+    python_state, numpy_state = random.getstate(), np.random.get_state()
+    torch = sys.modules.get("torch")
+    if torch is None:
+        try:
+            import torch
+        except ImportError:
+            torch = None
+    torch_state = torch.random.get_rng_state() if torch is not None else None
+    cuda_states = (torch.cuda.get_rng_state_all() if torch is not None
+                   and torch.cuda.is_available() else None)
+    try:
+        random.seed(seed)
+        np.random.seed(seed)
+        if torch is not None:
+            torch.manual_seed(seed)
+        yield
+    finally:
+        random.setstate(python_state)
+        np.random.set_state(numpy_state)
+        if torch is not None:
+            torch.random.set_rng_state(torch_state)
+            if cuda_states is not None:
+                torch.cuda.set_rng_state_all(cuda_states)
+
+
+class _Progress:
+    def __init__(self, enabled):
+        self.enabled, self.handle = enabled, None
+        if enabled:
+            try:
+                from IPython import get_ipython
+                from IPython.display import display
+                if get_ipython() is not None:
+                    self.handle = display("Starting benchmark", display_id=True)
+            except ImportError:
+                pass
+
+    def update(self, message):
+        if self.enabled:
+            if self.handle is not None:
+                self.handle.update(message)
+            else:
+                print(f"\r{message:90}", end="", flush=True)
+
+    def close(self):
+        if self.enabled and self.handle is None:
+            print()
+
+
+class _Store:
+    def __init__(self, root, manifest, resume, verbose):
+        self.root, self.verbose = files.path(root), verbose
+        files.mkdir(self.root)
+        self.path = self.root / "checkpoint.json"
+        self.report = {"schema_version": 1, "manifest": manifest, "cases": []}
+        if files.exists(self.path):
+            if not resume:
+                raise FileExistsError("Benchmark checkpoint exists; use resume=True")
+            previous = files.load(self.path, verbose=False)
+            if previous["manifest"] != manifest:
+                raise ValueError("Benchmark checkpoint manifest does not match this run")
+            self.report = previous
+        self.logger = logging.getLogger(f"klygo.benchmark.{id(self)}")
+        self.logger.setLevel(logging.INFO)
+        self.logger.propagate = False
+        self.handler = RotatingFileHandler(self.root / "events.log", maxBytes=5 * 1024 * 1024,
+                                          backupCount=4, encoding="utf-8")
+        self.handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+        self.logger.addHandler(self.handler)
+        self.progress = _Progress(verbose)
+
+    def case(self, name, action, *, expected=None, skip=None):
+        previous = next((r for r in self.report["cases"] if r["id"] == name), None)
+        if previous and previous["status"] in _REUSE:
+            return
+        record = {"id": name, "status": "RUNNING",
+                  "started_at": datetime.now(timezone.utc).isoformat()}
+        self.report.update(complete=False, passed=False)
+        self.report["cases"] = [r for r in self.report["cases"] if r["id"] != name] + [record]
+        self.flush()
+        started = time.perf_counter()
+        try:
+            if skip:
+                record.update(status="UNSUPPORTED", reason=skip)
+            else:
+                from contextlib import redirect_stdout, redirect_stderr
+
+                with redirect_stdout(_LogStream(self.logger)), redirect_stderr(_LogStream(self.logger)):
+                    record["details"] = _plain(action())
+                record["status"] = "FAIL" if expected else "PASS"
+                if expected:
+                    record["reason"] = f"Expected {expected[0].__name__}: {expected[1]}"
+        except Exception as error:
+            status = "FAIL"
+            if expected and isinstance(error, expected[0]) and expected[1] in str(error):
+                status = "EXPECTED_ERROR"
+            elif name == "device_map/auto" and isinstance(error, ImportError):
+                status = "SKIPPED_ENVIRONMENT"
+            elif name == "device_map/auto" and isinstance(error, ValueError) and (
+                "does not support" in str(error) and "device_map" in str(error)
+                or "_no_split_modules" in str(error)
+            ):
+                status = "UNSUPPORTED"
+            elif isinstance(error, MemoryError) or type(error).__name__ == "OutOfMemoryError":
+                status = "OOM"
+            record.update(status=status, error_type=type(error).__name__, reason=str(error))
+            if status == "OOM":
+                raise
+        except BaseException:
+            record["status"] = "INTERRUPTED"
+            raise
+        finally:
+            record["seconds"] = time.perf_counter() - started
+            self.logger.info("%s %s %s", record["status"], name, record.get("reason", ""))
+            self.flush()
+            self.progress.update(f"{name[:65]:65} {record['status']:16}")
+
+    def flush(self):
+        self.report["counts"] = dict(Counter(r["status"] for r in self.report["cases"]))
+        files.save(self.path, self.report, overwrite=True, verbose=False)
+
+    def close(self):
+        self.handler.close()
+        self.logger.removeHandler(self.handler)
+        self.progress.close()
+
+
+class _LogStream:
+    """Bound backend output even when it does not contain newline characters."""
+    def __init__(self, logger):
+        self.logger = logger
+
+    def write(self, text):
+        for offset in range(0, len(text), 2048):
+            self.logger.info("%s", text[offset:offset + 2048].rstrip())
+        return len(text)
+
+    def flush(self):
+        for handler in self.logger.handlers:
+            handler.flush()
+
+
+def _images(source):
+    if source is None:
+        return [Image.new("RGB", (96 + (i % 4) * 32, 96 + (i % 3) * 32),
+                          (i * 13, i * 7, i * 5)) for i in range(16)]
+    if hasattr(source, "__next__") or getattr(source, "is_stream", False):
+        raise ValueError("Compatibility requires a finite, non-stream image source")
+    images, _ = utils.resolve_images(source)
+    try:
+        result = [media.to_pil(image).convert("RGB") for image in images]
+    finally:
+        close = getattr(images, "close", None)
+        if callable(close):
+            close()
+    if len(result) != 16:
+        raise ValueError("Compatibility requires exactly 16 images")
+    return result
+
+
+def _video(root, images, source):
+    import cv2
+
+    if source is None:
+        source = root / "inputs" / "video_32f.avi"
+        files.mkdir(files.parent(source))
+        if not files.exists(source):
+            writer = cv2.VideoWriter(str(source), cv2.VideoWriter_fourcc(*"MJPG"), 8, (160, 120))
+            try:
+                if not writer.isOpened():
+                    raise RuntimeError("Cannot create the compatibility video")
+                for index in range(32):
+                    frame = np.asarray(images[index % 16].resize((160, 120)))
+                    writer.write(cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
+            finally:
+                writer.release()
+    capture = cv2.VideoCapture(str(source))
+    count = 0
+    try:
+        while True:
+            ok, _ = capture.read()
+            if not ok:
+                break
+            count += 1
+    finally:
+        capture.release()
+    if count != 32:
+        raise ValueError("Compatibility video must decode to exactly 32 frames")
+    return files.path(source)
+
+
+def _consume(model, source, expected_count=None, **options):
+    result = None
+    try:
+        result = model.predict(source, verbose=False, **options)
+        if options.get("native"):
+            if result is None or isinstance(result, Detections):
+                raise AssertionError("Native mode must return the original backend payload")
+            if hasattr(result, "__next__"):
+                count = sum(1 for _ in result)
+                if not count:
+                    raise AssertionError("Native iterator returned no results")
+            return {"native_type": f"{type(result).__module__}.{type(result).__name__}"}
+        if not isinstance(result, Detections):
+            raise AssertionError("Managed prediction must return Detections")
+        if bool(result.is_packed) != bool(options.get("packed", False)):
+            raise AssertionError("Packed output flag does not match the requested mode")
+        frames = []
+        for frame in result:
+            boxes = np.asarray(frame.boxes, dtype=float).reshape(-1, 4)
+            if not np.isfinite(boxes).all():
+                raise AssertionError("Output coordinates must be finite")
+            if len(boxes) and not ((boxes[:, 2:] - boxes[:, :2]) > 0).all():
+                raise AssertionError("Output boxes must have positive area")
+            if len(frame.uids) != len(set(frame.uids)):
+                raise AssertionError("Object UIDs must be unique within a frame")
+            frames.append({"frame_index": frame.frame_index, "boxes": boxes.tolist(),
+                           "labels": list(frame.labels), "scores": list(frame.scores),
+                           "class_ids": list(frame.class_ids), "identity": list(frame.identity),
+                           "image_size": list(frame.image_size)})
+        if expected_count is not None and len(frames) != expected_count:
+            raise AssertionError(f"Expected {expected_count} frames, received {len(frames)}")
+        indices = [f["frame_index"] for f in frames]
+        if indices != sorted(indices) or len(indices) != len(set(indices)):
+            raise AssertionError("Frame order or uniqueness changed")
+        return {"frames": len(frames), "frame_indices": indices,
+                "objects": sum(len(f["boxes"]) for f in frames), "payload": frames}
+    finally:
+        close = getattr(result, "close", None)
+        if callable(close):
+            close()
+
+
+def _cases(model, images, video, root, options):
+    """Yield independently selectable contracts; measurement stays in this engine."""
+    def predict(source, count=None, **controls):
+        return _consume(model, source, count, **{**options, **controls})
+
+    yield "loading/info", lambda: model.info(), None, None
+    for native, stream, packed in itertools.product((False, True), repeat=3):
+        expected = None
+        if packed and (native or stream):
+            expected = (ValueError, "packed=True requires a materialized managed result")
+        elif native and stream:
+            expected = (ValueError, "stream is unavailable in native mode")
+        controls = dict(native=native, stream=stream, packed=packed)
+        yield (f"modes/n{int(native)}s{int(stream)}p{int(packed)}",
+               lambda c=controls: predict(images[:1], 1, **c), expected, None)
+    yield "outputs/images_16", lambda: predict(images, 16), None, None
+    yield "outputs/video_32", lambda: predict(video, 32, stream=True), None, None
+
+    folder = root / "inputs" / "images"
+    files.mkdir(folder)
+    for index, image in enumerate(images):
+        image.save(folder / f"{index:04}.png")
+    yield "sources/pil", lambda: predict(images[0], 1), None, None
+    yield "sources/numpy", lambda: predict(np.asarray(images[0]), 1), None, None
+    yield "sources/path", lambda: predict(folder / "0000.png", 1), None, None
+    yield "sources/directory", lambda: predict(folder, 16), None, None
+
+    def loaded_source(stream=False, indexed=False):
+        source = media.load(folder, stream=stream, indexed=indexed)
+        try:
+            return predict(source, 16)
+        finally:
+            source.close()
+
+    yield "sources/indexed", lambda: loaded_source(indexed=True), None, None
+    yield "sources/lazy_stream", lambda: loaded_source(stream=True), None, None
+    yield "batching/batch_2", lambda: predict(images[:2], 2, batch=2), None, None
+    yield "scheduling/workers_2", lambda: predict(images[:2], 2, workers=2), None, None
+    yield "scheduling/prefetch_2", lambda: predict(images[:2], 2, prefetch=2), None, None
+    yield "sampling/stride_2", lambda: predict(video, 16, stream=True, vid_stride=2), None, None
+    yield "sampling/max_frames_5", lambda: predict(video, 5, stream=True, max_frames=5), None, None
+    yield "prompts/baseline", lambda: predict(images[:1], 1), None, None
+
+    def prompt_reuse():
+        prompt = options.get("prompt", model.predict_config.get("prompt"))
+        if prompt is None:
+            names = getattr(model, "original_names", None) or model.names
+            prompt = [next(iter(names.values()))] if names else ["object"]
+        predict(images[:1], 1, prompt=prompt)
+        remembered = _plain(model.predict_config)
+        cleared_options = {k: v for k, v in options.items() if k != "prompt"}
+        _consume(model, images[:1], 1, **cleared_options)
+        if _plain(model.predict_config) != remembered:
+            raise AssertionError("Omitting the prompt did not preserve remembered settings")
+        return {"remembered_prompt": model.predict_config.get("prompt")}
+
+    yield "prompts/reuse", prompt_reuse, None, None
+    required_prompt = "GroundingDino" in model.class_name or "LocateAnything" in model.class_name
+    expected = (ValueError, "requires a non-empty") if required_prompt else None
+    yield "prompts/clear", lambda: predict(images[:1], 1, prompt=None), expected, None
+
+    def parity():
+        plain = predict(images[:1], 1)["payload"]
+        packed = predict(images[:1], 1, packed=True)["payload"]
+        for first, second in zip(plain, packed):
+            if first["labels"] != second["labels"] or first["class_ids"] != second["class_ids"]:
+                raise AssertionError("Packed labels differ from materialized output")
+            np.testing.assert_allclose(first["boxes"], second["boxes"], atol=.01, rtol=0)
+            np.testing.assert_allclose(first["scores"], second["scores"], atol=.0001, rtol=0)
+        return {"parity": True}
+
+    yield "outputs/packed_parity", parity, None, None
+
+    def traced():
+        source = media.load(folder / "0000.png").transform(preprocessing.resize((64, 64)))
+        try:
+            result = predict(source, 1)
+            if result["payload"][0]["image_size"] != list(images[0].size):
+                raise AssertionError("Traced output did not restore the original image size")
+            resized = images[0].resize((64, 64), Image.Resampling.BILINEAR)
+            reference = predict(resized, 1)["payload"][0]
+            restored = result["payload"][0]
+            if reference["labels"] != restored["labels"]:
+                raise AssertionError("Trace restoration changed result labels")
+            scale = np.array([images[0].width / 64, images[0].height / 64] * 2)
+            expected = np.asarray(reference["boxes"], dtype=float).reshape(-1, 4) * scale
+            np.testing.assert_allclose(np.asarray(restored["boxes"]).reshape(-1, 4),
+                                       expected, atol=.01, rtol=0)
+            return result
+        finally:
+            source.close()
+
+    yield "preprocessing/resize_trace", traced, None, None
+
+    def state():
+        before = _plain(model.predict_config)
+        model.benchmark(images[:1], iterations=1, warmup=0, **options)
+        if _plain(model.predict_config) != before:
+            raise AssertionError("Latency benchmark changed prediction configuration")
+        return {"state_preserved": True}
+
+    yield "state/latency_isolation", state, None, None
+
+    def locked_group():
+        before = _plain(model.predict_config)
+        try:
+            model.predict(images[:1], model_benchmark_invalid=True, verbose=False, **options)
+        except ValueError:
+            if _plain(model.predict_config) != before:
+                raise AssertionError("Rejected parameters changed prediction state")
+            return {"locked_group_rejected": True}
+        raise AssertionError("Prediction accepted an override for a locked model group")
+
+    locked = model.metadata.get("flags", {}).get("model") is False
+    yield "state/locked_group", locked_group, None, None if locked else "No locked model group"
+
+    def early_close():
+        result = model.predict(images[:2], stream=True, verbose=False, **options)
+        try:
+            next(iter(result))
+        finally:
+            result.close()
+        return predict(images[:1], 1)
+
+    yield "cleanup/early_stream_close", early_close, None, None
+
+    eligible = model.backend == "Hugging Face" and "model" in model.flags
+
+    def device_map():
+        from klygo import models
+
+        metadata = model._metadata.to_dict()
+        metadata["model"]["device_map"] = "auto"
+        mapped = None
+        try:
+            mapped = models.load(metadata)
+            placement = getattr(mapped.model, "hf_device_map", None)
+            if not placement:
+                raise AssertionError("Loader did not expose the requested hf_device_map")
+            if str(mapped.dtype) != str(model.dtype):
+                raise AssertionError("Device mapping changed the benchmark dtype")
+            outcome = _consume(mapped, images[:1], 1, **options)
+            outcome["hf_device_map"] = placement
+            return outcome
+        finally:
+            del mapped
+            gc.collect()
+
+    yield ("device_map/auto", device_map, None,
+           None if eligible else "This wrapper does not declare Hugging Face device mapping")
+
+
+def _validate_compatibility(iterations, warmup, seed, modules, options):
+    for name, value in (("iterations", iterations), ("warmup", warmup)):
+        if value is not None:
+            validators.validate_count(value, name, minimum=0 if name == "warmup" else 1)
+    if iterations not in (None, 1) or warmup not in (None, 0):
+        raise ValueError("Compatibility requires iterations=1 and warmup=0")
+    validators.validate_type(seed, int, "seed")
+    if isinstance(seed, bool) or not 0 <= seed < 2**32:
+        raise ValueError("seed must be an integer between 0 and 2**32-1")
+    if modules is not None:
+        validators.validate_type(modules, Sequence, "modules")
+        if isinstance(modules, str):
+            raise TypeError("modules must be a sequence of module names, not a string")
+    selected = list(MODULES if modules is None else modules)
+    if not selected or len(set(selected)) != len(selected) or set(selected) - set(MODULES):
+        raise ValueError(f"modules must be unique names from {MODULES}")
+    forbidden = set(options) & {"native", "stream", "packed", "batch", "workers", "prefetch",
+                                "vid_stride", "max_frames"}
+    if forbidden:
+        raise ValueError(f"Compatibility owns execution controls: {sorted(forbidden)}")
+    return selected
+
+
+def compatibility(model, source, *, video_source, modules, seed, save, resume,
+                  verbose, preset, iterations, warmup, options):
+    if preset != "compatibility":
+        raise ValueError("Supported suite preset: compatibility; Level 2/3 profiles are not implemented")
+    selected = _validate_compatibility(iterations, warmup, seed, modules, options)
+    for name, value in (("resume", resume), ("verbose", verbose)):
+        validators.validate_type(value, bool, name)
+    if resume and save is None:
+        raise ValueError("resume requires a save directory")
+    options = dict(options)
+    if "prompt" not in options and model.predict_config.get("prompt") is None:
+        if "GroundingDino" in model.class_name or "YOLOWorld" in model.class_name:
+            options["prompt"] = ["person", "car"]
+        elif "LocateAnything" in model.class_name:
+            options["prompt"] = ["person"]
+        elif "Florence2" in model.class_name:
+            options["prompt"] = "<OD>"
+    images = _images(source)
+    with tempfile.TemporaryDirectory(prefix="klygo-benchmark-") as temporary:
+        root = files.path(save if save is not None else temporary)
+        # Validate before generating inputs or opening logs in an existing run.
+        if files.exists(root / "checkpoint.json") and not resume:
+            raise FileExistsError("Benchmark checkpoint exists; use resume=True")
+        video = _video(root, images, video_source)
+        manifest = {"preset": preset, "modules": selected, "seed": seed,
+                    "model": _plain(model._metadata.to_dict(), content=True), "class": model.class_name,
+                    "predict_config": _plain(model.predict_config), "options": _plain(options),
+                    "device": str(model.device), "dtype": str(model.dtype),
+                    "weights": _weights(model),
+                    "images": _plain(images), "video_sha256": files.hash(video),
+                    "synthetic_images": source is None, "synthetic_video": video_source is None,
+                    "environment": _environment()}
+        store = _Store(root, manifest, resume, verbose)
+        try:
+            with model._prediction_lock, model._isolated_prediction_state():
+                for name, action, expected, skip in _cases(model, images, video, root, options):
+                    if name.split("/")[0] in selected:
+                        # Every module starts from the caller's original state.
+                        with model._isolated_prediction_state(), _seeded(seed):
+                            store.case(name, action, expected=expected, skip=skip)
+            store.report["complete"] = True
+            store.report["passed"] = not any(r["status"] not in _REUSE | {"UNSUPPORTED"}
+                                             for r in store.report["cases"])
+            store.flush()
+            files.save(root / "summary.json", store.report, overwrite=True, verbose=False)
+            return store.report
+        finally:
+            store.close()

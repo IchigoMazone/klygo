@@ -20,6 +20,7 @@ Focused guides:
 
 - [Persistent detector configuration and atomic output replacement](detector-output-refactor.md)
 - [NVIDIA Locate Anything adapter](locate-anything.md)
+- [Single-model and multi-model benchmarks](api/benchmark.md)
 
 ---
 
@@ -93,6 +94,7 @@ useful predictions; their defaults build random weights. See the
 | **Use the Ultralytics native source pipeline** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict("video.mp4", native=True, threshold=0.35)` |
 | **Pack large finite outputs into shared arrays** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict("images/", packed=True)` |
 | **Measure model latency (ms) and throughput in isolation** | [`Detector.benchmark()`](api/Detector.md) | `stats = detector.benchmark("sample.jpg", iterations=10, warmup=3)` |
+| **Run compatibility checks across registry candidates** | [`benchmark()`](api/benchmark.md) | `report = models.benchmark(preset="compatibility")` |
 | **Clear an optional remembered prompt** | [`Detector.predict()`](api/Detector.md) | `detector.predict(img, prompt=None)` |
 | **Export a loaded model's Klygo configuration** | [`BaseModel.export()`](api/BaseModel.md) | `detector.export("artifacts/model.json")` |
 | **Export a registry entry without loading weights** | [`models.export()`](api/export.md) | `models.export("ultralytics/yolo11n.pt", "artifacts/yolo.json")` |
@@ -105,6 +107,12 @@ useful predictions; their defaults build random weights. See the
 ---
 
 ## 3. Public APIs Reference
+
+| API | Description | Example |
+| :--- | :--- | :--- |
+| [`benchmark`](api/benchmark.md) | Sequentially delegate to the instance benchmark with checkpoints and isolated workers. | [Run](../../examples/models/benchmark.py) |
+
+Benchmark tutorial: [Document_Models_Benchmark.ipynb](../../tutorials/models/Document_Models_Benchmark.ipynb).
 
 <details open>
 <summary><b>Base contract and detection engine — <code>base.py</code> &amp; <code>detection/base.py</code> (3 exports)</b> <i>(Click to expand)</i></summary>

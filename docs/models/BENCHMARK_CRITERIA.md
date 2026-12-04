@@ -21,15 +21,18 @@ registries, preprocessing trace restoration, or standardized metadata.
 
 ### B. Klygo native
 
-The backend owns input decoding and inference, while Klygo normalizes every
-result into its public output containers.
+Klygo resolves registered options and prediction lifecycle, then returns the
+original backend payload without conversion to `Detections`. Ultralytics owns
+supported source decoding; other wrappers may accept in-memory images only.
 
 ```python
 results = detector.predict(video, native=True, verbose=False)
 ```
 
-This path measures the cost of Klygo output conversion and lifecycle management
-without measuring the Klygo media pipeline.
+This path measures wrapper dispatch, option handling and lifecycle costs without
+managed output conversion. It does not isolate output-construction overhead.
+Klygo `stream=True` is invalid with `native=True`; a registered backend option
+such as `model_stream=True` is separate.
 
 ### C. Klygo managed
 
@@ -64,8 +67,8 @@ the latency or memory requirements of the workload.
 
 | ID | Compare | Purpose | Main conclusion |
 | :--- | :--- | :--- | :--- |
-| C1 | Raw backend vs Klygo native | Isolate output normalization, locking, state management, and `Detection` construction | Cost of the Klygo output layer |
-| C2 | Klygo native vs Klygo managed | Isolate Klygo media decoding, batching, and preprocessing dispatch | Cost or benefit of the Klygo execution pipeline |
+| C1 | Raw backend vs Klygo native | Compare native dispatch, option handling and lifecycle with equivalent inputs | Cost of wrapper dispatch |
+| C2 | Klygo native vs Klygo managed | Compare media processing, scheduling and standardized output construction | Cost or benefit of the full managed contract |
 | C3 | Raw backend vs Klygo managed | Measure the complete user-facing abstraction cost | Real end-to-end Klygo overhead |
 | C4 | Managed default vs managed tuned | Evaluate `batch`, `workers`, and `prefetch` | Whether scheduling improves throughput or harms latency |
 | C5 | Non-stream vs stream | Compare materialized and lazy execution | Streaming latency and memory benefit |
