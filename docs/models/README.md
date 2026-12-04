@@ -1,6 +1,6 @@
 # `klygo.models` Documentation
 
-`klygo.models` provides a unified, multi-backend AI model orchestration layer for configuring metadata schemas, resolving local or registry models, managing hardware lifecycles, and executing standardized object-detection inference across **Ultralytics**, **Hugging Face / PyTorch**, **Torchvision**, and **Keras 3 / KerasHub**.
+`klygo.models` provides a unified, multi-backend AI model orchestration layer for configuring metadata schemas, resolving local or registry models, managing hardware lifecycles, and executing standardized object-detection inference across Ultralytics, Hugging Face, Torchvision, KerasHub/KerasCV, Detectron2, MMDetection, TensorFlow and PaddleDetection, with native PyTorch/Keras architectures.
 
 Performance comparisons must follow the execution-path, fairness, parity, latency,
 throughput, and stability requirements in
@@ -26,18 +26,18 @@ Focused guides:
 ## 1. 3-Tier Architecture & Multi-Backend Matrix
 
 <details open>
-<summary><b>3-tier class hierarchy and 4 supported backend families</b> <i>(Click to expand or collapse)</i></summary>
+<summary><b>3-tier class hierarchy and native backend adapters</b> <i>(Click to expand or collapse)</i></summary>
 
 `klygo.models` separates metadata/state management, task-level inference orchestration, and framework-specific runtime execution into three clean layers:
 
 1. **Layer 1 — Abstract Contract ([`BaseModel`](api/BaseModel.md) in `base.py`)**:
    Manages lifecycle state (`LOADING`, `READY`), `metadata`, `details`, `flags`, call-local runtime parameter overrides (`_use_metadata`), Rich terminal inspection (`info()`).
 2. **Layer 2 — Task Engine ([`Detector`](api/Detector.md) in `detection/base.py`)**:
-   Implements the complete object-detection pipeline (`predict()`, backend-owned Ultralytics inference via `native=True`, compact materialized results via `packed=True`, streaming via `stream=True`, coordinate restoration, benchmarking, persistence, and lifecycle controls) and uses lazy accelerator lifecycle helpers in `models/runtime`. Built-in wrappers own native inference and conversion; custom wrappers can implement `forward` directly.
+   Implements the complete object-detection pipeline (`predict()`, unmodified upstream outputs via `native=True`, compact materialized results via `packed=True`, streaming via `stream=True`, coordinate restoration, benchmarking, persistence, and lifecycle controls) and delegates preprocessing and inference to the concrete wrapper and its hooks. Built-in wrappers own native inference and conversion; custom wrappers can implement `forward` directly.
 3. **Layer 3 — Concrete & Application Wrappers (`detection/detectors/*.py` & custom subclasses)**:
    Before `forward()` runs, `predict()` resolves priority names and `<group>_` prefixes into `self.metadata`. Wrappers then read visible `model_config`, `processor_config`, and `post_config` dictionaries, call the native model explicitly, format its output, and call `outputs.build_detections()`. This keeps routing and model behavior editable in every backend.
 
-See [native execution and compatibility](execution/README.md) for the optional prediction-session hook, module responsibilities and preserved legacy helpers.
+See [native execution and compatibility](execution/README.md) for the optional prediction-session hook, module responsibilities and prompt/output contracts.
 
 ### Native architectures and additional VLMs
 
@@ -53,10 +53,13 @@ useful predictions; their defaults build random weights. See the
 
 | Backend Family | Dedicated Guide | `backend` Identifier | Upstream Libraries | Representative Models | Built-in / Adapter Capabilities |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Ultralytics** | [Ultralytics Guide](execution/api/ultralytics.md) | `"Ultralytics"` | `ultralytics`, `torch` | YOLOv8, YOLOv9, YOLOv10, YOLO11, YOLO-World v2 | Built-in `YOLODetect` & `YOLOWorldDetect`, registry loading, open-vocabulary `set_classes` |
-| **Hugging Face / PyTorch** | [Hugging Face Guide](execution/api/huggingface.md) | `"Hugging Face"` / `"PyTorch"` | `transformers`, `torch` | Grounding DINO, Locate Anything, DETR, RT-DETR, custom `nn.Module` | Built-in `GroundingDinoDetect` and optional CUDA-only `LocateAnythingDetect`, AMP `autocast`, `BatchFeature` float casting, multi-GPU `sync_device` |
-| **Torchvision** | [Torchvision Guide](execution/api/torchvision.md) | `"Torchvision"` | `torchvision`, `torch` | Faster R-CNN (`fasterrcnn_mobilenet_v3_large_fpn`), RetinaNet, FCOS, SSD | Built-in `FasterRCNNDetect`, registry loading, and list-of-tensor backend formatting |
-| **Keras 3 / KerasHub** | [Keras & KerasHub Guide](execution/api/keras.md) | `"Keras"` / `"KerasHub"` | `keras`, `keras-hub` | D-FINE / RT-DETR (`dfine_small_coco`), RetinaNet, custom `keras.Model` | Native `KERAS_BACKEND=torch`/`jax`/`tensorflow` support, `ObjectDetector` aspect-preserving resize & `decode_predictions`, automatic `yxyx` $\rightarrow$ `xyxy` conversion |
+| Ultralytics | [Guide](execution/api/ultralytics.md) | `Ultralytics` | `ultralytics` | YOLOv8, YOLO11, YOLO26, YOLO-World | Native source loader and optional prompt classes |
+| Hugging Face | [VLM guide](execution/native-architectures.md) | `Hugging Face` | `transformers`, `torch` | Grounding DINO, Locate Anything, Florence-2 | Label prompts or task prompts; raw native outputs |
+| Torchvision | [Guide](execution/api/torchvision.md) | `Torchvision` | `torchvision`, `torch` | Faster R-CNN MobileNetV3 | List-of-tensor native inputs |
+| KerasHub / KerasCV | [Guide](execution/additional-backends.md) | `Keras` | `keras-hub`, `keras-cv` | D-FINE, RetinaNet, YOLOv8 | Native Keras engines and geometry restoration |
+| Detectron2 / MMDetection | [Guide](execution/additional-backends.md) | `Detectron2` / `MMDetection` | `detectron2`, `mmdet` | Faster R-CNN, RTMDet | Externally configured native transforms |
+| TensorFlow / PaddleDetection | [Guide](execution/additional-backends.md) | `TensorFlow` / `PaddleDetection` | `tensorflow`, `ppdet` | SSD MobileNet V2, PP-YOLOE+ | Native preprocessing and payload conversion |
+| Native Torch / Keras | [Guide](execution/native-architectures.md) | `PyTorch` / `Keras` | `torch`, `keras` | Tiny YOLOv2 | Architecture built without Hub/CV models; trained weights supplied separately |
 
 </details>
 
@@ -65,7 +68,7 @@ useful predictions; their defaults build random weights. See the
 ## 2. Task-Oriented Cheatsheet (Common AI / User Questions)
 
 <details open>
-<summary><b>Task-oriented quick reference (18 tasks)</b> <i>(Click to expand or collapse)</i></summary>
+<summary><b>Task-oriented quick reference</b> <i>(Click to expand or collapse)</i></summary>
 
 | I want to... | Recommended API | Key Parameters / Example |
 | :--- | :--- | :--- |
@@ -81,7 +84,7 @@ useful predictions; their defaults build random weights. See the
 | **Combine schema flags, priority, and details** | [`metadata()`](api/metadata.md) | `schema = models.metadata(f, priority=p, details=d)` |
 | **Bind `model_id`, class, and parameter values** | [`configure()`](api/configure.md) | `cfg = models.configure("coco-v1", metadata=schema, implementation=MyDetector, threshold=0.5)` |
 | **Build a custom multi-backend detector** | [`Detector`](api/Detector.md) | `class MyDetector(models.Detector): def forward(self, images, prompt=None): ...` |
-| **Pack formatted backend dicts into `Detection` frames** | [`outputs.build_detections()`](../outputs/api/build_detections.md) | `outputs.build_detections(images, self.format_results(raw), names=self.names)` |
+| **Pack formatted backend dicts into `Detection` frames** | [`outputs.build_detections()`](../outputs/api/build_detections.md) | `outputs.build_detections(images, records, names=self.names)` |
 | **Run batch detection on images, folders, or videos** | [`Detector.predict()`](api/Detector.md) | `dets = detector.predict("images/", prompt=["person"], threshold=0.4)` |
 | **Inspect remembered effective inference settings** | [`Detector.predict_config`](api/Detector.md) | `cfg = detector.predict_config  # {'prompt': ['person'], 'threshold': 0.4}` |
 | **Inspect hardware device and model data type** | [`Detector.device`](api/Detector.md) / [`dtype`](api/Detector.md) | `print(detector.device, detector.dtype)` |
@@ -91,8 +94,8 @@ useful predictions; their defaults build random weights. See the
 | **Pack large finite outputs into shared arrays** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict("images/", packed=True)` |
 | **Measure model latency (ms) and throughput in isolation** | [`Detector.benchmark()`](api/Detector.md) | `stats = detector.benchmark("sample.jpg", iterations=10, warmup=3)` |
 | **Clear an optional remembered prompt** | [`Detector.predict()`](api/Detector.md) | `detector.predict(img, prompt=None)` |
-| **Export a loaded model's Klygo configuration** | [`BaseModel.export()`](api/BaseModel.md) | `path = detector.export("artifacts/model.json")` |
-| **Export a registry entry without loading weights** | [`models.export()`](api/export.md) | `path = models.export("ultralytics/yolo11n.pt", "artifacts/yolo.json")` |
+| **Export a loaded model's Klygo configuration** | [`BaseModel.export()`](api/BaseModel.md) | `detector.export("artifacts/model.json")` |
+| **Export a registry entry without loading weights** | [`models.export()`](api/export.md) | `models.export("ultralytics/yolo11n.pt", "artifacts/yolo.json")` |
 | **Save using the backend** | [Native model persistence](api/Detector.md#native-model-persistence) | `detector.model.save("model.pt")` for Ultralytics |
 | **Inspect the default backend environment** | [`get_backend()`](api/get_backend.md) | `models.get_backend()` |
 | **Silence noisy framework logs and warnings** | [`suppress_warnings()`](api/suppress_warnings.md) | `with models.suppress_warnings(): ...` |
@@ -101,7 +104,7 @@ useful predictions; their defaults build random weights. See the
 
 ---
 
-## 3. Public APIs Reference (16 Exports across 5 Submodules)
+## 3. Public APIs Reference
 
 <details open>
 <summary><b>Base contract and detection engine — <code>base.py</code> &amp; <code>detection/base.py</code> (3 exports)</b> <i>(Click to expand)</i></summary>
@@ -115,7 +118,7 @@ useful predictions; their defaults build random weights. See the
 </details>
 
 <details open>
-<summary><b>Model resolution, configuration, and backend selection — <code>load.py</code> (5 functions)</b> <i>(Click to expand)</i></summary>
+<summary><b>Model resolution, configuration, and backend selection — <code>load.py</code> (4 functions)</b> <i>(Click to expand)</i></summary>
 
 | API | Description | Example |
 | :--- | :--- | :--- |
@@ -151,261 +154,74 @@ useful predictions; their defaults build random weights. See the
 
 ---
 
-## 4. How to Write a Custom `Detector` Subclass (All 4 Backends)
+## 4. Custom Detectors with Hooks
 
-Every model in Klygo follows a standardized **4-step pattern** when subclassing [`models.Detector`](api/Detector.md):
-
-1. **`__init__(self, metadata=None, **kwargs)`**: Call `super().__init__(metadata=metadata, backend="...", **kwargs)`, instantiate the underlying framework model into `self.model` (and `self.processor` if needed), and set `self.names` (`dict[int, str]`).
-2. **`forward(self, images, prompt=None) -> list[Detection]`**:
-   - Read active runtime settings from `self.metadata["model"]`, `self.metadata.get("processor", {})`, and `self.metadata["post"]`. `predict()` has already routed priority and prefixed arguments into these groups.
-   - Preprocess `images` (`list[PIL.Image.Image]`) and cast tensors with `self.cast_inputs(...)`.
-   - Call the framework model explicitly (`self.model(...)`, `self.model(**inputs)`, or `self.model(..., training=False)`).
-   - Normalize outputs with `self.format_results(...)` and pack into `Detection` frames via [`outputs.build_detections()`](../outputs/api/build_detections.md).
-3. **Define schema (`flags`, `priority`, `details`, `metadata`)**: Declare which parameter groups (`model`, `processor`, `post`) are locked vs overridable at `predict()` time.
-4. **Bind & Load (`configure` $\rightarrow$ `load`)**: Bind `implementation=YourDetectorClass` in [`models.configure()`](api/configure.md) and instantiate via [`models.load()`](api/load.md).
-
-<details open>
-<summary><b>Pattern A: Torchvision Detector (Faster R-CNN, RetinaNet, FCOS, SSD)</b> <i>(Click to expand)</i></summary>
+Use `models.load()` for supported architectures. A custom adapter is needed only
+for an unsupported native model or input/output contract. The example below
+accepts a trained PyTorch detector that consumes a list of CHW tensors in [0, 1]
+and returns a list of dictionaries with boxes, scores and integer labels.
+Supply its native image transform or Compose as `processor`.
 
 ```python
-from torchvision.models.detection import (
-    FasterRCNN_MobileNet_V3_Large_FPN_Weights,
-    fasterrcnn_mobilenet_v3_large_fpn,
-)
-from torchvision.transforms.functional import pil_to_tensor
-from klygo import models, utils
-from klygo.models.detection import results as outputs
-
-
-class TorchvisionFasterRCNN(models.Detector):
-    def __init__(self, metadata=None, **kwargs):
-        super().__init__(metadata=metadata, backend="Torchvision", **kwargs)
-        weights = FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
-        self.model = fasterrcnn_mobilenet_v3_large_fpn(weights=weights).eval()
-        self.names = {i: name for i, name in enumerate(weights.meta["categories"])}
-
-    def forward(self, images, prompt=None):
-        model_cfg = dict(self.metadata.get("model", {}))
-        post_cfg = dict(self.metadata.get("post", {}))
-        threshold = float(post_cfg.get("threshold", 0.25))
-
-        tensors = [pil_to_tensor(img.convert("RGB")).float() / 255.0 for img in images]
-        inputs = self.cast_inputs(tensors)
-        forward_options = utils.exclude_keys(model_cfg, ["device", "weights"])
-        raw_outputs = self.model(inputs, **forward_options)
-        formatted = self.format_results(raw_outputs)
-
-        for item in formatted:
-            keep = [i for i, s in enumerate(item["scores"]) if s >= threshold]
-            item["boxes"] = [item["boxes"][i] for i in keep]
-            item["scores"] = [item["scores"][i] for i in keep]
-            item["class_ids"] = [item["class_ids"][i] for i in keep]
-            item["labels"] = [self.names.get(cid, str(cid)) for cid in item["class_ids"]]
-
-        return outputs.build_detections(
-            images,
-            formatted,
-            metadata={"prompt": prompt, **post_cfg},
-            names=self.names,
-        )
-```
-
-</details>
-
-<details open>
-<summary><b>Pattern B: Keras 3 / KerasHub Detector (RT-DETR / D-FINE, RetinaNet)</b> <i>(Click to expand)</i></summary>
-
-```python
-import numpy as np
-import keras
-import keras_hub
+import torch
 from klygo import models
-from klygo.models.detection import results as outputs
-
-
-class KerasHubDFineDetector(models.Detector):
-    def __init__(self, metadata=None, **kwargs):
-        super().__init__(metadata=metadata, backend="Keras", **kwargs)
-        self.model = keras_hub.models.ObjectDetector.from_preset(self.model_id)
-        self.names = {0: "person", 1: "bicycle", 2: "car", 7: "truck"}  # COCO mapping
-
-    def forward(self, images, prompt=None):
-        model_cfg = dict(self.metadata.get("model", {}))
-        post_cfg = dict(self.metadata.get("post", {}))
-        threshold = float(post_cfg.get("threshold", 0.25))
-
-        batch = np.stack([np.asarray(img.convert("RGB"), dtype=np.float32) for img in images], axis=0)
-        inputs = self.cast_inputs(batch)
-        preprocessor = self.model.preprocessor
-        target_size = preprocessor.image_converter.image_size
-        prepared = preprocessor(keras.ops.image.resize(inputs, target_size))
-        raw_predictions = self.model(prepared, training=False, **model_cfg)
-        raw_outputs = dict(self.model.decode_predictions(raw_predictions, inputs))
-        raw_outputs["_bounding_box_format"] = str(
-            self.model.prediction_decoder.bounding_box_format
-        )
-        formatted = self.format_results(raw_outputs)
-
-        for item in formatted:
-            keep = [i for i, s in enumerate(item["scores"]) if s >= threshold]
-            item["boxes"] = [item["boxes"][i] for i in keep]
-            item["scores"] = [item["scores"][i] for i in keep]
-            item["class_ids"] = [item["class_ids"][i] for i in keep]
-            item["labels"] = [self.names.get(cid, str(cid)) for cid in item["class_ids"]]
-
-        return outputs.build_detections(
-            images,
-            formatted,
-            metadata={"prompt": prompt, **post_cfg},
-            names=self.names,
-        )
-```
-
-</details>
-
-<details open>
-<summary><b>Pattern C: Ultralytics Detector (YOLOv8/v11 &amp; YOLO-World)</b> <i>(Click to expand)</i></summary>
-
-```python
-from ultralytics import YOLO
-from klygo import models, utils
-from klygo.models.detection import results as outputs
-
-
-class CustomUltralyticsDetector(models.Detector):
-    def __init__(self, metadata=None, **kwargs):
-        super().__init__(metadata=metadata, backend="Ultralytics", **kwargs)
-        self.model = YOLO(self.model_id)
-        self.names = dict(self.model.names)
-
-    def forward(self, images, prompt=None):
-        model_cfg = dict(self.metadata.get("model", {}))
-        post_cfg = dict(self.metadata.get("post", {}))
-        threshold = float(post_cfg.get("threshold", 0.25))
-        iou = float(post_cfg.get("iou", 0.7))
-        options = {
-            **model_cfg,
-            **utils.exclude_keys(post_cfg, ["threshold", "iou", "conf"]),
-            "conf": threshold,
-            "iou": iou,
-            "verbose": False,
-        }
-        results = self.model(images, **options)
-        return outputs.build_detections(
-            images,
-            self.format_results(results),
-            metadata={"prompt": prompt, **post_cfg},
-            names=self.names,
-        )
-```
-
-</details>
-
-<details open>
-<summary><b>Pattern D: Hugging Face Transformers Detector (Grounding DINO / DETR)</b> <i>(Click to expand)</i></summary>
-
-```python
-from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
-from klygo import models, utils
-from klygo.models.detection import results as outputs
-
-
-class CustomHFZeroShotDetector(models.Detector):
-    def __init__(self, metadata=None, **kwargs):
-        super().__init__(metadata=metadata, backend="Hugging Face", **kwargs)
-        self.processor = AutoProcessor.from_pretrained(self.model_id)
-        self.model = AutoModelForZeroShotObjectDetection.from_pretrained(self.model_id).eval()
-
-    def forward(self, images, prompt=None):
-        model_cfg = dict(self.metadata.get("model", {}))
-        processor_cfg = dict(self.metadata.get("processor", {}))
-        post_cfg = dict(self.metadata.get("post", {}))
-        labels = models.utils.normalize_prompt(prompt or ["object"])
-        inputs = self.processor(
-            images=images,
-            text=[labels] * len(images),
-            return_tensors="pt",
-            **processor_cfg,
-        )
-        inputs = self.cast_inputs(inputs)
-        loading_keys = [
-            "device_map", "torch_dtype", "dtype", "low_cpu_mem_usage",
-            "cache_dir", "revision", "local_files_only", "trust_remote_code", "token",
-        ]
-        raw_outputs = self.model(**inputs, **utils.exclude_keys(model_cfg, loading_keys))
-
-        out_dev = self.get_output_device(raw_outputs)
-        input_ids = self.sync_device(inputs.get("input_ids"), out_dev)
-        target_sizes = [img.size[::-1] for img in images]
-        results = self.processor.post_process_grounded_object_detection(
-            raw_outputs,
-            input_ids,
-            threshold=post_cfg.get("threshold", 0.25),
-            text_threshold=post_cfg.get("text_threshold", 0.3),
-            target_sizes=target_sizes,
-        )
-        return outputs.build_detections(images, results, metadata={"prompt": labels, **post_cfg})
-```
-
-</details>
-
-<details open>
-<summary><b>Step 3 &amp; 4: Configure Schema and Load Any Custom Detector</b> <i>(Click to expand)</i></summary>
-
-```python
-from klygo import models
-from klygo.models.detection import results as outputs
-
-
-class MinimalDetector(models.Detector):
-    def __init__(self, metadata=None, **kwargs):
-        super().__init__(metadata=metadata, backend="Torchvision", **kwargs)
-        self.names = {1: "person", 2: "bicycle", 3: "car"}
-
-    def forward(self, images, prompt=None):
-        threshold = float(self.metadata.get("post", {}).get("threshold", 0.25))
-        raw_predictions = [
-            {"boxes": [[12.0, 18.0, 140.0, 220.0]], "scores": [0.94], "labels": ["person"], "class_ids": [1]}
-            for _ in images
-        ]
-        return outputs.build_detections(
-            images,
-            raw_predictions,
-            metadata={"threshold": threshold, "prompt": prompt},
-            names=self.names,
-        )
-
-
-flags = models.flags(model=False, post=True)
-schema = models.metadata(
-    flags,
-    priority=models.priority(flags, post=("threshold", "iou")),
-    details=models.details(
-        name="MinimalDetector",
-        task="Object-Detection",
-        backend="Torchvision",
-        library="torchvision",
-    ),
+from klygo.models.detection.hooks import (
+    ClassPrompt,
+    DetectionOutput,
+    TorchvisionInput,
+    TorchvisionTransform,
 )
-configured = models.configure(
-    "custom-fasterrcnn",
-    metadata=schema,
-    implementation=MinimalDetector,
-    threshold=0.4,
-)
-detector = models.load(configured)
+
+
+class CustomDetector(models.Detector):
+    def __init__(self, native_model, processor, names):
+        super().__init__(backend="PyTorch", model_id="custom-detector")
+        self.model = native_model.eval()
+        self.original_names = dict(names)
+        self.names = dict(self.original_names)
+        self.prompt_hook = ClassPrompt()
+        self.transform_hook = TorchvisionTransform(processor=processor)
+        self.input_hook = TorchvisionInput()
+        self.output_hook = DetectionOutput()
+
+    def forward(self, images, prompt=None, native=False, **kwargs):
+        kwargs.pop("verbose", None)
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        tensors = self.input_hook(self.transform_hook(images), model=self.model)
+        with torch.inference_mode():
+            raw = self.model(tensors, **kwargs)
+        return self.output_hook(
+            images, raw, native=native, names=self.original_names,
+            metadata={"prompt": prompt},
+        )
 ```
 
-</details>
+The caller constructs the trained native module and processor. Hooks keep prompt
+normalization, device/dtype conversion and output conversion outside native
+inference. `original_names` remains the decoder vocabulary, while `names` tracks
+the active prompt selection. Native calls preserve the original return object.
 
-For a complete, real-image benchmark running **Ultralytics YOLOv8**, **Ultralytics YOLO-World**, **Torchvision Faster R-CNN**, and **KerasHub RT-DETR (D-FINE)** side by side on COCO15, see [`examples/integration/multi_backend_workflow.py`](../../examples/integration/multi_backend_workflow.py) and the [integration workflows guide](../integration/README.md).
+`prepare()` returns names first. `ClassPrompt` retains native IDs; `TextPrompt`,
+`GroundingPrompt` and `LocateAnythingPrompt` build IDs from prompt order. Task,
+instruction and visual-reference prompts keep their own contracts. Label hooks
+handle surrounding spaces and case consistently; result-only labels never update
+`model.names`. See the [prompt and vocabulary contract](execution/README.md#prompt-and-vocabulary-contract).
 
-Built-in KerasHub detection is available as `models.load("dfine_nano_coco")`.
-See the [Keras execution guide](execution/api/keras.md) for engine selection, native crop
-geometry, thresholds, and the runnable D-FINE example.
+KerasCV configures `keras.Sequential([keras.layers.Resizing(...)])` externally and
+passes it into `KerasImageTransform(image_size=..., processor=...)`. Native
+processor/Compose objects are likewise supplied to the supported transform hooks.
+Tiny YOLOv2 uses `TorchImageBatchTransform` or `KerasImageBatchTransform` to retain
+native float32 NHWC batches. The Keras hook supports TensorFlow/tf.keras as well.
+KerasHub supplies its native `preprocess_samples`; TensorFlow SSD keeps its
+exported preprocessing graph.
+See [additional backends](execution/additional-backends.md) for setup and examples.
 
-Additional detection adapters expose Detectron2 Faster R-CNN, MMDetection RTMDet,
-TensorFlow SSD MobileNet V2, PaddleDetection PP-YOLOE+ S, KerasHub RetinaNet and
-KerasCV YOLOv8-M. Each registered entry constructs its named pretrained architecture.
-See [additional backends](execution/additional-backends.md) for installation,
-checkpoint configuration, examples and native output contracts.
+Output hooks only convert raw predictions and call `build_detections`; they do
+not apply additional thresholding, class selection or NMS. Use
+`results.copy().keep(...)` or `results.copy().transform(...)` for explicit edits
+while retaining the original collection.
+
+Use the [schema builders](api/metadata.md) and [configure](api/configure.md) when
+registering a metadata-driven adapter. The [native architecture guide](execution/native-architectures.md)
+covers Tiny YOLOv2 and Florence-2; the [Locate Anything guide](locate-anything.md)
+covers its pinned dependencies and CUDA requirements.

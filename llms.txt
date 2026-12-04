@@ -14,7 +14,7 @@ Klygo provides modular functional APIs and selected stateful interfaces across 1
 - [Media Operations](docs/media/README.md): Zero-RAM video and image reading (`media.load(..., stream=True)`), frame iteration (`iter_frames`), video probing (`info`), and conversion to NumPy/PIL (`to_array`, `to_pil`).
 - [Model Registry & Inference](docs/models/README.md): Unified 3-tier AI model architecture (`BaseModel`, `Detector`), schema builders (`metadata`, `flags`, `priority`, `details`, `configure`), registry configuration export (`models.export`), multi-backend routing (`Ultralytics` YOLOv8/YOLO-World, `Hugging Face` Grounding DINO, `Torchvision` Faster R-CNN, `KerasHub` RT-DETR / D-FINE), streaming inference, and benchmarking (`models.load`).
 - [Model Backend & `common` Dispatchers](docs/models/backend/README.md): 12 unified backend dispatch functions in [`klygo.models.backend.common`](docs/models/backend/api/common.md) (`cast_inputs`, `run_inference`, `format_results`, `current_device`, `current_dtype`, `inference_context`, `synchronize`, `clear_cache`).
-- [Standardized Detection Outputs](docs/outputs/README.md): Standardized detection collections (`Box`, `Crops`, `Detection`, `Detections`) with built-in cropping, coordinate restoration, filtering, and serialization.
+- [Standardized Detection Outputs](docs/outputs/README.md): Standardized detection collections (`Box`, `Detection`, `Detections`) with built-in cropping, coordinate restoration, filtering, and serialization.
 - [Postprocessing Pipelines](docs/postprocessing/README.md): Composable postprocessing operations: Non-Maximum Suppression (`nms`, `suppress`), confidence thresholding (`threshold`, `filter_score`), box clipping (`clip`, `clip_boxes`), and top-k selection (`top`).
 - [Preprocessing Transforms](docs/preprocessing/README.md): Composable, lazy image transformations, color grading, geometric warping, normalization, and automatic spatial coordinate tracking (`trace`).
 - [Utilities](docs/utils/README.md): Formatting helpers (`human_size`, `exclude_keys`, `invert`) and interactive Rich progress bars (`ProgressBar`, `create_progress_bar`).
@@ -25,7 +25,7 @@ Klygo provides modular functional APIs and selected stateful interfaces across 1
 ## Guidance for coding assistants
 
 1. **Import facades**: Always import public APIs through top-level package facades:
-   `from klygo import archive, config, datasets, files, media, models, outputs, postprocessing, preprocessing, utils, validators, visual`
+   `from klygo import archive, config, datasets, files, media, models, postprocessing, preprocessing, utils, validators, graphics`
 2. **Cross-module dogfooding**: Never call raw `pathlib.Path`, `os.path`, or `shutil` directly in user-facing code or examples when a native `klygo.files` API exists (`files.path`, `files.save`, `files.load`, `files.mkdir`, `files.copy`, `files.remove`, `files.join`, etc.).
 3. **Pure documentation boundary**: The `docs/` tree strictly contains `.md` Markdown files. Never place test scripts or Python bytecode (`__pycache__`) in `docs/`.
 4. **Clean separation of code and artifacts**: Never place generated outputs, raw datasets, zip archives, or caches inside source or test directories. Put all artifacts under `artifacts/` (e.g. `artifacts/integration/<run-id>/`).

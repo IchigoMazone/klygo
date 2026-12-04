@@ -5,7 +5,7 @@ from typing import Any, Dict
 
 try:
     import torch
-    from torchvision.transforms import ToTensor
+    from torchvision.transforms import Compose, ToTensor
     from torchvision.models.detection import (
         FasterRCNN_MobileNet_V3_Large_FPN_Weights,
         fasterrcnn_mobilenet_v3_large_fpn,
@@ -30,8 +30,6 @@ __all__ = ["FasterRCNNDetect"]
 
 class FasterRCNNDetect(Detector):
     """Run Torchvision Faster R-CNN MobileNetV3-Large FPN."""
-
-    stream_state_isolation = False
 
     def __init__(self, metadata: Dict[str, Any], **kwargs: Any) -> None:
         super().__init__(metadata=metadata, backend="Torchvision", **kwargs)
@@ -65,8 +63,13 @@ class FasterRCNNDetect(Detector):
         self.names = {
             cid: name for cid, name in enumerate(categories) if name != "__background__"
         }
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
-        self.transform_hook = TorchvisionTransform(processor=ToTensor())
+        processor = Compose([
+            ToTensor(),
+        ])
+
+        self.transform_hook = TorchvisionTransform(processor=processor)
         self.input_hook = TorchvisionInput()
         self.output_hook = DetectionOutput()
 
@@ -74,8 +77,7 @@ class FasterRCNNDetect(Detector):
         """Run Faster R-CNN and delegate output formatting/native passthrough to ``output_hook``."""
         kwargs.pop("verbose", None)
         post_config = dict(self.metadata.get("post", {}))
-        threshold = float(post_config.get("threshold", 0.5))
-        allowed_ids = self.prompt_hook(prompt, names=self.names)
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
 
         transformed = self.transform_hook(images)
         tensors = self.input_hook(transformed, model=self.model)
@@ -86,8 +88,6 @@ class FasterRCNNDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.names,
-            threshold=threshold,
-            classes=allowed_ids,
+            names=self.original_names,
             metadata={"prompt": prompt, **post_config},
         )

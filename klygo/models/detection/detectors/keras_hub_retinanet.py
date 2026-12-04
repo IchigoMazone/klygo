@@ -10,7 +10,7 @@ except ImportError as exc:
 
 from ._keras_detector import _KerasImageDetector
 from .._labels import COCO, COCO_CATEGORY_NAMES
-from ..hooks import ClassPrompt, KerasDetectionOutput, KerasImageInput
+from ..hooks import ClassPrompt, KerasDetectionOutput, KerasImageInput, ProcessorTransform
 
 __all__ = ["KerasHubRetinaNetDetect"]
 
@@ -26,8 +26,6 @@ class KerasHubRetinaNetDetect(_KerasImageDetector):
     **kwargs : object
         Additional Detector initialization options.
     """
-
-    stream_state_isolation = False
 
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="Keras", **kwargs)
@@ -57,7 +55,10 @@ class KerasHubRetinaNetDetect(_KerasImageDetector):
                 raise ValueError(
                     "Supply model_names for a RetinaNet preset with a custom class layout"
                 )
+
         self.names = {int(cid): label for cid, label in names.items()}
+        self.transform_hook = ProcessorTransform(processor=self.model.preprocess_samples)
         self.input_hook = KerasImageInput()
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = KerasDetectionOutput()

@@ -18,7 +18,6 @@ from klygo import utils
 from klygo.models.detection.base import Detector
 from klygo.models.detection.hooks import HuggingFaceTensorInput, GroundingPrompt, GroundedDetectionOutput
 from klygo.models.detection.results import Detection
-from klygo.models.utils import normalize_prompt
 
 
 class GroundingDinoDetect(Detector):
@@ -27,7 +26,6 @@ class GroundingDinoDetect(Detector):
     def __init__(self, metadata: Dict[str, Any], **kwargs) -> None:
         kwargs.setdefault("backend", "Hugging Face")
         super().__init__(metadata=metadata, **kwargs)
-        self._active_prompt = None
 
         model_config = dict(self.metadata["model"])
         processor_config = dict(self.metadata["processor"])
@@ -63,18 +61,13 @@ class GroundingDinoDetect(Detector):
         **kwargs,
     ) -> Union[List[Detection], list[dict[str, Any]]]:
         kwargs.pop("verbose", None)
-        if not prompt:
-            raise ValueError("Grounding DINO requires a non-empty text prompt")
-
-        prompt_list = normalize_prompt(prompt)
-        self.names = {class_id: label for class_id, label in enumerate(prompt_list)}
-        self._active_prompt = list(prompt_list)
+        self.names, text_str = self.prompt_hook.prepare(prompt)
+        prompt_list = list(self.names.values())
 
         model_config = dict(self.metadata["model"])
         proc_opts = {**self.metadata["processor"], **kwargs}
         post_opts = {**self.metadata["post"], **kwargs}
 
-        text_str = self.prompt_hook(prompt_list)
         inputs = self.processor(
             images=images,
             text=[text_str] * len(images),
@@ -116,8 +109,6 @@ class GroundingDinoDetect(Detector):
             names=self.names,
             metadata={"prompt": prompt_list, "threshold": thresh, "text_threshold": text_thresh},
         )
-        if results:
-            self.names = dict(results[0]._registry)
         return results
 
 

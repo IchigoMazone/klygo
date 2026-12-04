@@ -17,13 +17,16 @@ results = detector.predict("image.jpg", verbose=False)
 Native output is the model's own `(B, N, 24)` dense tensor: normalized xyxy
 coordinates followed by 20 class confidences. The region head is part of the
 native architecture and remains differentiable. Both frameworks use this same
-output layout. `DenseDetectionOutput()` performs source-size scaling, class/score
-filtering, NMS, clipping and output limiting only in managed mode.
+output layout. `DenseDetectionOutput()` only performs source-size scaling and builds detection
+frames. Score/class filtering, NMS, clipping and output limiting require explicit
+operations on the returned detections.
 Input image_size must be a positive multiple of 32 (default 416).
 
 ## Setup and verification
 
-Install `klygo[torch]`.
+Install `klygo[torch]`, which includes Torchvision for the externally configured
+`transforms.v2.Compose` preprocessing pipeline. The architecture still uses only
+`torch.nn` layers.
 Optional dependency errors raise ImportError; invalid sizes, anchors or tasks
 raise ValueError. Checkpoint and native framework errors propagate.
 

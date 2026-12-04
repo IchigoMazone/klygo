@@ -122,10 +122,7 @@ class LocateAnythingDetect(Detector):
     ) -> List[Any]:
         """Generate box tokens for each image/query and normalize coordinates."""
         kwargs.pop("verbose", None)
-        prompt_list = self.prompt_hook(prompt)
-
-        self.names = {class_id: label for class_id, label in enumerate(prompt_list)}
-        self._active_prompt = list(prompt_list)
+        self.names, prompt_list = self.prompt_hook.prepare(prompt)
 
         if self.metadata.get("post") or self.metadata.get("processor"):
             raise ValueError("Locate Anything does not expose confidence thresholds or processor overrides")

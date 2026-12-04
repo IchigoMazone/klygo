@@ -9,6 +9,7 @@ import unittest
 from PIL import Image
 
 from klygo import models
+from klygo.models.detection.hooks import ClassPrompt, DetectionOutput
 
 
 class SessionDetector(models.Detector):
@@ -36,9 +37,55 @@ class SessionDetector(models.Detector):
         raise AssertionError("The session inference callable should be used")
 
 
+class FixedVocabularyDetector(models.Detector):
+    def __init__(self):
+        super().__init__(backend="Custom", model_id="fixed-vocabulary")
+        self.original_names = {0: "person", 2: "car"}
+        self.names = dict(self.original_names)
+        self.prompt_hook = ClassPrompt()
+        self.output_hook = DetectionOutput()
+
+    def forward(self, images, prompt=None, native=False):
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.last_output = [
+            {"boxes": [[1, 1, 4, 4]], "scores": [0.9], "labels": [0]}
+            for _ in images
+        ]
+        return self.output_hook(
+            images, self.last_output, native=native, names=self.original_names,
+        )
+
+
 class TestPredictionSession(unittest.TestCase):
     def setUp(self):
         self.images = [Image.new("RGB", (12, 8)) for _ in range(3)]
+
+    def test_prompt_ids_names_switch_clear_and_native_identity(self):
+        detector = FixedVocabularyDetector()
+        result = detector.predict(self.images, prompt=2, verbose=False)
+        self.assertEqual(detector.names, {2: "car"})
+        self.assertEqual(detector.predict_config["prompt"], [2])
+        # A backend may return another known class; conversion must preserve its label and ID.
+        self.assertEqual(result[0].names, {0: "person"})
+        detector.predict(self.images, prompt=" PERSON . ", verbose=False)
+        self.assertEqual(detector.names, {0: "person"})
+        detector.predict(self.images, prompt=None, verbose=False)
+        self.assertEqual(detector.names, detector.original_names)
+        raw = detector.predict(self.images, prompt=2, native=True, verbose=False)
+        self.assertIs(raw, detector.last_output)
+        self.assertEqual(detector.names, {2: "car"})
+        with self.assertRaises(ValueError):
+            detector.predict(self.images, prompt="unknown", verbose=False)
+        self.assertEqual(detector.names, {2: "car"})
+
+    def test_stream_keeps_its_prompt_and_restores_current_names(self):
+        detector = FixedVocabularyDetector()
+        stream = detector.predict(self.images, prompt=2, stream=True, verbose=False)
+        detector.predict(self.images[0], prompt="person", verbose=False)
+        frames = list(stream)
+        self.assertEqual([frame.metadata["prompt"] for frame in frames], [[2]] * 3)
+        self.assertEqual(detector.names, {0: "person"})
+        self.assertEqual(detector.original_names, {0: "person", 2: "car"})
 
     def test_one_session_for_multiple_batches(self):
         detector = SessionDetector()
@@ -87,7 +134,6 @@ class TestPredictionSession(unittest.TestCase):
             "klygo.models._compat",
             "klygo.models._frameworks",
             "klygo.models.runtime",
-            "klygo.outputs",
         ):
             with self.subTest(mod=mod):
                 with self.assertRaises(ModuleNotFoundError):
@@ -99,6 +145,7 @@ import sys
 from klygo.models.detection import hooks, functional
 assert not {"torch", "keras", "tensorflow", "jax", "ultralytics", "transformers"}.intersection(sys.modules)
 from klygo import models
+from klygo.models.detection.hooks import ClassPrompt, DetectionOutput
 from PIL import Image
 class Custom(models.Detector):
     def forward(self, images, prompt=None):

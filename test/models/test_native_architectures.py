@@ -9,8 +9,20 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
 
-from klygo import files, models
-from klygo.models.detection.hooks import DenseDetectionOutput, ImageBatchTransform
+from klygo import files, models, postprocessing as post
+from klygo.models.detection.hooks import (
+    DenseDetectionOutput, ImageBatchTransform, TorchImageBatchTransform,
+    KerasImageBatchTransform, KerasImageInput,
+)
+
+
+def make_torch_decoder(anchors):
+    import torch
+    from klygo.models.detection.detectors.torch_tiny_yolov2 import TinyYOLOV2
+
+    model = TinyYOLOV2(anchors)
+    model.model = torch.nn.Identity()
+    return model
 
 
 class TestDenseDetectionOutput(unittest.TestCase):
@@ -19,13 +31,13 @@ class TestDenseDetectionOutput(unittest.TestCase):
         images = [Image.new("RGB", (100, 80))]
         hook = DenseDetectionOutput(normalized=False)
         result = hook(images, dense, names=["cat", "dog"], threshold=0.5)
-        self.assertEqual(result[0].labels, ["cat", "dog"])
-        np.testing.assert_allclose(result[0].scores, [0.8, 0.6])
-        np.testing.assert_allclose(result[0].boxes, [[10, 20, 30, 40]] * 2)
+        self.assertEqual(result[0].labels, ["cat", "dog", "cat", "dog"])
+        np.testing.assert_allclose(result[0].scores, [0.8, 0.6, 0.7, 0.2])
+        np.testing.assert_allclose(result[0].boxes, [[10, 20, 30, 40]] * 4)
         limited = hook(
             images, dense, names=["cat", "dog"], threshold=0.5, max_detections=1
         )
-        self.assertEqual(limited[0].labels, ["cat"])
+        self.assertEqual(limited[0].labels, ["cat", "dog", "cat", "dog"])
         empty = hook(images, np.empty((1, 0, 6)), names=["cat", "dog"])
         self.assertEqual(len(empty[0]), 0)
 
@@ -59,14 +71,67 @@ class TestDenseDetectionOutput(unittest.TestCase):
                 ImageBatchTransform(processor=processor)(images)
 
 
+class TestNativeImageProcessors(unittest.TestCase):
+    @unittest.skipUnless(
+        importlib.util.find_spec("torch") and importlib.util.find_spec("torchvision"),
+        "Torch/Torchvision are not installed",
+    )
+    def test_torch_native_resize_scale_and_variable_image_sizes(self):
+        import torch
+
+        from torchvision.transforms import v2 as transforms
+
+        processor = transforms.Compose([
+            transforms.ToImage(),
+            transforms.ToDtype(torch.float32, scale=True),
+            transforms.Resize((8, 8), antialias=False),
+        ])
+        transform = TorchImageBatchTransform(processor=processor)
+        images = [Image.new("RGB", (20, 10), "white"), Image.new("L", (5, 9), 255)]
+        with self.assertRaises(ValueError):
+            transform([])
+        batch = transform(images)
+        self.assertIsInstance(batch, torch.Tensor)
+        self.assertEqual(tuple(batch.shape), (2, 8, 8, 3))
+        self.assertEqual(batch.dtype, torch.float32)
+        torch.testing.assert_close(batch, torch.ones_like(batch))
+        with self.assertRaises(ValueError):
+            TorchImageBatchTransform(processor=transforms.Compose([
+                transforms.ToImage(), transforms.ToDtype(torch.float32),
+            ]))(images[:1])
+
+    @unittest.skipUnless(importlib.util.find_spec("keras"), "Keras is not installed")
+    def test_keras_native_composition_and_input_preserve_tensor(self):
+        import keras
+
+        processor = keras.Sequential([
+            keras.layers.Resizing(8, 8, data_format="channels_last"),
+            keras.layers.Rescaling(1.0 / 255),
+        ])
+        transform = KerasImageBatchTransform(processor=processor)
+        images = [Image.new("RGB", (20, 10), "white"), Image.new("L", (5, 9), 255)]
+        with self.assertRaises(ValueError):
+            transform([])
+        batch = transform(images)
+        self.assertNotIsInstance(batch, np.ndarray)
+        self.assertEqual(tuple(batch.shape), (2, 8, 8, 3))
+        self.assertIs(KerasImageInput()(batch), batch)
+        np.testing.assert_allclose(keras.ops.convert_to_numpy(batch), 1)
+        with self.assertRaises(ValueError):
+            KerasImageBatchTransform(processor=lambda image: image + 1)(images[:1])
+
+
+@unittest.skipUnless(
+    importlib.util.find_spec("torch") and importlib.util.find_spec("torchvision"),
+    "Torch/Torchvision are not installed",
+)
 class TestRegionDecoder(unittest.TestCase):
     def test_native_region_geometry_scores_and_gradients(self):
         import torch
-        from klygo.models.detection.detectors.torch_tiny_yolov2 import _YOLOV2Region
 
         anchors = [[1, 1]] * 5
         logits = torch.zeros((2, 125, 2, 3), requires_grad=True)
-        predictions = _YOLOV2Region(anchors)(logits)
+        predictions = make_torch_decoder(anchors)(logits)
         expected_boxes = np.array(
             [
                 [column / 3, row / 2, (column + 1) / 3, (row + 1) / 2]
@@ -85,9 +150,10 @@ class TestRegionDecoder(unittest.TestCase):
         predictions.sum().backward()
         self.assertIsNotNone(logits.grad)
 
-    def test_secondary_classes_and_nms_before_clipping(self):
+    def test_dense_conversion_preserves_all_candidates_until_explicit_postprocessing(
+        self,
+    ):
         import torch
-        from klygo.models.detection.detectors.torch_tiny_yolov2 import _YOLOV2Region
 
         logits = torch.full((1, 125, 1, 1), -20.0)
         logits[0, :4, 0, 0] = 0
@@ -95,30 +161,36 @@ class TestRegionDecoder(unittest.TestCase):
         logits[0, 5:7, 0, 0] = torch.tensor(np.log([0.6, 0.4]))
         images = [Image.new("RGB", (100, 80))]
         names = {i: str(i) for i in range(20)}
-        dense = _YOLOV2Region([[1, 1]] * 5)(logits)
+        dense = make_torch_decoder([[1, 1]] * 5)(logits)
         hook = DenseDetectionOutput()
         result = hook(images, dense, names=names, threshold=0.25)
-        self.assertEqual(result[0].labels, ["0", "1"])
-        filtered = hook(images, dense, names=names, threshold=0.25, classes=[1])
-        self.assertEqual(filtered[0].labels, ["1"])
+        self.assertEqual(len(result[0]), 100)
+        self.assertEqual(result[0].labels[:2], ["0", "1"])
+        filtered = result[0].transform(post.threshold(0.25)).keep(["1"])
+        self.assertEqual(filtered.labels, ["1"])
         for anchor in (0, 1):
             offset = anchor * 25
             logits[0, offset : offset + 4, 0, 0] = 0
             logits[0, offset + 4 : offset + 6, 0, 0] = 10
-        dense = _YOLOV2Region([[3, 1], [1.1, 1], [1, 1], [1, 1], [1, 1]])(logits)
+        dense = make_torch_decoder([[3, 1], [1.1, 1], [1, 1], [1, 1], [1, 1]])(logits)
         result = hook([Image.new("RGB", (100, 100))], dense, names=names, threshold=0.5)
-        self.assertEqual(len(result[0]), 2)
-        np.testing.assert_allclose(result[0].boxes, [[0, 0, 100, 100]] * 2)
+        self.assertEqual(len(result[0]), 100)
+        np.testing.assert_allclose(result[0].boxes[0], [-100, 0, 200, 100], atol=1e-4)
+        processed = result[0].transform(post.threshold(0.5), post.nms(0.5), post.clip())
+        self.assertEqual(len(processed), 2)
+        np.testing.assert_allclose(processed.boxes, [[0, 0, 100, 100]] * 2)
 
     def test_invalid_anchors_are_rejected_by_the_native_head(self):
-        from klygo.models.detection.detectors.torch_tiny_yolov2 import _YOLOV2Region
 
         for anchors in ([], [[1, 2]], [[1, 2]] * 4, [[0, 1]] * 5, [[np.inf, 1]] * 5):
             with self.subTest(anchors=anchors), self.assertRaises(ValueError):
-                _YOLOV2Region(anchors)
+                make_torch_decoder(anchors)
 
 
-@unittest.skipUnless(importlib.util.find_spec("torch"), "Torch is not installed")
+@unittest.skipUnless(
+    importlib.util.find_spec("torch") and importlib.util.find_spec("torchvision"),
+    "Torch/Torchvision are not installed",
+)
 class TestNativeTorch(unittest.TestCase):
     def test_real_forward_checkpoint_and_raw_identity(self):
         import torch
@@ -146,7 +218,7 @@ class TestNativeTorch(unittest.TestCase):
                 [image, image], batch=1, threshold=1, verbose=False
             )
             self.assertEqual(len(managed), 2)
-            self.assertEqual(managed.total_objects, 0)
+            self.assertEqual(managed.total_objects, 200)
         with tempfile.TemporaryDirectory() as directory:
             path = files.path(directory) / "model.pt"
             torch.save(detector.model.state_dict(), path)
@@ -160,34 +232,27 @@ class TestNativeTorch(unittest.TestCase):
 
 
 @unittest.skipUnless(
-    importlib.util.find_spec("keras") and importlib.util.find_spec("torch"),
-    "Keras/Torch are not installed",
+    importlib.util.find_spec("keras") and importlib.util.find_spec("torch")
+    and importlib.util.find_spec("torchvision"),
+    "Keras/Torch/Torchvision are not installed",
 )
 class TestNativeKeras(unittest.TestCase):
-    def test_region_head_dynamic_shape_and_serialization(self):
+    def test_native_decode_matches_torch_on_dynamic_spatial_shapes(self):
         import keras
         import torch
-        from klygo.models.detection.detectors.keras_tiny_yolov2 import (
-            _YOLOV2Region as KerasRegion,
-        )
-        from klygo.models.detection.detectors.torch_tiny_yolov2 import (
-            _YOLOV2Region as TorchRegion,
-        )
+        from klygo.models.detection.detectors.keras_tiny_yolov2 import TinyYOLOV2
 
         anchors = [[1, 1]] * 5
-        logits = np.random.default_rng(7).normal(size=(2, 125, 2, 3)).astype(np.float32)
-        expected = TorchRegion(anchors)(torch.from_numpy(logits)).detach().numpy()
-        layer = KerasRegion(anchors)
-        inputs = keras.ops.convert_to_tensor(logits.transpose(0, 2, 3, 1))
-        np.testing.assert_allclose(
-            keras.ops.convert_to_numpy(layer(inputs)), expected, atol=1e-6
-        )
-        restored = keras.saving.deserialize_keras_object(
-            keras.saving.serialize_keras_object(layer)
-        )
-        np.testing.assert_allclose(
-            keras.ops.convert_to_numpy(restored(inputs)), expected, atol=1e-6
-        )
+        model = TinyYOLOV2(anchors)
+        model.model = keras.layers.Identity()
+        native = make_torch_decoder(anchors)
+        for shape in ((2, 125, 2, 3), (1, 125, 1, 1)):
+            logits = np.random.default_rng(7).normal(size=shape).astype(np.float32)
+            expected = native(torch.from_numpy(logits)).detach().numpy()
+            inputs = keras.ops.convert_to_tensor(logits.transpose(0, 2, 3, 1))
+            np.testing.assert_allclose(
+                keras.ops.convert_to_numpy(model(inputs)), expected, atol=1e-6,
+            )
 
     def test_real_network_matches_torch_after_weight_transfer_and_reload(self):
         import keras
@@ -210,11 +275,11 @@ class TestNativeKeras(unittest.TestCase):
             weights = [conv.weight.detach().numpy().transpose(2, 3, 1, 0)]
             if index == 8:
                 weights.append(conv.bias.detach().numpy())
-                detector.model.get_layer("region_logits").set_weights(weights)
+                detector.model.model.get_layer("region_logits").set_weights(weights)
             else:
-                detector.model.get_layer(f"conv_{index}").set_weights(weights)
+                detector.model.model.get_layer(f"conv_{index}").set_weights(weights)
                 bn = normalizations[index]
-                detector.model.get_layer(f"bn_{index}").set_weights(
+                detector.model.model.get_layer(f"bn_{index}").set_weights(
                     [
                         bn.weight.detach().numpy(),
                         bn.bias.detach().numpy(),
@@ -230,10 +295,10 @@ class TestNativeKeras(unittest.TestCase):
         self.assertEqual(tuple(raw.shape), (1, 5, 24))
         np.testing.assert_allclose(keras.ops.convert_to_numpy(raw), expected, atol=1e-5)
         self.assertEqual(
-            detector.predict(image, threshold=1, verbose=False).total_objects, 0
+            detector.predict(image, threshold=1, verbose=False).total_objects, 100
         )
         with (
-            patch.object(detector.model, "call", return_value=raw),
+            patch.object(detector.model, "forward", return_value=raw),
             patch.object(
                 detector.output_hook,
                 "format",
@@ -249,6 +314,16 @@ class TestNativeKeras(unittest.TestCase):
                 keras.ops.convert_to_numpy(
                     loaded.predict(image, native=True, verbose=False)
                 ),
+                expected,
+                atol=1e-5,
+            )
+        with tempfile.TemporaryDirectory() as directory:
+            path = files.path(directory) / "model.keras"
+            detector.model.save(path)
+            restored = keras.models.load_model(path)
+            inputs = detector.input_hook(detector.transform_hook([image]))
+            np.testing.assert_allclose(
+                keras.ops.convert_to_numpy(restored(inputs, training=False)),
                 expected,
                 atol=1e-5,
             )

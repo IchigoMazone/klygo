@@ -20,6 +20,7 @@ import PIL.Image
 from klygo.models.base import BaseModel
 from klygo.models import utils
 from klygo.models.detection.results import Detection, Detections
+from klygo.models.detection.hooks import TextPrompt
 from klygo.utils.progress import ProgressBar
 from klygo import validators
 
@@ -832,11 +833,11 @@ class Detector(BaseModel):
 
     def _normalize_prediction_prompt(self, prompt: Any) -> Any:
         hook = getattr(self, "prompt_hook", None)
+        if hook is None:
+            return TextPrompt(allow_none=True).normalize(prompt)
         if not getattr(hook, "class_labels", True):
             return hook(prompt)
-        if prompt is None:
-            return None
-        return utils.normalize_prompt(prompt)
+        return hook.normalize(prompt)
 
     def _validate_prediction(self, metadata: Dict[str, Any], prompt: Any) -> None:
         for values in utils.parameter_groups(metadata).values():
@@ -851,11 +852,7 @@ class Detector(BaseModel):
                     raise ValueError(f"{name} is an execution control, not a persistent inference option")
 
     def _snapshot_prediction_state(self) -> Dict[str, Any]:
-        state = {
-            name: copy(getattr(self, name))
-            for name in ("names", "_active_prompt")
-            if hasattr(self, name)
-        }
+        state = {"names": dict(self.names)}
         if hasattr(getattr(self, "model", None), "names"):
             state["native_names"] = dict(self.model.names)
         return state
@@ -881,15 +878,7 @@ class Detector(BaseModel):
                 raise RuntimeError("Failed to restore backend inference state") from error
 
     def _prepare_prediction(self, prompt: Any) -> None:
-        """Prepare class state only for hooks whose prompts represent labels."""
-        if not getattr(getattr(self, "prompt_hook", None), "class_labels", True):
-            return
-        if hasattr(getattr(self, "model", None), "set_classes") and hasattr(self, "original_names"):
-            classes = list(self.original_names.values()) if prompt is None else list(prompt)
-            if list(self.model.names.values()) != classes:
-                self.model.set_classes(classes)
-            self.names = dict(self.model.names)
-        elif self.backend == "Hugging Face" and prompt is not None:
-            if prompt != getattr(self, "_active_prompt", None):
-                self.names = {index: name for index, name in enumerate(prompt)}
-                self._active_prompt = list(prompt)
+        """Resolve prompt vocabulary through the hook, without touching the native model."""
+        hook = getattr(self, "prompt_hook", None)
+        if hook is not None and getattr(hook, "class_labels", True):
+            self.names, _ = hook.prepare(prompt, names=getattr(self, "original_names", None))

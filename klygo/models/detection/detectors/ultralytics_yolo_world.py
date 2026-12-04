@@ -36,11 +36,9 @@ class YOLOWorldDetect(Detector):
         model_config.pop("weights", None)
         post_config = dict(self.metadata.get("post", {}))
 
-        queries = self.prompt_hook(prompt)
-        classes = list(self.original_names.values()) if queries is None else queries
+        self.names, classes = self.prompt_hook.prepare(prompt, names=self.original_names)
         if list(self.model.names.values()) != classes:
             self.model.set_classes(classes)
-        self.names = dict(self.model.names)
 
         threshold = float(post_config.get("threshold", 0.25))
         iou = float(post_config.get("iou", 0.7))

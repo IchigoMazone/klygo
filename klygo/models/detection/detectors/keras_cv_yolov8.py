@@ -32,8 +32,6 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
         Additional Detector initialization options.
     """
 
-    stream_state_isolation = False
-
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="Keras", **kwargs)
         self._keras = keras
@@ -56,10 +54,17 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
 
         self.names = dict(enumerate(PASCAL_VOC))
         self.input_hook = KerasImageInput()
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = KerasDetectionOutput()
+
+        image_size = options["image_size"]
+        processor = keras.Sequential([
+            keras.layers.Resizing(*image_size, data_format="channels_last")
+        ])
+
         self.transform_hook = KerasImageTransform(
-            image_size=options["image_size"], resize=keras.ops.image.resize
+            image_size=image_size, processor=processor
         )
 
     def _prepare_inputs(self, inputs):

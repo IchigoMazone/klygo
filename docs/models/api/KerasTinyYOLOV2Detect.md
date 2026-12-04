@@ -20,8 +20,9 @@ results = detector.predict("image.jpg", verbose=False)
 Native output is the model's own `(B, N, 24)` dense tensor: normalized xyxy
 coordinates followed by 20 class confidences. The region head is part of the
 native architecture and remains differentiable. Both frameworks use this same
-output layout. `DenseDetectionOutput()` performs source-size scaling, class/score
-filtering, NMS, clipping and output limiting only in managed mode.
+output layout. `DenseDetectionOutput()` only performs source-size scaling and builds detection
+frames. Score/class filtering, NMS, clipping and output limiting require explicit
+operations on the returned detections.
 Input image_size must be a positive multiple of 32 (default 416).
 Select the Keras backend before imports. Torch device overrides use `.model.to()`.
 TensorFlow/JAX device placement is owned by the selected engine.

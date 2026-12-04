@@ -55,6 +55,7 @@ class FakeYOLO:
         self.names = {0: "person", 1: "car"}
         self.changes = []
         self.options = []
+        self.sources = []
         self.fail = False
 
     def set_classes(self, names):
@@ -68,6 +69,7 @@ class FakeYOLO:
         return [SimpleNamespace(boxes=[], names=deepcopy(self.names)) for _ in images]
 
     def predict(self, source, stream=False, **kwargs):
+        self.sources.append(source)
         self.options.append(deepcopy(kwargs))
         if self.fail:
             raise RuntimeError("native inference failed")
@@ -315,7 +317,7 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.options[-1]["conf"], 0.4)
         self.assertTrue(model.model.options[-1]["agnostic_nms"])
 
-    def test_native_yolo_routes_backend_options_and_normalizes_results(self):
+    def test_native_yolo_routes_backend_options_and_returns_native_results(self):
         model = self.wrapper(YOLODetect)
         model.settings["model"]["nms"] = True
         model.settings["post"]["extra_post_param"] = 999
@@ -335,7 +337,7 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.options[-1]["conf"], 0.4)
         self.assertEqual(model.model.options[-1]["iou"], 0.6)
         self.assertTrue(model.model.options[-1]["nms"])
-        self.assertNotIn("extra_post_param", model.model.options[-1])
+        self.assertEqual(model.model.options[-1]["extra_post_param"], 999)
 
     def test_native_yolo_preserves_folder_source_type(self):
         model = self.wrapper(YOLODetect)
@@ -424,6 +426,16 @@ class TestWrapperLifecycle(unittest.TestCase):
         model.model.fail = False
         model(self.image, prompt=None, verbose=False)
         self.assertEqual(model.model.names, model.original_names)
+
+    def test_fixed_yolo_old_stream_preserves_current_prompt_names(self):
+        model = self.wrapper(YOLODetect)
+        stream = model([self.image] * 2, prompt=1, stream=True, verbose=False)
+        self.assertEqual(model.names, {1: "car"})
+        model(self.image, prompt="person", verbose=False)
+        for frame in stream:
+            self.assertEqual(frame.metadata["prompt"], [1])
+            self.assertEqual(model.names, {0: "person"})
+        self.assertEqual(model.original_names, {0: "person", 1: "car"})
 
     def test_world_old_stream_restores_new_vocabulary_between_batches(self):
         model = self.wrapper(YOLOWorldDetect)

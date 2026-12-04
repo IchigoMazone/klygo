@@ -71,6 +71,7 @@ florence2 = [
 ]
 torch = [
     "torch>=2.7,<3.0",
+    "torchvision>=0.22,<1.0",
 ]
 transformers = [
     "torch>=2.7,<3.0",

@@ -74,7 +74,8 @@ def notebook(class_id: int, class_name: str, source_id: int):
         code(f"""
         import json
         import torch
-        from klygo import archive, config, datasets, files, media, models, outputs
+        from klygo import archive, config, datasets, files, media, models
+        from klygo.models.detection import results as outputs
         from klygo import postprocessing, preprocessing, utils, validators, graphics
 
         WORK_ROOT = files.path(WORK_ROOT)

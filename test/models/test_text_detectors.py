@@ -99,6 +99,15 @@ class TestGroundingDino(unittest.TestCase):
         self.assertEqual(self.model.predict_config["prompt"], ["dog", "cat"])
         self.assertEqual(self.model.names, {0: "dog", 1: "cat"})
 
+    def test_prompt_names_and_saved_config_match_direct_hook_preparation(self):
+        prompt = [" CAT . .\t", "cat", "DOG . "]
+        expected_names, expected_text = self.model.prompt_hook.prepare(prompt)
+        result = self.model(self.image, prompt=prompt, verbose=False)
+        self.assertEqual(self.model.names, expected_names)
+        self.assertEqual(self.processor.text, [expected_text])
+        self.assertEqual(self.model.predict_config["prompt"], ["cat", "dog"])
+        self.assertEqual(result[0].metadata["prompt"], ["cat", "dog"])
+
     def test_missing_and_cleared_prompts_raise_explicit_errors(self):
         with self.assertRaisesRegex(ValueError, "requires"):
             self.model(self.image)
@@ -107,6 +116,38 @@ class TestGroundingDino(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires"):
             self.model(self.image, prompt=None)
         self.assertEqual(self.model.predict_config, before)
+
+    def test_names_stay_prompt_only_when_results_add_labels(self):
+        predictions = [
+            {"boxes": [], "scores": [], "text_labels": []},
+            {"boxes": [[1, 2, 3, 4]], "scores": [0.8], "text_labels": ["car"]},
+            {
+                "boxes": [[1, 2, 3, 4], [2, 3, 4, 5]],
+                "scores": [0.8, 0.7],
+                "text_labels": ["car", "bird"],
+            },
+        ]
+        with patch.object(
+            self.processor,
+            "post_process_grounded_object_detection",
+            return_value=predictions,
+        ):
+            results = self.model(
+                [self.image] * 3,
+                prompt=["dog", "cat"],
+                batch=3,
+                verbose=False,
+            )
+
+        self.assertEqual(self.model.names, {0: "dog", 1: "cat"})
+        self.assertEqual(results[0].names, {})
+        self.assertEqual(results[1].names, {2: "car"})
+        self.assertEqual(results[2].names, {2: "car", 3: "bird"})
+        previous_names = dict(results.names)
+
+        self.model(self.image, prompt="horse", verbose=False)
+        self.assertEqual(self.model.names, {0: "horse"})
+        self.assertEqual(results.names, previous_names)
 
     def test_weight_override_keeps_the_model_id_architecture(self):
         from klygo.models.detection.detectors import huggingface_grounding_dino as grounding_dino

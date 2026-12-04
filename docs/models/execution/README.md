@@ -28,6 +28,59 @@ LazyImage and HW/HWC arrays, preferring array shape over NumPy's scalar `size`.
 Sources without shape/size metadata return `None`; CHW/batched layouts require
 an explicit conversion or size before calling the helper.
 
+Output hooks only normalize native payloads and call build_detections. They do
+not apply confidence/class thresholds, NMS, clipping or top limits. Native model
+postprocessing is preserved; additional filtering is explicit through Detections
+operations such as keep and transform(post.threshold(...), post.nms(...)).
+Padding and invalid geometry are still handled as part of format normalization.
+
+## Prompt and vocabulary contract
+
+Class-label prompt hooks expose `normalize(prompt)` and
+`prepare(prompt, names=original_names)`. `prepare` returns `(names, model_prompt)`:
+
+| Hook | Names | Model prompt |
+| --- | --- | --- |
+| `ClassPrompt` | Selected original labels with their original IDs | Class IDs, or None for all |
+| `TextPrompt` | Prompt labels numbered from zero | Normalized label list |
+| `GroundingPrompt` | Prompt labels numbered from zero | Formatted grounding text |
+| `LocateAnythingPrompt` | Validated prompt labels numbered from zero | Normalized label list |
+
+```python
+from klygo.models.detection.hooks import ClassPrompt, GroundingPrompt
+
+original_names = {0: "person", 2: "car"}
+names, class_ids = ClassPrompt().prepare("car", names=original_names)
+assert names == {2: "car"}
+assert class_ids == [2]
+
+names, text = GroundingPrompt().prepare(" DOG. cat, dog ")
+assert names == {0: "dog", 1: "cat"}
+assert text == "dog . cat."
+```
+
+Label hooks strip surrounding whitespace and trailing grounding periods while
+preserving spaces within labels such as `traffic light`. `ClassPrompt` matches
+case-insensitively by default; `case_sensitive=True` opts into exact casing.
+The selected names retain the spelling and IDs from the original vocabulary.
+
+Fixed-vocabulary wrappers keep `original_names` for decoding every native class
+ID. Their `names` contains only the selected prompt labels. `prompt=None` restores
+the original vocabulary; omitting the prompt reuses the remembered selection.
+Open-vocabulary hooks lowercase text labels and deduplicate by default. Both
+`__call__` and `prepare` honor `deduplicate=False`. Required prompts reject None.
+YOLO-World accepts None and restores its original vocabulary through `TextPrompt`.
+
+`Detector` delegates prompt normalization and vocabulary selection to the hook.
+Only the concrete wrapper calls native APIs such as `set_classes`. Results may
+contain labels outside the prompt if the native model returns them; conversion
+preserves their IDs and does not add them back into `model.names`. Additional
+class filtering remains an explicit operation on detections.
+
+`TaskPrompt`, `InstructionPrompt` and `BoxReferencePrompt` carry task tokens,
+instructions or visual references. They retain their own return contracts and
+do not create a class vocabulary from those inputs.
+
 ## Responsibilities
 
 | Location | Responsibility |

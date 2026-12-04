@@ -33,8 +33,6 @@ class Detectron2FasterRCNNDetect(Detector):
         Additional Detector initialization options.
     """
 
-    stream_state_isolation = False
-
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="Detectron2", **kwargs)
 
@@ -69,6 +67,7 @@ class Detectron2FasterRCNNDetect(Detector):
             processor=augmentation, input_format=cfg.INPUT.FORMAT
         )
         self.input_hook = Detectron2Input()
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = Detectron2Output()
 
@@ -76,7 +75,7 @@ class Detectron2FasterRCNNDetect(Detector):
         """Run one model call and return native output or managed detection frames."""
 
         kwargs.pop("verbose", None)
-        classes = self.prompt_hook(prompt, names=self.names)
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
         records = self.transform_hook(images)
         inputs = self.input_hook(records, model=self.model)
 
@@ -87,7 +86,6 @@ class Detectron2FasterRCNNDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.names,
-            classes=classes,
-            **self.metadata["post"],
+            names=self.original_names,
+            metadata=self.metadata["post"],
         )

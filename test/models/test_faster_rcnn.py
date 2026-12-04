@@ -56,8 +56,8 @@ class TestFasterRCNN(unittest.TestCase):
 
         constructor.assert_called_once_with(weights=None, weights_backbone=None)
         self.assertIsInstance(result, outputs.Detections)
-        self.assertEqual(result[0].labels, ["person"])
-        self.assertEqual(result[0].class_ids, [1])
+        self.assertEqual(result[0].labels, ["person", "bicycle"])
+        self.assertEqual(result[0].class_ids, [1, 2])
         self.assertEqual(str(detector.device), "cpu")
 
     def test_short_and_provider_names_resolve_to_the_same_model(self):

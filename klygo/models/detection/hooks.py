@@ -160,20 +160,78 @@ class ImageBatchTransform(ProcessorTransform):
         return batch
 
 
-class KerasImageTransform:
-    """Stretch an NHWC tensor with Keras ops and expose geometry for output hooks.
+class TorchImageBatchTransform(ImageBatchTransform):
+    """Apply a supplied RGB PIL-to-CHW processor and return native float32 NHWC.
 
-    ``image_size`` is (height, width). Pixel values are preserved; this transform
-    performs no normalization. The caller supplies the Keras resize operation.
+    A Torchvision transform or Compose owns tensor conversion, resize and scale.
+    """
+
+    def __call__(self, images: Sequence[Any]) -> Any:
+        import torch
+
+        if not images:
+            raise ValueError("TorchImageBatchTransform requires at least one image")
+
+        batch = torch.stack(
+            [self.processor(image.convert("RGB")) for image in images]
+        ).permute(0, 2, 3, 1)
+        if batch.ndim != 4 or batch.shape[-1] != 3 or min(batch.shape) == 0:
+            raise ValueError("TorchImageBatchTransform requires a non-empty RGB NHWC batch")
+        if (
+            batch.dtype != torch.float32
+            or not torch.isfinite(batch).all()
+            or (batch < 0).any()
+            or (batch > 1).any()
+        ):
+            raise ValueError(
+                "TorchImageBatchTransform processor must return float32 pixels in [0, 1]"
+            )
+        return batch
+
+
+class KerasImageBatchTransform(ImageBatchTransform):
+    """Apply an external Keras/tf.keras processor and keep its native NHWC tensors."""
+
+    def __call__(self, images: Sequence[Any]) -> Any:
+        import keras
+
+        if not images:
+            raise ValueError("KerasImageBatchTransform requires at least one image")
+
+        batch = keras.ops.stack(
+            [
+                self.processor(
+                    keras.ops.convert_to_tensor(np.asarray(image.convert("RGB")), dtype="float32")
+                )
+                for image in images
+            ]
+        )
+        if len(batch.shape) != 4 or batch.shape[-1] != 3 or min(batch.shape) == 0:
+            raise ValueError("KerasImageBatchTransform requires a non-empty RGB NHWC batch")
+        if (
+            keras.backend.standardize_dtype(batch.dtype) != "float32"
+            or not bool(keras.ops.all(keras.ops.isfinite(batch)))
+            or bool(keras.ops.any(batch < 0))
+            or bool(keras.ops.any(batch > 1))
+        ):
+            raise ValueError(
+                "KerasImageBatchTransform processor must return float32 pixels in [0, 1]"
+            )
+        return batch
+
+
+class KerasImageTransform(ProcessorTransform):
+    """Call an external NHWC processor and expose resize geometry for output hooks.
+
+    ``image_size`` is (height, width). Configure stretching and any pixel
+    preprocessing in the supplied callable or native composition pipeline.
     """
 
     crop_to_aspect_ratio = False
     pad_to_aspect_ratio = False
 
-    def __init__(self, image_size: Sequence[int], *, resize: Any):
-        if not callable(resize):
-            raise TypeError("resize must be callable")
-        self.resize = resize
+    def __init__(self, image_size: Sequence[int], *, processor: Any):
+        super().__init__(processor=processor)
         self.image_size = tuple(image_size)
         if len(self.image_size) != 2 or any(
             not isinstance(size, int) or isinstance(size, bool) or size <= 0
@@ -181,8 +239,31 @@ class KerasImageTransform:
         ):
             raise ValueError("image_size must contain two positive integers")
 
-    def __call__(self, inputs: Any) -> Any:
-        return self.resize(inputs, self.image_size)
+
+class TFDetectionTransform:
+    """Convert RGB sources and apply an optional external tf.keras processor.
+
+    With no processor, preserve source dtype and pixel values for SavedModels
+    whose preprocessing is already inside the exported graph. A processor takes
+    one HWC tensor, so native resizing layers can handle mixed source dimensions.
+    """
+
+    def __init__(self, *, processor: Any = None):
+        if processor is not None and not callable(processor):
+            raise TypeError("processor must be callable")
+        self.processor = processor
+
+    def __call__(self, images: Sequence[Any]) -> Any:
+        import tensorflow as tf
+
+        if not images:
+            raise ValueError("TFDetectionTransform requires at least one image")
+        tensors = []
+        for image in images:
+            pixels = np.asarray(image.convert("RGB")) if hasattr(image, "convert") else image
+            tensor = tf.convert_to_tensor(pixels)
+            tensors.append(self.processor(tensor) if self.processor is not None else tensor)
+        return tf.stack(tensors)
 
 
 class PaddleDetectionTransform:
@@ -319,7 +400,7 @@ class TorchvisionInput:
 class TorchImageInput:
     """Convert a numeric NHWC batch to NCHW on a native Torch model's device/dtype."""
 
-    def __call__(self, batch: np.ndarray, *, model: Any) -> Any:
+    def __call__(self, batch: Any, *, model: Any) -> Any:
         import torch
 
         device, dtype = _torch_model_device_dtype(model)
@@ -327,7 +408,7 @@ class TorchImageInput:
 
 
 class KerasImageInput:
-    """Stack PIL/NumPy images into a batched Keras 3 tensor."""
+    """Stack source images or preserve/cast an existing native Keras batch."""
 
     def __init__(self, *, dtype: str = "float32") -> None:
         self.dtype = dtype
@@ -350,14 +431,16 @@ class KerasImageInput:
         with scope, inference:
             yield
 
-    def __call__(self, images: Sequence[Any], *, dtype: Optional[str] = None) -> Any:
+    def __call__(self, images: Any, *, dtype: Optional[str] = None) -> Any:
         import keras
 
         target_dtype = dtype or self.dtype
-        return keras.ops.convert_to_tensor(
-            np.stack([np.asarray(image) for image in images]),
-            dtype=target_dtype,
+        batch = (
+            np.stack([np.asarray(image) for image in images])
+            if isinstance(images, (list, tuple))
+            else images
         )
+        return keras.ops.convert_to_tensor(batch, dtype=target_dtype)
 
 
 class Detectron2Input:
@@ -391,31 +474,30 @@ class MMDetectionInput:
 
 
 class TFDetectionInput:
-    """Build an NHWC tensor matching a SavedModel TensorSpec.
+    """Pack native NHWC tensors to match a SavedModel TensorSpec.
 
-    Supply model-specific resize/normalization as ``preprocess`` when needed.
-    Without it, RGB pixel values are preserved. ``input_name`` selects keyword
-    invocation of the signature; omitting it returns a positional tensor.
+    Supply resize/normalization through TFDetectionTransform before this hook.
+    ``input_name`` selects keyword invocation of the signature. Source-image
+    lists are also accepted for direct input packing without preprocessing.
     """
 
-    def __init__(
-        self, *, spec: Any, preprocess: Any = None, input_name: Optional[str] = None
-    ):
+    def __init__(self, *, spec: Any, input_name: Optional[str] = None):
         self.spec = spec
-        self.preprocess = preprocess
         self.input_name = input_name
 
-    def __call__(self, images: Sequence[Any]) -> Any:
+    def __call__(self, images: Any) -> Any:
         import tensorflow as tf
 
-        pixels = [
-            np.asarray(image.convert("RGB") if hasattr(image, "convert") else image)
-            for image in images
-        ]
-        batch = (
-            self.preprocess(pixels) if self.preprocess is not None else np.stack(pixels)
-        )
-        tensor = tf.convert_to_tensor(batch, dtype=self.spec.dtype)
+        if isinstance(images, (list, tuple)):
+            images = tf.stack(
+                [
+                    tf.convert_to_tensor(
+                        np.asarray(image.convert("RGB")) if hasattr(image, "convert") else image
+                    )
+                    for image in images
+                ]
+            )
+        tensor = tf.cast(tf.convert_to_tensor(images), self.spec.dtype)
         tensor = tf.ensure_shape(tensor, self.spec.shape)
         return {self.input_name: tensor} if self.input_name is not None else tensor
 
@@ -504,10 +586,40 @@ class HuggingFaceTensorInput:
 
 
 class ClassPrompt:
-    """Normalize closed-set class names or IDs into validated integer class IDs."""
+    """Resolve class prompts case-insensitively by default, preserving native IDs."""
 
-    def __init__(self, *, case_sensitive: bool = True) -> None:
+    def __init__(self, *, case_sensitive: bool = False) -> None:
         self.case_sensitive = case_sensitive
+
+    def normalize(self, prompt: Any) -> Optional[list[str | int]]:
+        """Normalize names or integer IDs without changing vocabulary spelling."""
+        if prompt is None:
+            return None
+        if isinstance(prompt, str):
+            items = [part.strip() for part in re.split(r"[.,]+", prompt) if part.strip()]
+        elif isinstance(prompt, (int, np.integer)) and not isinstance(prompt, bool):
+            items = [prompt]
+        elif isinstance(prompt, Sequence) and not isinstance(prompt, (bytes, bytearray)):
+            items = list(prompt)
+        else:
+            raise TypeError("ClassPrompt requires a class name, ID, or sequence of names/IDs")
+        if not items:
+            raise ValueError("ClassPrompt must not be empty")
+        normalized = []
+        for item in items:
+            if isinstance(item, bool) or not isinstance(item, (str, int, np.integer)):
+                raise TypeError("ClassPrompt entries must be strings or integers, not bool")
+            if isinstance(item, str):
+                value = re.sub(r"[.\s]+$", "", item.strip())
+                if not self.case_sensitive:
+                    value = value.lower()
+            else:
+                value = int(item)
+            if isinstance(value, str) and not value:
+                raise ValueError("ClassPrompt labels must not be empty")
+            if value not in normalized:
+                normalized.append(value)
+        return normalized
 
     def __call__(
         self,
@@ -515,114 +627,134 @@ class ClassPrompt:
         *,
         names: Mapping[int, str] | Sequence[str],
     ) -> Optional[list[int]]:
-        if prompt is None:
+        items = self.normalize(prompt)
+        if items is None:
             return None
-
         name_map = _normalize_names(names)
-        if self.case_sensitive:
-            label_to_id = {v: k for k, v in name_map.items()}
-        else:
-            label_to_id = {v.lower(): k for k, v in name_map.items()}
-
-        if isinstance(prompt, (str, int, np.integer)) and not isinstance(prompt, bool):
-            items = [prompt]
-        elif isinstance(prompt, Sequence) and not isinstance(
-            prompt, (bytes, bytearray)
-        ):
-            items = list(prompt)
-        else:
-            raise TypeError(
-                "ClassPrompt requires a class name, ID, or sequence of names/IDs"
-            )
-
-        if not items:
-            raise ValueError("ClassPrompt must not be empty")
-
-        class_ids: list[int] = []
-        unknown: list[Any] = []
+        label_to_id = {
+            label if self.case_sensitive else label.lower(): cid for cid, label in name_map.items()
+        }
+        class_ids, unknown = [], []
         for item in items:
-            if isinstance(item, bool):
-                raise TypeError(
-                    "ClassPrompt entries must be strings or integers, not bool"
-                )
-            if isinstance(item, (int, np.integer)):
-                cid = int(item)
-                if cid not in name_map:
-                    unknown.append(cid)
-                elif cid not in class_ids:
-                    class_ids.append(cid)
-            elif isinstance(item, str):
-                key = item.strip() if self.case_sensitive else item.strip().lower()
-                if key not in label_to_id:
-                    unknown.append(item)
-                else:
-                    cid = label_to_id[key]
-                    if cid not in class_ids:
-                        class_ids.append(cid)
+            if isinstance(item, int):
+                cid = item if item in name_map else None
             else:
-                raise TypeError("ClassPrompt entries must be strings or integers")
-
+                cid = label_to_id.get(item if self.case_sensitive else item.lower())
+            if cid is None:
+                unknown.append(item)
+            elif cid not in class_ids:
+                class_ids.append(cid)
         if unknown:
             raise ValueError(f"Unknown class labels/IDs: {unknown}")
         return class_ids
 
+    def prepare(
+        self,
+        prompt: Any,
+        *,
+        names: Mapping[int, str] | Sequence[str],
+    ) -> tuple[dict[int, str], Optional[list[int]]]:
+        """Return selected names first and backend class IDs second; None selects all."""
+        name_map = _normalize_names(names)
+        class_ids = self(prompt, names=name_map)
+        selected = name_map if class_ids is None else {cid: name_map[cid] for cid in class_ids}
+        return selected, class_ids
+
 
 class TextPrompt:
-    """Normalize open-vocabulary label lists while preserving query order."""
+    """Normalize open-vocabulary labels and prepare their ordered class vocabulary."""
 
-    def __init__(self, *, allow_none: bool = False, deduplicate: bool = False) -> None:
+    def __init__(self, *, allow_none: bool = False, deduplicate: bool = True) -> None:
         self.allow_none = allow_none
         self.deduplicate = deduplicate
 
-    def __call__(self, prompt: Any) -> Optional[list[str]]:
+    def normalize(self, prompt: Any) -> Optional[list[str]]:
+        """Split string prompts, lowercase labels and apply the deduplication policy."""
+        if isinstance(prompt, str):
+            prompt = [part.strip() for part in re.split(r"[.,]+", prompt) if part.strip()]
         items = normalize_prompt(prompt, allow_none=self.allow_none, allow_empty=False)
-        if items is None or not self.deduplicate:
-            return items
-        seen: set[str] = set()
-        unique: list[str] = []
+        if items is None:
+            return None
+        labels = []
         for item in items:
-            if item not in seen:
-                seen.add(item)
-                unique.append(item)
-        return unique
+            label = re.sub(r"[.\s]+$", "", item).lower()
+            if label and (not self.deduplicate or label not in labels):
+                labels.append(label)
+        if not labels:
+            raise ValueError("prompt must contain at least one label; use None to clear it")
+        return labels
+
+    def __call__(self, prompt: Any) -> Optional[list[str]]:
+        return self.normalize(prompt)
+
+    def prepare(
+        self,
+        prompt: Any,
+        *,
+        names: Optional[Mapping[int, str] | Sequence[str]] = None,
+    ) -> tuple[dict[int, str], Optional[list[str]]]:
+        """Return prompt names first and normalized labels second.
+
+        For an optional None prompt, use the supplied original vocabulary as-is.
+        Without a default vocabulary, optional None returns an empty map and None.
+        """
+        labels = self(prompt)
+        if labels is None:
+            defaults = {} if names is None else _normalize_names(names)
+            return defaults, list(defaults.values()) if names is not None else None
+        return dict(enumerate(labels)), labels
 
 
-class LocateAnythingPrompt:
+class LocateAnythingPrompt(TextPrompt):
     """Normalize Locate Anything labels and format its per-label instruction."""
 
-    def __call__(self, prompt: Any) -> list[str]:
-        from klygo.models.utils import normalize_prompt as normalize_labels
-
+    def normalize(self, prompt: Any) -> list[str]:
         if not prompt:
             raise ValueError("Locate Anything requires a non-empty prompt")
-        labels = normalize_labels(prompt)
+        labels = super().normalize(prompt)
         if any("<" in label or ">" in label for label in labels):
-            raise ValueError(
-                "Locate Anything labels must not contain model control tokens"
-            )
+            raise ValueError("Locate Anything labels must not contain model control tokens")
         return labels
 
     def format(self, label: str) -> str:
         """Create the instruction sent for one normalized label."""
-        return (
-            f"Locate all the instances that matches the following description: {label}."
-        )
+        return f"Locate all the instances that matches the following description: {label}."
 
 
-class GroundingPrompt:
-    """Format phrase or caption grounding queries (e.g. ``'cat . dog .'``)."""
+class GroundingPrompt(TextPrompt):
+    """Prepare label IDs and formatted phrase grounding queries."""
 
-    def __init__(self, *, separator: str = " . ", trailing_dot: bool = True) -> None:
+    def __init__(
+        self, *, separator: str = " . ", trailing_dot: bool = True, deduplicate: bool = True
+    ) -> None:
+        super().__init__(deduplicate=deduplicate)
         self.separator = separator
         self.trailing_dot = trailing_dot
 
-    def __call__(self, prompt: Any) -> str:
-        items = normalize_prompt(prompt, allow_none=False, allow_empty=False)
-        assert items is not None
-        joined = self.separator.join(item.rstrip(".") for item in items)
+    def normalize(self, prompt: Any) -> list[str]:
+        if not prompt:
+            raise ValueError("Grounding requires a non-empty text prompt")
+        return super().normalize(prompt)
+
+    def format(self, labels: list[str]) -> str:
+        """Format normalized labels for the native grounding processor."""
+        joined = self.separator.join(labels)
         if self.trailing_dot and not joined.endswith("."):
             joined = f"{joined}."
         return joined
+
+    def __call__(self, prompt: Any) -> str:
+        return self.format(self.normalize(prompt))
+
+    def prepare(
+        self,
+        prompt: Any,
+        *,
+        names: Optional[Mapping[int, str] | Sequence[str]] = None,
+    ) -> tuple[dict[int, str], str]:
+        """Return prompt names first and the formatted grounding text second."""
+        labels = self.normalize(prompt)
+        return dict(enumerate(labels)), self.format(labels)
 
 
 class TaskPrompt:
@@ -673,6 +805,8 @@ class TaskPrompt:
 
 class BoxReferencePrompt:
     """Validate and normalize reference images and exemplar boxes for visual prompting."""
+
+    class_labels = False
 
     def __call__(self, prompt: Any) -> tuple[list[Any], list[list[list[float]]]]:
         if isinstance(prompt, Mapping):
@@ -747,6 +881,8 @@ class BoxReferencePrompt:
 class InstructionPrompt:
     """Normalize free-form VLM instruction text with an explicit per-model default."""
 
+    class_labels = False
+
     def __init__(self, *, default: str = "Detect all objects.") -> None:
         self.default = default
 
@@ -781,7 +917,12 @@ def _empty_record(*, scoreless: bool = False) -> dict[str, Any]:
 
 
 class BaseOutputHook:
-    """Base contract for stateless output hooks supporting ``native`` and ``Detections``."""
+    """Convert native output to detection records and build frames without filtering.
+
+    Native mode preserves the original object. Thresholding, class selection,
+    NMS, clipping and output limiting belong to native postprocessors or explicit
+    operations on the returned detections.
+    """
 
     def __call__(
         self,
@@ -791,39 +932,11 @@ class BaseOutputHook:
         native: bool = False,
         metadata: Optional[Mapping[str, Any]] = None,
         names: Optional[Mapping[int, Any] | Sequence[Any]] = None,
-        threshold: Optional[float] = None,
-        classes: Optional[Sequence[int]] = None,
         **kwargs: Any,
     ) -> Any:
         if native:
             return predictions
         records = self.format(predictions, names=names, **kwargs)
-        if threshold is not None or classes is not None:
-            allowed = set(int(c) for c in classes) if classes is not None else None
-            for rec in records:
-                scores = rec.get("scores")
-                cids = rec.get("class_ids")
-                n = len(rec["boxes"])
-                keep = [
-                    i
-                    for i in range(n)
-                    if (
-                        threshold is None
-                        or scores is None
-                        or float(scores[i]) >= threshold
-                    )
-                    and (
-                        allowed is None
-                        or (cids is not None and int(cids[i]) in allowed)
-                    )
-                ]
-                if len(keep) != n:
-                    rec["boxes"] = rec["boxes"][keep]
-                    if scores is not None:
-                        rec["scores"] = scores[keep]
-                    if cids is not None:
-                        rec["class_ids"] = cids[keep]
-                    rec["labels"] = [rec["labels"][i] for i in keep]
         return build_detections(images, records, metadata=metadata, names=names)
 
     def format(self, predictions: Any, **kwargs: Any) -> list[dict[str, Any]]:
@@ -846,23 +959,13 @@ class DenseDetectionOutput(BaseOutputHook):
         predictions: Any,
         *,
         native: bool = False,
-        iou: float = 0.5,
-        max_detections: int = 100,
         **kwargs: Any,
     ) -> Any:
         if native:
             return predictions
-        from klygo import postprocessing as post
-
         if self.normalized and kwargs.get("image_sizes") is None:
             kwargs["image_sizes"] = [source_size(image) for image in images]
-        result = super().__call__(images, predictions, **kwargs)
-        suppress, clip, top = post.nms(iou=iou), post.clip(), post.top(max_detections)
-        for frame in result:
-            suppress(frame)
-            clip(frame)
-            top(frame)
-        return result
+        return super().__call__(images, predictions, **kwargs)
 
     def format(
         self,
@@ -1563,6 +1666,8 @@ class ConcatenatedDetectionOutput(BaseOutputHook):
 
 __all__ = [
     "ImageBatchTransform",
+    "TorchImageBatchTransform",
+    "KerasImageBatchTransform",
     "TorchImageInput",
     "DenseDetectionOutput",
     "ProcessorTransform",
@@ -1570,6 +1675,7 @@ __all__ = [
     "Detectron2Transform",
     "MMDetectionTransform",
     "KerasImageTransform",
+    "TFDetectionTransform",
     "PaddleDetectionTransform",
     "TorchvisionInput",
     "KerasImageInput",

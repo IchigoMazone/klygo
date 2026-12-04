@@ -174,7 +174,8 @@ class TestClassRegistryBackends(unittest.TestCase):
             model = YOLODetect(metadata)
 
         model.forward([Image.new("RGB", (8, 8))], prompt=["car"])
-        self.assertEqual(model.names, {0: "person", 1: "car"})
+        self.assertEqual(model.names, {1: "car"})
+        self.assertEqual(model.original_names, {0: "person", 1: "car"})
         self.assertEqual(model.model.model_id, "trained-yolo.pt")
         self.assertEqual(
             model.model.last_options,

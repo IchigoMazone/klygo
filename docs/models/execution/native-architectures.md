@@ -5,7 +5,7 @@ class imports remain `from klygo.models.detection import ...`.
 
 | Registry ID | Class | Native implementation |
 | --- | --- | --- |
-| `torch-tiny-yolov2-voc` | `TorchTinyYOLOV2Detect` | torch.nn, without Torchvision |
+| `torch-tiny-yolov2-voc` | `TorchTinyYOLOV2Detect` | torch.nn architecture, Torchvision transforms |
 | `keras-tiny-yolov2-voc` | `KerasTinyYOLOV2Detect` | keras.layers, without KerasHub/CV |
 | `florence-2-base` | `Florence2Detect` | Transformers Florence2ForConditionalGeneration |
 
@@ -22,7 +22,8 @@ included. Architectures are built with random parameters unless weights are supp
 from klygo import models
 
 detector = models.load("torch-tiny-yolov2-voc", weights="trained.pt", device="cpu")
-results = detector.predict("image.jpg", prompt=["person"], threshold=0.4)
+results = detector.predict("image.jpg")
+results.keep(["person"])
 raw_dense = detector.predict("image.jpg", native=True)
 ```
 
@@ -38,39 +39,50 @@ os.environ["KERAS_BACKEND"] = "torch"  # alternatively tensorflow or jax
 from klygo import models
 
 detector = models.load("keras-tiny-yolov2-voc", weights="trained.weights.h5")
-results = detector.predict("image.jpg", threshold=0.4, iou=0.5, max_detections=50)
+results = detector.predict("image.jpg")
 ```
 
-Image processors are configured explicitly in each wrapper and passed to
-`ImageBatchTransform`, which stacks RGB images. They stretch to image_size
-(default 416) and scale values to [0, 1]. TorchImageInput handles NCHW/device/dtype;
-KerasImageInput handles NHWC tensors on the selected engine. No Torchvision,
-KerasHub or KerasCV architecture/processor is imported by either model file.
+Image processors are configured explicitly in each wrapper. Torch uses native
+`torchvision.transforms.v2.Compose` with `ToImage`,
+`ToDtype(torch.float32, scale=True)` and `Resize`; Keras uses
+`keras.Sequential([keras.layers.Resizing(...), keras.layers.Rescaling(1 / 255)])`.
+The selected Keras engine may be Torch, TensorFlow or JAX. The Keras batch hook
+also accepts an externally built `tf.keras.Sequential` pipeline when using the
+TensorFlow engine. The architecture remains self-built; Torchvision supplies preprocessing only.
+Install `klygo[torch]` to include both Torch and Torchvision.
+
+`TorchImageBatchTransform` and `KerasImageBatchTransform` preserve native tensors,
+convert source images to RGB, and stack the resized results as float32 NHWC in
+[0, 1]. They accept mixed source dimensions. The input hooks then place tensors
+beside the model and use its required layout. Source images are converted by the supplied processors; resized/scaled tensors are not converted back to NumPy.
+Native bilinear preprocessing does not reproduce PIL's uint8 rounding exactly.
 
 The two self-built architectures share a required native I/O contract:
 
-- `ImageBatchTransform` produces RGB float32 NHWC batches with values in [0, 1].
+- `TorchImageBatchTransform` and `KerasImageBatchTransform` produce native RGB
+  float32 NHWC batches with values in [0, 1].
   Resize and scaling are configured in its processor; invalid layouts/ranges
   raise ValueError. TorchImageInput changes layout/device for Torch; KerasImageInput
-  creates the selected engine's tensor.
+  preserves the native batch or casts it to the requested input dtype.
 - Each model includes its own differentiable region head and returns a dense
   `(B, N, 4+C)` tensor: normalized xyxy coordinates followed by final per-class
   confidences. For VOC, C=20 and the last dimension is 24. Input size 416 gives
   N=13*13*5=845; input size 32 gives N=5.
-- `DenseDetectionOutput()` reads that standard result directly. It scales boxes
-  to source dimensions, filters scores/classes, runs class-aware NMS, clips boxes
-  afterward and applies max_detections. Invalid shapes/nonfinite values or class
-  scores outside [0, 1] raise ValueError. Pixel-coordinate dense payloads can use
-  `DenseDetectionOutput(normalized=False)` explicitly.
+- `DenseDetectionOutput()` reads that result and converts normalized coordinates
+  to source pixels before building detections. It does not filter scores/classes,
+  run NMS, clip coordinates or limit output count. Invalid shapes/nonfinite values
+  or class scores outside [0, 1] raise ValueError. Pixel-coordinate dense payloads
+  can use `DenseDetectionOutput(normalized=False)` explicitly.
 
 ```python
-self.transform_hook = ImageBatchTransform(processor=processor)
+self.transform_hook = KerasImageBatchTransform(processor=processor)
+# For native Torch processors, use TorchImageBatchTransform instead.
 self.output_hook = DenseDetectionOutput()
 ```
 
 No model-specific output transform, callback or NumPy region decoder is needed
 between the native model and the output hook. Native returns the same dense
-tensor as a direct model call, before the hook's scaling/filtering/NMS. This
+tensor as a direct model call, before coordinate conversion or frame building. This
 standard applies to the self-built models; upstream library wrappers retain
 their original native return types.
 
@@ -79,6 +91,27 @@ Checkpoint formats now include the native region head's anchor state; old
 raw-logit-only checkpoints require conversion rather than silent partial loading.
 Models still start with random parameters unless compatible trained weights
 are supplied. Neither NMS nor label filtering is part of the native graph.
+
+## Explicit postprocessing
+
+Output hooks only normalize/convert native data and call build_detections.
+They do not interpret threshold, classes, iou or max_detections. Native model
+postprocessing stays in its original workflow. The self-built Tiny YOLOv2 heads
+have no threshold/NMS, so every valid candidate/class pair is returned.
+
+```python
+from klygo import models, postprocessing as post
+
+model = models.load("torch-tiny-yolov2-voc", weights="trained.pt")
+results = model.predict("image.jpg")
+results.transform(post.threshold(0.4), post.nms(0.5), post.clip(), post.top(50))
+results.keep(["person"])
+```
+
+Values stored in post metadata only affect inference where the wrapper passes
+them to a native model/processor that supports them. They no longer trigger
+an additional filter in output conversion. Closed-set class prompts remain
+validated but do not implicitly select detections during conversion.
 
 ## Florence-2
 
@@ -117,7 +150,8 @@ prevents a subsequent manual `.to(device)` from overriding sharding.
 Regression tests execute real small-input Torch/Keras forward passes, transfer
 the same weights between the native architectures, compare dense outputs, reload their
 native checkpoint formats and verify managed/native behavior. They also check
-analytic anchor geometry, NMS, class filtering and unchanged native identity.
+analytic anchor geometry, conversion without filtering, explicit detection
+postprocessing and unchanged native identity.
 The local native smoke runs cover Keras with TensorFlow and Torch engines; JAX
 is not installed in this environment. Florence-2's built-in class and checkpoint
 configuration are verified against the actual Hub config. Its loader, native
@@ -134,3 +168,17 @@ would add grounded entities, and
 [Qwen2.5-VL](https://huggingface.co/docs/transformers/en/model_doc/qwen2_5_vl)
 would add instruction-driven multimodal generation. Their output and coordinate
 contracts should be implemented explicitly before exposing managed detections.
+
+## Native model layout
+
+Both implementation files now define a `TinyYOLOV2` class with an explicit
+Sequential of nine convolution layers. The Torch class subclasses `nn.Module`;
+the Keras class subclasses `keras.Model`, implements `forward` plus `call`, and
+registers anchors through `get_config`. Grid construction, box decoding and class
+scores are computed in the same model's forward path. The detector facades and
+registry IDs are unchanged.
+
+Torch state_dict keys now use `anchors` and `model.*`. Keras weights belong to the
+subclassed model with its nested Sequential. Checkpoints from the earlier
+separate-region/functional implementation need explicit conversion to this new
+layout; they are not silently loaded with missing weights.

@@ -13,7 +13,7 @@ except ImportError as exc:
 from ..base import Detector
 from klygo import archive, files
 from .._labels import COCO_CATEGORY_NAMES
-from ..hooks import ClassPrompt, TFDetectionInput, TFDetectionOutput
+from ..hooks import ClassPrompt, TFDetectionTransform, TFDetectionInput, TFDetectionOutput
 from ..functional import source_size
 
 __all__ = ["TensorFlowSSDMobileNetV2Detect"]
@@ -30,9 +30,26 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
         remains inside the exported graph. Native returns the signature dict.
     **kwargs : object
         Additional Detector initialization options.
-    """
 
-    stream_state_isolation = False
+    Examples
+    --------
+    A custom float-input signature can use an external tf.keras pipeline::
+
+        processor = tf.keras.Sequential([
+            tf.keras.layers.Resizing(320, 320, data_format="channels_last"),
+            tf.keras.layers.Rescaling(1.0 / 255),
+        ])
+        transform = TFDetectionTransform(processor=processor)
+        input_hook = TFDetectionInput(
+            spec=tf.TensorSpec((None, 320, 320, 3), tf.float32),
+            input_name="images",
+        )
+        # inputs = input_hook(transform(images))
+
+    This example produces normalized float32 images. The built-in SSD signature
+    expects uint8 pixels in [0, 255] and already contains resize/normalization,
+    so its default transform below preserves the original pixel range.
+    """
 
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="TensorFlow", **kwargs)
@@ -59,6 +76,7 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
                     except FileExistsError:
                         if not files.is_file(directory / "saved_model.pb"):
                             raise
+
         self.model = tf.saved_model.load(str(directory))
         self.signature = self.model.signatures[options["signature"]]
         positional, keywords = self.signature.structured_input_signature
@@ -73,23 +91,32 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
             options["names"] if options["names"] is not None else COCO_CATEGORY_NAMES
         )
         self.names = {int(cid): str(label) for cid, label in names.items()}
+        processor = None
+        height, width = spec.shape[1:3]
+        if height is not None and width is not None:
+            processor = tf.keras.Sequential([
+                tf.keras.layers.Resizing(height, width, data_format="channels_last"),
+                tf.keras.layers.Lambda(tf.keras.ops.round),
+            ])
+        # Round resized pixels before uint8 packing; the graph owns normalization.
+        self.transform_hook = TFDetectionTransform(processor=processor)
         self.input_hook = TFDetectionInput(spec=spec, input_name=name)
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = TFDetectionOutput(label_offset=options["label_offset"])
 
     def forward(self, images, prompt=None, native=False, **kwargs):
         """Call the exported signature without altering its native output dictionary."""
         kwargs.pop("verbose", None)
-        classes = self.prompt_hook(prompt, names=self.names)
-        inputs = self.input_hook(images)
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        inputs = self.input_hook(self.transform_hook(images))
         predictions = self.signature(**inputs, **kwargs)
 
         return self.output_hook(
             images,
             predictions,
             native=native,
-            names=self.names,
+            names=self.original_names,
             image_sizes=[source_size(image) for image in images],
-            classes=classes,
-            **self.metadata["post"],
+            metadata=self.metadata["post"],
         )

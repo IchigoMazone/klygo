@@ -11,6 +11,7 @@ except ImportError as exc:
 from klygo.models.detection.detectors._keras_detector import _KerasImageDetector
 from klygo.models.detection.hooks import (
     KerasImageInput,
+    ProcessorTransform,
     ClassPrompt,
     KerasDetectionOutput,
 )
@@ -22,8 +23,6 @@ __all__ = ["DFineDetect"]
 
 class DFineDetect(_KerasImageDetector):
     """Run the KerasHub D-FINE COCO preset and return original-image boxes."""
-
-    stream_state_isolation = False
 
     def __init__(self, metadata: Dict[str, Any], **kwargs: Any) -> None:
         super().__init__(metadata=metadata, backend="Keras", **kwargs)
@@ -39,7 +38,10 @@ class DFineDetect(_KerasImageDetector):
             self.model.to(device)
         if self.model.num_classes != 80:
             raise ValueError("D-FINE COCO presets must have exactly 80 classes")
+
         self.names = dict(enumerate(COCO))
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
+        self.transform_hook = ProcessorTransform(processor=self.model.preprocess_samples)
         self.input_hook = KerasImageInput()
         self.output_hook = KerasDetectionOutput()

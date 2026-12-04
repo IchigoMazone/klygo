@@ -9,8 +9,11 @@ results = detector.predict("image.jpg", threshold=0.4)
 
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
-load official pretrained weights. Keras models require KERAS_BACKEND to be set
-before imports and the selected engine to be installed.
+load official pretrained weights and require TensorFlow. `transform_hook` is a
+`TFDetectionTransform`. For fixed signature height/width, the wrapper builds
+`tf.keras.Sequential` with `Resizing` directly in its constructor. Dynamic
+signatures keep graph-owned resize. Pixel values remain in [0, 255] because
+the SavedModel expects uint8 RGB and owns normalization.
 
 ## Contract
 
@@ -18,8 +21,8 @@ before imports and the selected engine to be installed.
 checkpoint overrides must match the chosen architecture. `forward(images,
 prompt=None, native=False, **kwargs)` returns original model forward output
 in native mode and managed Detection frames otherwise. `predict()` owns media
-loading, batching, streaming and result collection. Class-name prompts select
-existing classes in managed output. Native mode preserves the backend's original
+loading, batching, streaming and result collection. Class-name prompts are validated against the class map; conversion does not
+filter detections. Use Detections.keep explicitly to select labels. Native mode preserves the backend's original
 payload and its object identity.
 
 ## Errors

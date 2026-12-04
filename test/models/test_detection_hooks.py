@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from contextlib import contextmanager
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -38,6 +38,7 @@ from klygo.models.detection.hooks import (
     Detectron2Input,
     MMDetectionInput,
     TFDetectionInput,
+    TFDetectionTransform,
     PaddleDetectionInput,
     PaddleDetectionTransform,
     KerasImageTransform,
@@ -100,6 +101,59 @@ class TestPromptHooks(unittest.TestCase):
         for prompt in (None, [], "<box>"):
             with self.subTest(prompt=prompt), self.assertRaises(ValueError):
                 hook(prompt)
+
+    def test_prepare_returns_prompt_only_names_before_model_prompt(self):
+        prompt = " DOG. cat, dog "
+        names = {0: "dog", 1: "cat"}
+        self.assertEqual(TextPrompt().prepare(prompt), (names, ["dog", "cat"]))
+        self.assertEqual(GroundingPrompt().prepare(prompt), (names, "dog . cat."))
+        self.assertEqual(LocateAnythingPrompt().prepare(prompt), (names, ["dog", "cat"]))
+        self.assertEqual(TextPrompt(allow_none=True).prepare(None), ({}, None))
+        for hook in (TextPrompt(), GroundingPrompt(), LocateAnythingPrompt()):
+            with self.subTest(hook=type(hook).__name__), self.assertRaises(ValueError):
+                hook.prepare(None)
+            with self.subTest(hook=type(hook).__name__), self.assertRaises(ValueError):
+                hook.prepare([])
+        with self.assertRaises(ValueError):
+            LocateAnythingPrompt().prepare("<box>")
+
+    def test_closed_set_prepare_preserves_sparse_ids_and_original_names(self):
+        original = {1: "Person", 7: "Car"}
+        hook = ClassPrompt(case_sensitive=False)
+        self.assertEqual(hook.prepare("CAR", names=original), ({7: "Car"}, [7]))
+        self.assertEqual(hook.prepare(7, names=original), ({7: "Car"}, [7]))
+        self.assertEqual(hook.prepare(None, names=original), (original, None))
+        self.assertEqual(original, {1: "Person", 7: "Car"})
+        with self.assertRaises(ValueError):
+            hook.prepare("dog", names=original)
+
+    def test_text_prepare_uses_the_same_normalization_policy_as_call(self):
+        for deduplicate in (False, True):
+            hook = TextPrompt(deduplicate=deduplicate)
+            labels = hook(["Cat", "Cat"])
+            self.assertEqual(hook.prepare(["Cat", "Cat"]), (dict(enumerate(labels)), labels))
+        defaults = {2: "Car", 7: "Person"}
+        self.assertEqual(
+            TextPrompt(allow_none=True).prepare(None, names=defaults),
+            (defaults, ["Car", "Person"]),
+        )
+
+    def test_label_normalization_is_stable_with_spaces_dots_and_uppercase(self):
+        prompt = [" CAT . .\t", "cat", "DOG . ", "traffic light . \t"]
+        expected = ["cat", "dog", "traffic light"]
+        for hook in (ClassPrompt(), TextPrompt(), GroundingPrompt(), LocateAnythingPrompt()):
+            with self.subTest(hook=type(hook).__name__):
+                normalized = hook.normalize(prompt)
+                self.assertEqual(normalized, expected)
+                self.assertEqual(hook.normalize(normalized), expected)
+        self.assertEqual(
+            GroundingPrompt().prepare(prompt),
+            ({0: "cat", 1: "dog", 2: "traffic light"}, "cat . dog . traffic light."),
+        )
+        original = {2: "Car", 5: "traffic light"}
+        self.assertEqual(ClassPrompt().prepare(" CAR . ", names=original), ({2: "Car"}, [2]))
+        with self.assertRaises(ValueError):
+            ClassPrompt(case_sensitive=True).prepare("car", names=original)
 
     def test_class_prompt(self):
         hook = ClassPrompt(case_sensitive=False)
@@ -219,11 +273,16 @@ class TestAdditionalInputs(unittest.TestCase):
             self.skipTest("Keras is not installed")
         import keras
 
-        transform = KerasImageTransform((32, 64), resize=keras.ops.image.resize)
+        processor = keras.Sequential([
+            keras.layers.Resizing(32, 64, data_format="channels_last"),
+            keras.layers.Rescaling(0.5),
+        ])
+        transform = KerasImageTransform((32, 64), processor=processor)
+        self.assertIs(transform.processor, processor)
         inputs = KerasImageInput()([Image.new("RGB", (100, 50), "white")])
         prepared = transform(inputs)
         self.assertEqual(tuple(prepared.shape), (1, 32, 64, 3))
-        np.testing.assert_allclose(keras.ops.convert_to_numpy(prepared), 255)
+        np.testing.assert_allclose(keras.ops.convert_to_numpy(prepared), 127.5)
         records = KerasDetectionOutput().format(
             {
                 "boxes": np.array([[[16, 8, 48, 24]]]),
@@ -237,7 +296,7 @@ class TestAdditionalInputs(unittest.TestCase):
         np.testing.assert_allclose(records[0]["boxes"], [[25, 12.5, 75, 37.5]])
         for size in ((0, 64), (32,), (32, 64, 3), (32.5, 64), (True, 64)):
             with self.subTest(size=size), self.assertRaises(ValueError):
-                KerasImageTransform(size, resize=keras.ops.image.resize)
+                KerasImageTransform(size, processor=processor)
 
     def test_detectron2_preserves_original_size_and_applies_color_and_resize(self):
         import torch
@@ -360,19 +419,61 @@ class TestAdditionalInputs(unittest.TestCase):
             self.skipTest("TensorFlow is not installed")
         import tensorflow as tf
 
+        processor = tf.keras.Sequential([
+            tf.keras.layers.Resizing(2, 3, data_format="channels_last"),
+            tf.keras.layers.Rescaling(1.0 / 255),
+        ])
+        transform = TFDetectionTransform(processor=processor)
+        self.assertIs(transform.processor, processor)
         hook = TFDetectionInput(
-            spec=tf.TensorSpec((None, 2, 3, 3), tf.float32),
-            preprocess=lambda images: np.stack(images).astype(np.float32) / 255,
-            input_name="images",
+            spec=tf.TensorSpec((None, 2, 3, 3), tf.float32), input_name="images",
         )
-        tensor = hook([Image.new("RGB", (3, 2), "white")])["images"]
+        batch = transform([Image.new("RGB", (9, 5), "white"), Image.new("L", (3, 7), 255)])
+        tensor = hook(batch)["images"]
+        self.assertTrue(tf.is_tensor(tensor))
+        self.assertEqual(tensor.device, batch.device)
         self.assertEqual(tensor.dtype, tf.float32)
-        np.testing.assert_array_equal(tensor.numpy(), np.ones((1, 2, 3, 3)))
+        np.testing.assert_array_equal(tensor.numpy(), np.ones((2, 2, 3, 3)))
+        native_image = tf.ones((2, 3, 3), dtype=tf.uint8)
+        native_processor = Mock(side_effect=lambda image: image)
+        TFDetectionTransform(processor=native_processor)([native_image])
+        self.assertIs(native_processor.call_args.args[0], native_image)
+        with self.assertRaises(ValueError):
+            transform([])
+        raw = TFDetectionTransform()([Image.new("RGB", (3, 2), "white")])
+        self.assertEqual(raw.dtype, tf.uint8)
+        np.testing.assert_array_equal(raw.numpy(), 255)
         with self.assertRaises((ValueError, tf.errors.InvalidArgumentError)):
             hook([Image.new("RGB", (4, 2))])
 
 
 class TestOutputHooksAndScoreless(unittest.TestCase):
+    def test_output_conversion_does_not_apply_filter_controls(self):
+        images = [Image.new("RGB", (32, 32))]
+        predictions = [
+            {
+                "boxes": [[-5, -5, 20, 20], [-5, -5, 20, 20]],
+                "scores": [0.01, 0.9],
+                "labels": [0, 1],
+            }
+        ]
+        hook = DetectionOutput()
+        result = hook(
+            images,
+            predictions,
+            names={0: "cat", 1: "dog"},
+            threshold=1,
+            classes=[],
+            iou=0,
+            max_detections=0,
+        )
+        self.assertEqual(result[0].labels, ["cat", "dog"])
+        np.testing.assert_allclose(result[0].scores, [0.01, 0.9])
+        np.testing.assert_allclose(result[0].boxes, predictions[0]["boxes"])
+        self.assertIs(hook(images, predictions, native=True), predictions)
+        filtered = result[0].transform(post.threshold(0.5)).keep(["dog"])
+        self.assertEqual(filtered.labels, ["dog"])
+
     def test_detection_and_grounded_and_scoreless_outputs(self):
         det_out = DetectionOutput().format(
             [{"boxes": [[1, 2, 10, 20]], "scores": [0.9], "labels": [0]}],

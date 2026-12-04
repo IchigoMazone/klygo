@@ -67,7 +67,7 @@ class TestDFine(unittest.TestCase):
         self.assertEqual((native.prediction_decoder.confidence_threshold,native.prediction_decoder.iou_threshold),(.5,.5))
         managed = detector.predict(images, batch=3, threshold=.5, prompt=["person"], verbose=False)
         self.assertIsInstance(managed,outputs.Detections)
-        self.assertTrue(all(frame.labels==["person"] for frame in managed))
+        self.assertTrue(all(frame.labels==["person","car"] for frame in managed))
         self.assertEqual(detector.metadata["post"]["threshold"],.25)
 
     def test_native_returns_model_output_unchanged(self):

@@ -175,7 +175,7 @@ flowchart TD
 
     subgraph L4["4. Outputs, Postprocessing, Metrics & Visual"]
         direction TB
-        outputs["klygo.outputs — Box, Detection, Detections, DetectionGroup"]
+        outputs["klygo.models.detection.results — Box, Detection, Detections, DetectionGroup"]
         post["klygo.postprocessing — Composable NMS, clipping, threshold & top-k"]
         metrics["klygo.metrics — COCO mAP@50-95, PR curves & error analysis"]
         visual["klygo.visual — Non-destructive bbox rendering & dataset charts"]

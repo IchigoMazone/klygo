@@ -87,7 +87,7 @@ See [`docs/integration/README.md`](integration/README.md) for cross-module evalu
 
 ## 5. Conventions
 
-- **Package Facades**: Import public APIs from their top-level package facade (`from klygo import files, archive, config, datasets, media, preprocessing, models, outputs, postprocessing, graphics, utils, validators`).
+- **Package Facades**: Import public APIs from their top-level package facade (`from klygo import files, archive, config, datasets, media, preprocessing, models, postprocessing, graphics, utils, validators`).
 - **Immutability by Default**: Functional configuration, mapping, and postprocessing operations return independent values unless an API explicitly documents in-place mutation.
 - **Path Interoperability**: All file, archive, dataset, and media APIs accept `str` and text-returning `os.PathLike[str]` objects. Use `klygo.files` (`files.path`, `files.join`, `files.mkdir`, `files.save`, `files.load`) for runtime path and I/O operations.
 - **Safe Publication**: Pass `overwrite=True` when replacing existing destination files or archives.

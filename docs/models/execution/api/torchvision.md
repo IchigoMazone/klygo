@@ -15,7 +15,7 @@ See [execution responsibilities and prediction sessions](../README.md),
 [Detector](../../api/Detector.md), and the
 [four-framework smoke workflow](../../../integration/native-execution-smoke.md).
 
-The registered Faster R-CNN configures native `ToTensor()` in its wrapper and
+The registered Faster R-CNN configures `processor = Compose([ToTensor()])` in its wrapper and
 passes it to `TorchvisionTransform(processor=...)`. A compatible native Compose
 can replace that single transform. The wrapper then calls `TorchvisionInput`
 with the prepared tensors to select the model's current device and dtype.

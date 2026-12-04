@@ -19,7 +19,6 @@ class YOLODetect(Detector):
     """Run a fixed-vocabulary Ultralytics YOLO detector."""
 
     input_format = "bgr"
-    stream_state_isolation = False
     native_source = True
 
     def __init__(self, metadata: Dict[str, Any], **kwargs) -> None:
@@ -27,6 +26,7 @@ class YOLODetect(Detector):
         weights = self.metadata.get("model", {}).get("weights")
         self.model = YOLO(weights or self.model_id)
         self.names = dict(self.model.names)
+        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = UltralyticsDetectionOutput()
 
@@ -36,11 +36,10 @@ class YOLODetect(Detector):
         model_config.pop("weights", None)
         post_config = dict(self.metadata.get("post", {}))
 
-        if self.names != self.model.names:
-            self.names = dict(self.model.names)
-
         configured_classes = model_config.pop("classes", None)
-        classes = self.prompt_hook(prompt, names=self.names)
+        self.names, classes = self.prompt_hook.prepare(
+            prompt, names=self.original_names
+        )
         if classes is None:
             classes = configured_classes
 
@@ -62,7 +61,7 @@ class YOLODetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.names,
+            names=self.original_names,
             metadata={"prompt": prompt, "classes": classes, "threshold": threshold, "iou": iou},
         )
 

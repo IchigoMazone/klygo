@@ -18,8 +18,8 @@ before imports and the selected engine to be installed.
 checkpoint overrides must match the chosen architecture. `forward(images,
 prompt=None, native=False, **kwargs)` returns original model forward output
 in native mode and managed Detection frames otherwise. `predict()` owns media
-loading, batching, streaming and result collection. Class-name prompts select
-existing classes in managed output. Native mode preserves the backend's original
+loading, batching, streaming and result collection. Class-name prompts are validated against the class map; conversion does not
+filter detections. Use Detections.keep explicitly to select labels. Native mode preserves the backend's original
 payload and its object identity.
 
 ## Errors

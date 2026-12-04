@@ -61,8 +61,17 @@ class TestAdditionalBackends(unittest.TestCase):
         self.assertIsInstance(managed, Detections)
         self.assertEqual([frame.labels for frame in managed], [[label], [label]])
         self.assertEqual(managed[0].image_size, (20, 10))
+        self.assertEqual(list(detector.names.values()), [label])
+        original = dict(detector.original_names)
         native = detector.predict(self.images, native=True, verbose=False)
         self.assertIs(native, backend.last_output)
+        other_id = next(cid for cid, name in original.items() if name != label)
+        other = detector.predict(self.images, prompt=other_id, batch=2, verbose=False)
+        self.assertEqual(detector.names, {other_id: original[other_id]})
+        self.assertEqual(other[0].labels, [label])
+        detector.predict(self.images, prompt=None, batch=2, verbose=False)
+        self.assertEqual(detector.names, original)
+        self.assertEqual(detector.original_names, original)
         with self.assertRaises(ValueError):
             detector.predict(self.images, prompt="unknown", verbose=False)
 
@@ -232,7 +241,7 @@ class TestAdditionalBackends(unittest.TestCase):
         self.assertEqual(backend.seen["image"].shape, (2, 3, 10, 20))
         np.testing.assert_array_equal(backend.seen["scale_factor"], [[1, 1], [1, 1]])
 
-    def test_real_tensorflow_saved_model_both_modes_and_threshold(self):
+    def test_real_tensorflow_saved_model_both_modes_without_hook_threshold(self):
         if importlib.util.find_spec("tensorflow") is None:
             self.skipTest("TensorFlow is not installed")
         import tensorflow as tf
@@ -265,6 +274,7 @@ class TestAdditionalBackends(unittest.TestCase):
             )
             self.assertEqual(managed[0].labels, ["cat"])
             np.testing.assert_allclose(managed[0].boxes, [[4, 1, 18, 8]], atol=1e-5)
+            self.assertIsNone(detector.transform_hook.processor)
             signature = detector.signature
             original = signature(**detector.input_hook(self.images))
             with patch.object(detector, "signature", return_value=original) as call:
@@ -276,7 +286,7 @@ class TestAdditionalBackends(unittest.TestCase):
                 detector.predict(
                     self.images, threshold=0.95, verbose=False
                 ).total_objects,
-                0,
+                2,
             )
             native_array = detector.predict(
                 np.zeros((10, 20, 3), dtype=np.uint8), native=True, verbose=False
@@ -291,9 +301,60 @@ class TestAdditionalBackends(unittest.TestCase):
             ):
                 models.load("tf-ssd-mobilenet-v2-320-coco", cache_dir=cache)
 
+    def test_fixed_shape_tensorflow_signature_uses_real_keras_resize(self):
+        if importlib.util.find_spec("tensorflow") is None:
+            self.skipTest("TensorFlow is not installed")
+        import tensorflow as tf
+
+        class LocalModel(tf.Module):
+            @tf.function(input_signature=[
+                tf.TensorSpec((None, 8, 12, 3), tf.uint8, name="images"),
+            ])
+            def serve(self, images):
+                batch = tf.shape(images)[0]
+                return {
+                    "detection_boxes": tf.tile([[[0., 0., 1., 1.]]], [batch, 1, 1]),
+                    "detection_scores": tf.reduce_mean(
+                        tf.cast(images, tf.float32), axis=[1, 2, 3],
+                    )[:, None] / 255,
+                    "detection_classes": tf.ones([batch, 1]),
+                    "num_detections": tf.ones([batch]),
+                    "input_shape": tf.shape(images),
+                }
+
+        with tempfile.TemporaryDirectory() as directory:
+            native = LocalModel()
+            tf.saved_model.save(native, directory, signatures={"serving_default": native.serve})
+            detector = models.load(
+                "tf-ssd-mobilenet-v2-320-coco", directory=directory, names={1: "cat"},
+            )
+            self.assertIsInstance(detector.transform_hook.processor, tf.keras.Sequential)
+            images = [Image.new("RGB", (5, 9), "white"), Image.new("L", (17, 7), 255)]
+            raw = detector.predict(images, native=True, verbose=False)
+            np.testing.assert_array_equal(raw["input_shape"].numpy(), [2, 8, 12, 3])
+            np.testing.assert_allclose(raw["detection_scores"].numpy(), 1)
+            result = detector.predict(images, batch=2, verbose=False)
+            np.testing.assert_allclose(result[0].boxes, [[0, 0, 5, 9]])
+            np.testing.assert_allclose(result[1].boxes, [[0, 0, 17, 7]])
+            with patch.object(detector, "signature", return_value=raw) as signature:
+                self.assertIs(detector.predict(images, native=True, verbose=False), raw)
+                signature.assert_called_once()
+
     def test_keras_presets_build_concrete_classes_and_preserve_raw_outputs(self):
         from contextlib import nullcontext
         from test.models.test_dfine import NativeDFine
+
+        def compose(layers):
+            def process(value):
+                for layer in layers:
+                    value = layer(value)
+                return value
+            return process
+
+        resizing = Mock(side_effect=lambda height, width, **kwargs: (
+            lambda value: np.zeros((len(value), height, width, 3))
+        ))
+        sequential = Mock(side_effect=compose)
 
         for registry, library, architecture, count in (
             ("retinanet_resnet50_fpn_coco", "keras_hub", "RetinaNetObjectDetector", 80),
@@ -305,14 +366,13 @@ class TestAdditionalBackends(unittest.TestCase):
                 backend.bounding_box_format = "yxyx"
                 loader = Mock(return_value=backend)
                 keras = SimpleNamespace(
+                    Sequential=sequential,
+                    layers=SimpleNamespace(Resizing=resizing),
                     backend=SimpleNamespace(backend=lambda: "torch"),
                     device=lambda device: nullcontext(),
                     ops=SimpleNamespace(
                         convert_to_tensor=lambda value, dtype: np.asarray(
                             value, dtype=dtype
-                        ),
-                        image=SimpleNamespace(
-                            resize=lambda value, size: np.zeros((len(value), *size, 3))
                         ),
                     ),
                     utils=SimpleNamespace(
@@ -329,6 +389,9 @@ class TestAdditionalBackends(unittest.TestCase):
                     managed = detector.predict(self.images, batch=2, verbose=False)
                     self.assertEqual(len(managed), 2)
                     self.assertEqual(managed[0].image_size, (20, 10))
+                    if library == "keras_cv":
+                        resizing.assert_called_once_with(640, 640, data_format="channels_last")
+                        sequential.assert_called_once()
                     with patch.object(
                         backend,
                         "decode_predictions",

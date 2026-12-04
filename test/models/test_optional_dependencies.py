@@ -26,7 +26,7 @@ class TestOptionalModelDependencies(unittest.TestCase):
         with open(REPOSITORY / "pyproject.toml", "r", encoding="utf-8") as project_file:
             optional = tomlkit.load(project_file).unwrap()["project"]["optional-dependencies"]
 
-        self.assertEqual(optional["torch"], ["torch>=2.7,<3.0"])
+        self.assertEqual(optional["torch"], ["torch>=2.7,<3.0", "torchvision>=0.22,<1.0"])
         self.assertEqual(
             optional["transformers"],
             ["torch>=2.7,<3.0", "transformers>=4.50,<6.0"],

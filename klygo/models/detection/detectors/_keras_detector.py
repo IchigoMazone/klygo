@@ -11,14 +11,14 @@ class _KerasImageDetector(Detector):
     """Run an existing Keras detector while preserving original image identities."""
 
     def _prepare_inputs(self, inputs):
-        prepared = self.model.preprocess_samples(inputs)
+        prepared = self.transform_hook(inputs)
         prepared, _, _ = self._keras.utils.unpack_x_y_sample_weight(prepared)
         return prepared, self.model.preprocessor.image_converter
 
     def forward(self, images, prompt=None, native: bool = False, **kwargs):
         """Run a Keras image detector and delegate output formatting/native passthrough to ``output_hook``."""
         kwargs.pop("verbose", None)
-        allowed_ids = self.prompt_hook(prompt, names=self.names)
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
         post = dict(self.metadata.get("post", {}))
         threshold, iou = float(post.get("threshold", 0.25)), float(post.get("iou", 0.5))
         if not all(isfinite(value) and 0 <= value <= 1 for value in (threshold, iou)):
@@ -50,10 +50,8 @@ class _KerasImageDetector(Detector):
                         batch_images,
                         decoded,
                         native=native,
-                        names=self.names,
+                        names=self.original_names,
                         metadata=metadata,
-                        threshold=threshold,
-                        classes=allowed_ids,
                         box_format=(
                             self.model.bounding_box_format
                             if hasattr(self.model, "bounding_box_format")
