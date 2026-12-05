@@ -132,6 +132,18 @@ def _run(model_source, loading, options, allow_remote_code):
         with _seeded(options.get("seed", 42)):
             model = models.load(model_source, **loading)
         load_seconds = time.perf_counter() - started
+        from ._benchmark_logging import _sink
+
+        sink = _sink.get()
+        if sink is not None:
+            label = (
+                model_source.get("model_id")
+                or model_source.get("class")
+                or "custom-model"
+                if isinstance(model_source, Mapping)
+                else getattr(model_source, "model_id", model_source)
+            )
+            sink(f"LOADED {label} ({load_seconds:.2f}s)")
         phase = "benchmark"
         call_options = dict(options)
         report = model.benchmark(**call_options)
@@ -498,7 +510,15 @@ def benchmark(
         root = files.path(save if save is not None else temporary)
         store = _Store(root, manifest, resume, verbose, max_log_lines, log_interval)
         try:
-            for job_id, name, model_source, runtime, load_kwargs, run_seed in jobs:
+            total_jobs = len(jobs)
+            for job_index, (
+                job_id,
+                name,
+                model_source,
+                runtime,
+                load_kwargs,
+                run_seed,
+            ) in enumerate(jobs, 1):
                 previous = next(
                     (r for r in store.report["cases"] if r["id"] == job_id), None
                 )
@@ -528,7 +548,7 @@ def benchmark(
                 ] + [record]
                 store.flush()
                 store.progress.update(
-                    f"LOADING {name} seed={run_seed} {_plain(runtime)}"
+                    f"[{job_index}/{total_jobs}] LOADING {name} seed={run_seed} {_plain(runtime)}"
                 )
                 try:
                     if isinstance(model_source, BaseModel):
@@ -558,7 +578,7 @@ def benchmark(
                 finally:
                     store.flush()
                 store.progress.update(
-                    f"{record['status']} {name} seed={run_seed} {_plain(runtime)} {record.get('reason', '')}"
+                    f"[{job_index}/{total_jobs}] {record['status']} {name} seed={run_seed} {_plain(runtime)} {record.get('reason', '')}"
                 )
             store.report["complete"] = True
             store.report["passed"] = all(

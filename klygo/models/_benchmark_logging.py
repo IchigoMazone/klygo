@@ -44,6 +44,9 @@ class _Progress:
         self.log_interval = log_interval
         self.lines = deque(maxlen=max_log_lines)
         self.started = time.monotonic()
+        self.current_task = "Starting benchmark"
+        self.task_started = self.started
+        self._next_slow_warn = 60
         self.output = sys.stdout
         self.sink = _sink.get()
         self.lock = threading.RLock()
@@ -89,6 +92,17 @@ class _Progress:
 
     def _heartbeat(self):
         while not self.stop.wait(self.log_interval):
+            with self.lock:
+                if self.enabled and self.lines:
+                    step_elapsed = time.monotonic() - self.task_started
+                    if step_elapsed >= self._next_slow_warn:
+                        stamp = time.strftime("%H:%M:%S")
+                        self.lines.append(
+                            f"[{stamp}] [SLOW] {self.current_task} still running ({self._next_slow_warn}s)"[
+                                :2048
+                            ]
+                        )
+                        self._next_slow_warn += 60
             self._render()
 
     def update(self, message):
@@ -105,19 +119,27 @@ class _Progress:
                 line = raw_line.rsplit("\r", 1)[-1].strip()
                 if line:
                     self.lines.append(f"[{stamp}] {line}"[:2048])
+                    if line != self.current_task:
+                        self.current_task = line[:160]
+                        self.task_started = time.monotonic()
+                        self._next_slow_warn = 60
             if first_update and self.lines:
                 self._render()
 
     def _render(self):
         with self.lock:
             elapsed = time.monotonic() - self.started
+            step_elapsed = time.monotonic() - self.task_started
             if self.handle is not None:
-                header = f"Benchmark elapsed: {elapsed:.0f}s"
+                header = (
+                    f"Benchmark elapsed: {elapsed:.0f}s | "
+                    f"Step ({step_elapsed:.0f}s): {self.current_task}"
+                )
                 body = "\n".join(self.lines)
                 self.handle.update(self._html(body, header=header))
             else:
                 last = self.lines[-1] if self.lines else "Starting benchmark"
-                text = f"[{elapsed:.0f}s] {last}"[:180]
+                text = f"[{elapsed:.0f}s | {step_elapsed:.0f}s] {last}"[:180]
                 self.output.write("\r" + text.ljust(180))
                 self.output.flush()
 

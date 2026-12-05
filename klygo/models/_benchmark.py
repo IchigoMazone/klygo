@@ -406,6 +406,10 @@ def _consume(
         if bool(result.is_packed) != bool(options.get("packed", False)):
             raise AssertionError("Packed output flag does not match the requested mode")
         frames = []
+        from ._benchmark_logging import _sink
+
+        sink = _sink.get()
+        track_frames = bool(sink is not None and expected_count and expected_count >= 16)
 
         def checked_frames():
             for frame in result:
@@ -427,6 +431,10 @@ def _consume(
                         "image_size": list(frame.image_size),
                     }
                 )
+                if track_frames and (
+                    len(frames) % 8 == 0 or len(frames) == expected_count
+                ):
+                    sink(f"PROGRESS {len(frames)}/{expected_count} frames")
                 yield frame
 
         if _output_path is None:
@@ -545,6 +553,12 @@ def _cases(
         yield "sources/directory", lambda: predict(folder, 16), None, None
 
         def loaded_source(stream=False, indexed=False):
+            from ._benchmark_logging import _sink
+
+            sink = _sink.get()
+            if sink is not None:
+                kind = "lazy_stream" if stream else "indexed"
+                sink(f"sources/{kind}: loading media")
             collection = media.load(folder, stream=stream, indexed=indexed)
             try:
                 return predict(collection, 16)
@@ -589,7 +603,14 @@ def _cases(
     yield "prompts/clear", lambda: predict(images[:1], 1, prompt=None), expected, None
 
     def parity():
+        from ._benchmark_logging import _sink
+
+        sink = _sink.get()
+        if sink is not None:
+            sink("outputs/packed_parity: running packed=False")
         plain = predict(images[:1], 1)["payload"]
+        if sink is not None:
+            sink("outputs/packed_parity: running packed=True")
         packed = predict(images[:1], 1, packed=True)["payload"]
         for first, second in zip(plain, packed):
             if (
@@ -608,16 +629,23 @@ def _cases(
     yield "outputs/packed_parity", parity, None, None
 
     def traced():
+        from ._benchmark_logging import _sink
+
+        sink = _sink.get()
         source = media.load(folder / "0000.png").transform(
             preprocessing.resize((64, 64))
         )
         try:
+            if sink is not None:
+                sink("preprocessing/resize_trace: running traced predict")
             result = predict(source, 1)
             if result["payload"][0]["image_size"] != list(images[0].size):
                 raise AssertionError(
                     "Traced output did not restore the original image size"
                 )
             resized = images[0].resize((64, 64), Image.Resampling.BILINEAR)
+            if sink is not None:
+                sink("preprocessing/resize_trace: running reference predict")
             reference = predict(resized, 1)["payload"][0]
             restored = result["payload"][0]
             if reference["labels"] != restored["labels"]:
@@ -680,18 +708,24 @@ def _cases(
 
     def device_map():
         from klygo import models
+        from ._benchmark_logging import _sink
 
+        sink = _sink.get()
         metadata = model._metadata.to_dict()
         metadata["model"]["device_map"] = "auto"
         metadata["model"]["device"] = None
         mapped = None
         try:
+            if sink is not None:
+                sink("device_map/auto: loading model")
             mapped = models.load(metadata)
             placement = getattr(mapped.model, "hf_device_map", None)
             if not placement:
                 raise AssertionError(
                     "Loader did not expose the requested hf_device_map"
                 )
+            if sink is not None:
+                sink("device_map/auto: loaded, predicting")
             outcome = _consume(mapped, images[:1], 1, **options)
             outcome["hf_device_map"] = placement
             return outcome

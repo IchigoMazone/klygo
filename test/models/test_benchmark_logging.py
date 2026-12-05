@@ -198,4 +198,4 @@ class TestWorkerProgress(unittest.TestCase):
         self.assertRegex(progress.lines[0], r"^\[\d{2}:\d{2}:\d{2}\] 30%$")
         rendered = handle.update.call_args.args[0].data
         self.assertIn("flex-direction:column-reverse", rendered)
-        self.assertTrue(re.search(r"Benchmark elapsed: \d+s", rendered))
+        self.assertTrue(re.search(r"Benchmark elapsed: \d+s \| Step \(\d+s\): 30%", rendered))
