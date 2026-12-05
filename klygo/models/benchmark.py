@@ -290,7 +290,7 @@ def benchmark(
     allow_remote_code=False,
     timeout=600,
     verbose=True,
-    max_log_lines=50,
+    max_log_lines=25,
     log_interval=1,
     save_outputs=False,
     **kwargs,
@@ -330,7 +330,7 @@ def benchmark(
         Hard deadline in seconds per string model job, including loading.
     verbose : bool, default=True
         Update a bounded live display once per second; no backend logs are saved.
-    max_log_lines : int, default=50
+    max_log_lines : int, default=25
         Maximum recent log lines retained in the live display.
     log_interval : float, default=1
         Display refresh interval in seconds; must be finite and positive.

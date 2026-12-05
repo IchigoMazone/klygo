@@ -229,7 +229,7 @@ def representative(
     save=None,
     resume=False,
     verbose=True,
-    max_log_lines=50,
+    max_log_lines=25,
     log_interval=1,
     save_outputs=False,
     options=None,

@@ -27,7 +27,7 @@ class TestProgress(unittest.TestCase):
             try:
                 for i in range(6001):
                     progress.update(f"backend line {i} <unsafe>")
-                self.assertEqual(len(progress.lines), 50)
+                self.assertEqual(len(progress.lines), 25)
             finally:
                 progress.close()
         handle.display.assert_called_once()
@@ -89,7 +89,7 @@ class TestProgress(unittest.TestCase):
             try:
                 with _capture(progress):
                     print("x" * 200000, end="")
-                self.assertLessEqual(len(progress.lines), 50)
+                self.assertLessEqual(len(progress.lines), 25)
                 self.assertTrue(all(len(line) <= 2048 for line in progress.lines))
             finally:
                 progress.close()
@@ -171,3 +171,31 @@ class TestWorkerProgress(unittest.TestCase):
             self.model.benchmark(preset="compatibility", verbose=False)
         with self.assertRaisesRegex(ValueError, "real video"):
             self.model.benchmark(self.images, preset="compatibility", verbose=False)
+
+    def test_capture_stream_does_not_expose_progress_hook(self):
+        import sys
+        from klygo.models._benchmark_logging import _Progress, _capture
+
+        with _capture(_Progress(False)):
+            self.assertIsNone(getattr(sys.stdout, "progress", None))
+            self.assertIsNone(getattr(sys.stderr, "progress", None))
+
+    def test_progress_adds_timestamps_pins_scroll_and_coalesces_cr(self):
+        import re
+
+        handle = Mock()
+        with (
+            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.display.DisplayHandle", return_value=handle),
+        ):
+            progress = _Progress(True)
+            try:
+                with _capture(progress):
+                    print("10%\r20%\r30%")
+            finally:
+                progress.close()
+        self.assertEqual(len(progress.lines), 1)
+        self.assertRegex(progress.lines[0], r"^\[\d{2}:\d{2}:\d{2}\] 30%$")
+        rendered = handle.update.call_args.args[0].data
+        self.assertIn("flex-direction:column-reverse", rendered)
+        self.assertTrue(re.search(r"Benchmark elapsed: \d+s", rendered))

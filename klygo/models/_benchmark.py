@@ -244,7 +244,7 @@ def _seeded(seed):
 
 class _Store:
     def __init__(
-        self, root, manifest, resume, verbose, max_log_lines=50, log_interval=1
+        self, root, manifest, resume, verbose, max_log_lines=25, log_interval=1
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -779,7 +779,7 @@ def compatibility(
     iterations,
     warmup,
     options,
-    max_log_lines=50,
+    max_log_lines=25,
     log_interval=1,
     save_outputs=False,
 ):

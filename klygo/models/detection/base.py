@@ -650,7 +650,7 @@ class Detector(BaseModel):
         save: Any = None,
         resume: bool = False,
         verbose: bool = True,
-        max_log_lines: int = 50,
+        max_log_lines: int = 25,
         log_interval: float = 1,
         save_outputs: bool = False,
         target: Any = None,
@@ -696,7 +696,7 @@ class Detector(BaseModel):
             Reuse completed cases only when their manifest matches.
         verbose : bool, default=True
             Display a bounded rolling compatibility status line.
-        max_log_lines : int, default=50
+        max_log_lines : int, default=25
             Maximum recent lines in the live display.
         log_interval : float, default=1
             Positive finite display refresh interval in seconds.

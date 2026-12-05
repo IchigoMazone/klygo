@@ -38,7 +38,7 @@ def _event_sink(callback):
 class _Progress:
     """Refresh a single display at a configured interval with bounded history."""
 
-    def __init__(self, enabled, max_log_lines=50, log_interval=1):
+    def __init__(self, enabled, max_log_lines=25, log_interval=1):
         _validate_logging(max_log_lines, log_interval)
         self.enabled = enabled
         self.log_interval = log_interval
@@ -72,11 +72,19 @@ class _Progress:
         self.close()
 
     @staticmethod
-    def _html(text):
+    def _html(text, *, header=None):
         from IPython.display import HTML
 
+        if header is None:
+            return HTML(
+                "<pre style='max-height:34em;overflow:auto'>" + escape(text) + "</pre>"
+            )
         return HTML(
-            "<pre style='max-height:34em;overflow:auto'>" + escape(text) + "</pre>"
+            "<div style='font-family:monospace;font-size:12px'>"
+            f"<div style='font-weight:600;margin-bottom:4px'>{escape(header)}</div>"
+            "<div style='max-height:30em;overflow:auto;display:flex;flex-direction:column-reverse'>"
+            f"<pre style='margin:0;white-space:pre-wrap'>{escape(text)}</pre>"
+            "</div></div>"
         )
 
     def _heartbeat(self):
@@ -85,16 +93,18 @@ class _Progress:
 
     def update(self, message):
         # Worker stores emit events even when their own display is disabled.
-        message = str(message).replace("\r", " ")
+        message = str(message)
         if self.sink is not None:
-            self.sink(message[:2048])
+            self.sink(message.replace("\r", " ")[:2048])
         if not self.enabled:
             return
+        stamp = time.strftime("%H:%M:%S")
         with self.lock:
             first_update = not self.lines
-            self.lines.extend(
-                line[:2048] for line in message.splitlines() if line.strip()
-            )
+            for raw_line in message.replace("\r\n", "\n").splitlines():
+                line = raw_line.rsplit("\r", 1)[-1].strip()
+                if line:
+                    self.lines.append(f"[{stamp}] {line}"[:2048])
             if first_update and self.lines:
                 self._render()
 
@@ -102,8 +112,9 @@ class _Progress:
         with self.lock:
             elapsed = time.monotonic() - self.started
             if self.handle is not None:
-                text = f"Benchmark elapsed: {elapsed:.0f}s\n" + "\n".join(self.lines)
-                self.handle.update(self._html(text))
+                header = f"Benchmark elapsed: {elapsed:.0f}s"
+                body = "\n".join(self.lines)
+                self.handle.update(self._html(body, header=header))
             else:
                 last = self.lines[-1] if self.lines else "Starting benchmark"
                 text = f"[{elapsed:.0f}s] {last}"[:180]
@@ -125,30 +136,30 @@ class _LogStream:
     """Coalesce backend writes; never retain unbounded text or save console logs."""
 
     def __init__(self, progress):
-        self.progress = progress
+        # Avoid exposing `.progress` on sys.stdout/stderr; Ultralytics TQDM calls it if present.
+        self._progress = progress
         self.pending = ""
         self.encoding = "utf-8"
 
     def write(self, text):
-        # Split before accumulation so large or newline-free writes stay bounded.
+        # Coalesce carriage-return redraws and split before accumulation so logs stay bounded.
+        text = text.replace("\r\n", "\n")
         for offset in range(0, len(text), 2048):
-            pieces = (
-                (self.pending + text[offset : offset + 2048])
-                .replace("\r", "\n")
-                .split("\n")
-            )
+            chunk = text[offset : offset + 2048]
+            pieces = (self.pending + chunk).split("\n")
             for line in pieces[:-1]:
-                if line.strip():
-                    self.progress.update(line)
-            self.pending = pieces[-1]
+                cleaned = line.rsplit("\r", 1)[-1]
+                if cleaned.strip():
+                    self._progress.update(cleaned)
+            self.pending = pieces[-1].rsplit("\r", 1)[-1]
             if len(self.pending) >= 2048:
-                self.progress.update(self.pending[:2048])
+                self._progress.update(self.pending[:2048])
                 self.pending = self.pending[2048:]
         return len(text)
 
     def flush(self):
         if self.pending.strip():
-            self.progress.update(self.pending)
+            self._progress.update(self.pending)
         self.pending = ""
 
     def isatty(self):
