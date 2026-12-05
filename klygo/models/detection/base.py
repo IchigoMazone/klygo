@@ -653,6 +653,7 @@ class Detector(BaseModel):
         max_log_lines: int = 25,
         log_interval: float = 1,
         save_outputs: bool = False,
+        save_logs: bool = False,
         target: Any = None,
         batch: Any = None,
         workers: Any = None,
@@ -702,6 +703,8 @@ class Detector(BaseModel):
             Positive finite display refresh interval in seconds.
         save_outputs : bool, default=False
             Save annotated compatibility outputs or representative case images; requires save.
+        save_logs : bool, default=False
+            Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
         target : Detections or path-like, optional
             Representative ground truth, aligned to source order and image sizes.
             Omit when source is a labeled collection/directory or None (COCO128).
@@ -732,6 +735,9 @@ class Detector(BaseModel):
 
         _validate_logging(max_log_lines, log_interval)
         _validate_output_saving(save_outputs, preset, modules, save)
+        validators.validate_type(save_logs, bool, "save_logs")
+        if save_logs and save is None:
+            raise ValueError("save_logs requires a save directory")
         _seeds(seed)
         performance_controls = (target, batch, workers, prefetch, stream, paths)
         if preset != "representative" and any(
@@ -772,6 +778,7 @@ class Detector(BaseModel):
                 max_log_lines=max_log_lines,
                 log_interval=log_interval,
                 save_outputs=save_outputs,
+                save_logs=save_logs,
                 device=device,
                 dtype=dtype,
                 device_map=device_map,
@@ -821,6 +828,7 @@ class Detector(BaseModel):
                 max_log_lines=max_log_lines,
                 log_interval=log_interval,
                 save_outputs=save_outputs,
+                save_logs=save_logs,
                 options=kwargs,
             )
         if preset is not None:
@@ -845,6 +853,7 @@ class Detector(BaseModel):
                 max_log_lines=max_log_lines,
                 log_interval=log_interval,
                 save_outputs=save_outputs,
+                save_logs=save_logs,
             )
         if (
             video_source is not None

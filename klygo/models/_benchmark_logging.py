@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 
-from klygo import validators
+from klygo import files, validators
 
 
 def _validate_logging(max_log_lines, log_interval):
@@ -38,7 +38,7 @@ def _event_sink(callback):
 class _Progress:
     """Refresh a single display at a configured interval with bounded history."""
 
-    def __init__(self, enabled, max_log_lines=25, log_interval=1):
+    def __init__(self, enabled, max_log_lines=25, log_interval=1, log_path=None):
         _validate_logging(max_log_lines, log_interval)
         self.enabled = enabled
         self.log_interval = log_interval
@@ -53,6 +53,11 @@ class _Progress:
         self.stop = threading.Event()
         self.handle = None
         self.thread = None
+        self._log_file = None
+        if log_path is not None:
+            resolved = files.path(log_path)
+            files.mkdir(files.parent(resolved))
+            self._log_file = open(resolved, "a", encoding="utf-8")
         if enabled:
             try:
                 from IPython import get_ipython
@@ -93,15 +98,17 @@ class _Progress:
     def _heartbeat(self):
         while not self.stop.wait(self.log_interval):
             with self.lock:
-                if self.enabled and self.lines:
+                if (self.enabled or self._log_file is not None) and self.lines:
                     step_elapsed = time.monotonic() - self.task_started
                     if step_elapsed >= self._next_slow_warn:
                         stamp = time.strftime("%H:%M:%S")
-                        self.lines.append(
-                            f"[{stamp}] [SLOW] {self.current_task} still running ({self._next_slow_warn}s)"[
-                                :2048
-                            ]
-                        )
+                        entry = f"[{stamp}] [SLOW] {self.current_task} still running ({self._next_slow_warn}s)"[
+                            :2048
+                        ]
+                        self.lines.append(entry)
+                        if self._log_file is not None:
+                            self._log_file.write(entry + "\n")
+                            self._log_file.flush()
                         self._next_slow_warn += 60
             self._render()
 
@@ -110,7 +117,7 @@ class _Progress:
         message = str(message)
         if self.sink is not None:
             self.sink(message.replace("\r", " ")[:2048])
-        if not self.enabled:
+        if not self.enabled and self._log_file is None:
             return
         stamp = time.strftime("%H:%M:%S")
         with self.lock:
@@ -118,12 +125,16 @@ class _Progress:
             for raw_line in message.replace("\r\n", "\n").splitlines():
                 line = raw_line.rsplit("\r", 1)[-1].strip()
                 if line:
-                    self.lines.append(f"[{stamp}] {line}"[:2048])
+                    entry = f"[{stamp}] {line}"[:2048]
+                    self.lines.append(entry)
+                    if self._log_file is not None:
+                        self._log_file.write(entry + "\n")
+                        self._log_file.flush()
                     if line != self.current_task:
                         self.current_task = line[:160]
                         self.task_started = time.monotonic()
                         self._next_slow_warn = 60
-            if first_update and self.lines:
+            if self.enabled and first_update and self.lines:
                 self._render()
 
     def _render(self):
@@ -152,6 +163,10 @@ class _Progress:
             if self.handle is None:
                 self.output.write("\n")
                 self.output.flush()
+        with self.lock:
+            if self._log_file is not None:
+                self._log_file.close()
+                self._log_file = None
 
 
 class _LogStream:

@@ -305,6 +305,7 @@ def benchmark(
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
+    save_logs=False,
     **kwargs,
 ):
     """Run each model/runtime configuration sequentially in an isolated worker.
@@ -349,6 +350,8 @@ def benchmark(
     save_outputs : bool, default=False
         Save annotated compatibility outputs or representative case images.
         Requires save. No input media copies are retained.
+    save_logs : bool, default=False
+        Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
     **kwargs : object
         Instance arguments, including iterations, warmup and prompt. Representative
         also accepts target, batch, workers, prefetch, stream and paths. Scheduling
@@ -385,10 +388,11 @@ def benchmark(
         ("resume", resume),
         ("verbose", verbose),
         ("allow_remote_code", allow_remote_code),
+        ("save_logs", save_logs),
     ):
         validators.validate_type(value, bool, name)
-    if resume and save is None:
-        raise ValueError("resume requires a save directory")
+    if (resume or save_logs) and save is None:
+        raise ValueError("resume and save_logs require a save directory")
     if model_ids is None:
         model_ids = _representatives() if preset == "representative" else _candidates()
     if isinstance(model_ids, (str, BaseModel, Mapping)):
@@ -508,7 +512,15 @@ def benchmark(
     }
     with tempfile.TemporaryDirectory(prefix="klygo-models-benchmark-") as temporary:
         root = files.path(save if save is not None else temporary)
-        store = _Store(root, manifest, resume, verbose, max_log_lines, log_interval)
+        store = _Store(
+            root,
+            manifest,
+            resume,
+            verbose,
+            max_log_lines,
+            log_interval,
+            save_logs=save_logs,
+        )
         try:
             total_jobs = len(jobs)
             for job_index, (

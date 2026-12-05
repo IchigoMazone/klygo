@@ -199,3 +199,13 @@ class TestWorkerProgress(unittest.TestCase):
         rendered = handle.update.call_args.args[0].data
         self.assertIn("flex-direction:column-reverse", rendered)
         self.assertTrue(re.search(r"Benchmark elapsed: \d+s \| Step \(\d+s\): 30%", rendered))
+
+    def test_store_save_logs_writes_benchmark_log_only_when_enabled(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = _Store(root, {}, False, False, save_logs=True)
+            store.progress.update("RUNNING custom/step")
+            store.close()
+            log_path = files.path(root) / "benchmark.log"
+            self.assertTrue(files.exists(log_path))
+            content = files.load(log_path, verbose=False)
+            self.assertRegex(content.strip(), r"^\[\d{2}:\d{2}:\d{2}\] RUNNING custom/step$")

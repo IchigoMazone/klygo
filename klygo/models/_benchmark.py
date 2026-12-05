@@ -244,7 +244,14 @@ def _seeded(seed):
 
 class _Store:
     def __init__(
-        self, root, manifest, resume, verbose, max_log_lines=25, log_interval=1
+        self,
+        root,
+        manifest,
+        resume,
+        verbose,
+        max_log_lines=25,
+        log_interval=1,
+        save_logs=False,
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -260,7 +267,8 @@ class _Store:
                 )
             self.report = previous
             files.remove(self.root / "completion.log", missing_ok=True)
-        self.progress = _Progress(verbose, max_log_lines, log_interval)
+        log_path = (self.root / "benchmark.log") if save_logs else None
+        self.progress = _Progress(verbose, max_log_lines, log_interval, log_path=log_path)
 
     def case(self, name, action, *, expected=None, skip=None):
         previous = next((r for r in self.report["cases"] if r["id"] == name), None)
@@ -816,6 +824,7 @@ def compatibility(
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
+    save_logs=False,
 ):
     _validate_output_saving(save_outputs, preset, modules, save)
     if preset != "compatibility":
@@ -823,10 +832,14 @@ def compatibility(
             "Supported suite preset: compatibility; Level 2/3 profiles are not implemented"
         )
     selected = _validate_compatibility(iterations, warmup, seed, modules, options)
-    for name, value in (("resume", resume), ("verbose", verbose)):
+    for name, value in (
+        ("resume", resume),
+        ("verbose", verbose),
+        ("save_logs", save_logs),
+    ):
         validators.validate_type(value, bool, name)
-    if resume and save is None:
-        raise ValueError("resume requires a save directory")
+    if (resume or save_logs) and save is None:
+        raise ValueError("resume and save_logs require a save directory")
     options = dict(options)
     if "prompt" not in options and model.predict_config.get("prompt") is None:
         if "GroundingDino" in model.class_name or "YOLOWorld" in model.class_name:
@@ -867,7 +880,15 @@ def compatibility(
             "synthetic_video": False,
             "environment": _environment(),
         }
-        store = _Store(root, manifest, resume, verbose, max_log_lines, log_interval)
+        store = _Store(
+            root,
+            manifest,
+            resume,
+            verbose,
+            max_log_lines,
+            log_interval,
+            save_logs=save_logs,
+        )
         try:
             with model._prediction_lock, model._isolated_prediction_state():
                 for name, action, expected, skip in _cases(

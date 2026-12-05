@@ -232,6 +232,7 @@ def representative(
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
+    save_logs=False,
     options=None,
 ):
     counts = validate(
@@ -255,10 +256,11 @@ def representative(
         ("resume", resume),
         ("verbose", verbose),
         ("save_outputs", save_outputs),
+        ("save_logs", save_logs),
     ):
         validators.validate_type(value, bool, key)
-    if (resume or save_outputs) and save is None:
-        raise ValueError("resume/save_outputs require a save directory")
+    if (resume or save_outputs or save_logs) and save is None:
+        raise ValueError("resume/save_outputs/save_logs require a save directory")
     adapter = NativeAdapter(model)
     images, truth, data = _resolve_data(source, target)
     prompt = _prompt(model, prompt, truth)
@@ -286,7 +288,15 @@ def representative(
             "save_outputs": save_outputs,
             "environment": _environment(),
         }
-        store = _Store(root, manifest, resume, verbose, max_log_lines, log_interval)
+        store = _Store(
+            root,
+            manifest,
+            resume,
+            verbose,
+            max_log_lines,
+            log_interval,
+            save_logs=save_logs,
+        )
 
         def measure(path, b, w, p, streaming, case_id):
             first_frames = None

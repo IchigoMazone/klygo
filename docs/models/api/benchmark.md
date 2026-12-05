@@ -11,7 +11,7 @@ models.benchmark(
     modules=None, seed=42, save=None, resume=False, load_options=None,
     device=None, dtype=None, device_map=None,
     allow_remote_code=False, timeout=600, verbose=True,
-    max_log_lines=25, log_interval=1, save_outputs=False, **kwargs,
+    max_log_lines=25, log_interval=1, save_outputs=False, save_logs=False, **kwargs,
 )
 ```
 
@@ -196,7 +196,7 @@ detector.benchmark(
     source=None, prompt=..., iterations=None, warmup=None, *,
     device=None, dtype=None, device_map=None, timeout=600, allow_remote_code=False, preset=None,
     video_source=None, modules=None, seed=42, save=None, resume=False,
-    verbose=True, max_log_lines=25, log_interval=1, save_outputs=False, **kwargs,
+    verbose=True, max_log_lines=25, log_interval=1, save_outputs=False, save_logs=False, **kwargs,
 )
 ```
 
@@ -349,6 +349,7 @@ may change on resume without invalidating measurement checkpoints. Use one write
 directory; do not run simultaneous resume jobs into the same directory.
 
 `max_log_lines=25` controls retained log history and requires a positive integer.
+`save_logs=True` writes timestamped progress lines to `benchmark.log` inside `save`.
 `log_interval=1` controls refresh time in seconds and requires a finite positive
 number. Both APIs accept these settings. Progress refreshes one Colab/IPython
 display at that interval and retains at most the configured number of lines. Terminals update a single rolling line. Direct latency measurements also show
