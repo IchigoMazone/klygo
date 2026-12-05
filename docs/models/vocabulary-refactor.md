@@ -28,8 +28,8 @@ and [benchmark coverage](api/benchmark.md#vocabulary-and-native-stream-coverage)
 
 All wrappers retain their native payload conversion/processor boundaries. Model
 names are fixed or empty; no duplicate original_names attributes remain. Raw
-benchmark adapters use local mappings too. Managed model results preserve complete
-vocabularies through existing prediction provenance. Ordinary manually built
+benchmark adapters use local mappings too. Managed results expose only
+actually detected classes; IDs remain native, prompt-ordered or session-stable. Ordinary manually built
 annotations/datasets retain their existing active-name mutation semantics.
 
 ## Executed comparison and limits
@@ -49,7 +49,7 @@ previous snapshots, sparse IDs, empty results, packed output and configuration
 isolation. Native lazy wrappers preserve yielded backend objects; their iterator
 is guarded so native state remains valid during actual inference.
 
-## Validation
+## Previous refactor validation (d5d9b3e)
 
 - Full available repository suite: `python -B -m unittest discover -s test -t . -q`:
   878 tests, 34 environment/data opt-in skips, no failures. Skipped capabilities
@@ -59,7 +59,19 @@ is guarded so native state remains valid during actual inference.
 - Updated benchmark notebook executed twice in separate clean local kernels;
   Colab itself was not executed.
 - Cached pretrained TensorFlow SSD MobileNet V2: native dictionary preserved,
-  one real COCO image, 100 detections, complete 80-class vocabulary retained,
+  one real COCO image, 100 detections, fixed 80-class model vocabulary retained,
   native/managed/benchmark calls succeeded on CPU. One measured prepared-input
   benchmark iteration was 1078.84 ms; this is a smoke measurement, not a statistical
   performance comparison. No checkpoint download was needed.
+
+## Active output names update
+
+Frame names now contains only labels present in that frame. Collection names is
+the union of detected labels (consumed frames so far for a stream). Empty outputs
+return {}. Native, prompt-ordered and generated-session IDs are not renumbered.
+Full-vocabulary container branches have been removed; fixed model names remains
+the decoding lookup and generated session state remains local to predict.
+
+Validation: 879 repository tests, 34 environment/data skips, no failures; updated
+benchmark notebook executed twice from clean local kernels. The focused names
+suite passed 67 tests. Benchmark validation snapshots frame names once per frame.

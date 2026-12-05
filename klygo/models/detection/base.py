@@ -20,7 +20,7 @@ import PIL.Image
 from klygo.models.base import BaseModel
 from klygo.models import utils
 from klygo.models.detection.results import Detection, Detections
-from klygo.models.detection.hooks import TextPrompt
+from klygo.models.detection.hooks import ClassPrompt, TextPrompt
 from klygo.utils.progress import ProgressBar
 from klygo import validators
 
@@ -460,9 +460,7 @@ class Detector(BaseModel):
                         metadata={
                             "source_type": source_type,
                             "fps": getattr(images, "fps", 30.0),
-                            "predict_config": prediction_snapshot,
                         },
-                        names=names,
                         packed=packed,
                     )
             except Exception:
@@ -524,9 +522,7 @@ class Detector(BaseModel):
                 "source_type": source_type,
                 "fps": getattr(images, "fps", 30.0),
                 "requested_total_frames": total,
-                "predict_config": prediction_snapshot,
             },
-            names=names,
             stream=True,
         )
 
@@ -1280,6 +1276,9 @@ class Detector(BaseModel):
         hook = getattr(self, "prompt_hook", None)
         if hook is None or not getattr(hook, "class_labels", True):
             return dict(self.names)
+        if isinstance(hook, ClassPrompt):
+            hook(prompt, names=self.names)
+            return self.names
         defaults = self.names
         if not defaults and "default_classes" in self.metadata.get("model", {}):
             defaults = dict(enumerate(self.metadata["model"]["default_classes"]))
@@ -1307,5 +1306,6 @@ class Detector(BaseModel):
             class_ids.append(cid)
         np = _runtime_modules()[0]
         frame._class_ids = np.asarray(class_ids, dtype=np.int32)
-        frame._registry, frame._label_ids = dict(names), dict(ids)
+        frame._registry = dict(zip(class_ids, frame.labels))
+        frame._label_ids = {label: cid for cid, label in frame._registry.items()}
         frame._boxes_cache = None

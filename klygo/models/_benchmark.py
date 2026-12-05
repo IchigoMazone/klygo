@@ -450,14 +450,15 @@ def _consume(
                     raise AssertionError("Output boxes must have positive area")
                 if len(frame.uids) != len(set(frame.uids)):
                     raise AssertionError("Object UIDs must be unique within a frame")
+                names = frame.names
                 for cid, label in zip(frame.class_ids, frame.labels):
-                    if frame.names.get(cid) != label:
+                    if names.get(cid) != label:
                         raise AssertionError(
                             "Output class IDs do not resolve against frame names"
                         )
                 frames.append(
                     {
-                        "names": dict(frame.names),
+                        "names": names,
                         "frame_index": frame.frame_index,
                         "boxes": boxes.tolist(),
                         "labels": list(frame.labels),

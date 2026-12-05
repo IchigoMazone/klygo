@@ -429,7 +429,7 @@ expected rejection types/messages. `modes/native_stream` exercises the registere
 Ultralytics `model_stream=True` option separately from managed streaming, consumes
 its iterator once, and verifies its per-image result count. Other wrappers report
 SKIP with a reason; unexpected backend errors remain FAIL. Managed outputs validate
-frame order, unique UIDs, geometry, class IDs against full frame names, empty input,
+frame order, unique UIDs, geometry, class IDs against active frame names, empty input,
 and packed parity.
 
 `prompts/vocabulary_transitions` checks default, custom, omitted, same, different

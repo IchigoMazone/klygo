@@ -255,7 +255,7 @@ class TestPredictionBackends(unittest.TestCase):
         native.predict.return_value = raw
         native.predict.side_effect = None
         managed = detector.predict(self.image, post_antialias=True, verbose=False)
-        self.assertEqual(managed[0].names, dict(COCO_CATEGORY_NAMES))
+        self.assertEqual(managed[0].names, {18: "dog", 90: "toothbrush"})
         self.assertEqual(detector.names, dict(COCO_CATEGORY_NAMES))
         self.assertEqual(
             native.predict.call_args.kwargs, {"threshold": 0.8, "antialias": True}

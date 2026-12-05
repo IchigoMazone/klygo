@@ -6,7 +6,7 @@ Detection(boxes=None, *, source_id=None, frame_index=0, source_path=None, image_
 
 Represents one source frame. It provides positional access, stable UID lookup, atomic box CRUD, frame-level `filter`, `map`, `drop`, `relabel`, and `restore`, three display caption modes, and annotation serialization.
 
-`names` returns active labels for ordinary manually built annotations. For model predictions carrying `predict_config`, it returns a copy of the frame vocabulary. Model-generated results preserve the full fixed/prompt vocabulary, or the generated session mapping accumulated when a frame is yielded. Empty model frames retain that vocabulary. Box mutations reconcile IDs without changing the originating model or another prediction session.
+`names` contains only classes present in this frame, retaining their existing IDs. Empty frames return `{}`. Collection names is the union of detected classes, or consumed frames so far for streams. Model vocabulary and session ID allocation remain independent of this compact output mapping.
 
 Use `preview_box(...)` to display the current frame with a proposed box drawn in red before adding it. The method returns the annotated image and does not mutate the frame.
 

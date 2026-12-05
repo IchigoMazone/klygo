@@ -49,9 +49,7 @@ class YOLODetect(Detector):
         post_config = dict(self.metadata.get("post", {}))
 
         configured_classes = model_options.get("classes")
-        _, classes = self.prompt_hook.prepare(
-            prompt, names=self.names
-        )
+        classes = self.prompt_hook(prompt, names=self.names)
         if classes is None:
             classes = configured_classes
 

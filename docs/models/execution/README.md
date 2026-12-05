@@ -43,16 +43,16 @@ The redundant `original_names` model attribute has been removed.
 
 | Kind | model.names | Result vocabulary | ID assignment |
 | --- | --- | --- | --- |
-| Closed (`ClassPrompt`) | Full native mapping | Full mapping, including empty results | Original native IDs, preserving gaps |
-| Open (`TextPrompt`, `GroundingPrompt`, `LocateAnythingPrompt`) | `{}` | Effective normalized prompt | First-occurrence prompt order |
-| Generated (`TaskPrompt`, e.g. Florence-2) | `{}` | Mapping accumulated within this predict call | First appearance in logical input order |
+| Closed (`ClassPrompt`) | Full native mapping | Classes actually detected | Original native IDs, preserving gaps |
+| Open (`TextPrompt`, `GroundingPrompt`, `LocateAnythingPrompt`) | `{}` | Classes actually detected | First-occurrence prompt order |
+| Generated (`TaskPrompt`, e.g. Florence-2) | `{}` | Classes actually detected | First appearance in logical input order |
 
 ```python
 from klygo.models.detection.hooks import ClassPrompt, GroundingPrompt
 
 fixed = {0: "person", 2: "car"}
 names, class_ids = ClassPrompt().prepare("car", names=fixed)
-assert names == fixed
+assert names == {2: "car"}
 assert class_ids == [2]
 names, text = GroundingPrompt().prepare(" DOG. cat, dog ")
 assert names == {0: "dog", 1: "cat"}
@@ -73,9 +73,10 @@ checkpoints never silently reset to COCO. Model configuration does not store
 session-generated labels. Florence task tokens such as `<OD>` are not class labels.
 
 Generated labels get stable IDs across batches and frames within one prediction.
-Previously yielded frames retain independent vocabulary snapshots; empty frames
-retain the accumulated vocabulary. Another predict call starts a fresh mapping.
-Packed/materialized output uses a complete consistent mapping for its collection.
+Each frame.names contains only its detected classes; empty frames return {}.
+Collection names is the union of actual detections (consumed frames so far for a
+lazy stream). IDs are preserved, never renumbered when a class is absent. Another
+predict call starts a fresh generated-label mapping. Packed output uses the same IDs.
 Returned mapping dictionaries can be edited without changing the model or session.
 
 YOLO-World compares ordered native classes under the prediction lock. An exclusive

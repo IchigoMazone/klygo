@@ -65,7 +65,7 @@ class TestPredictionSession(unittest.TestCase):
         self.assertEqual(detector.names, {0: "person", 2: "car"})
         self.assertEqual(detector.predict_config["prompt"], [2])
         # A backend may return another known class; conversion must preserve its label and ID.
-        self.assertEqual(result[0].names, {0: "person", 2: "car"})
+        self.assertEqual(result[0].names, {0: "person"})
         detector.predict(self.images, prompt=" PERSON . ", verbose=False)
         self.assertEqual(detector.names, {0: "person", 2: "car"})
         detector.predict(self.images, prompt=None, verbose=False)

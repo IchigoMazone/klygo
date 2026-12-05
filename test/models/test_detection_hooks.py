@@ -120,8 +120,8 @@ class TestPromptHooks(unittest.TestCase):
     def test_closed_set_prepare_preserves_sparse_ids_and_original_names(self):
         original = {1: "Person", 7: "Car"}
         hook = ClassPrompt(case_sensitive=False)
-        self.assertEqual(hook.prepare("CAR", names=original), (original, [7]))
-        self.assertEqual(hook.prepare(7, names=original), (original, [7]))
+        self.assertEqual(hook.prepare("CAR", names=original), ({7: "Car"}, [7]))
+        self.assertEqual(hook.prepare(7, names=original), ({7: "Car"}, [7]))
         self.assertEqual(hook.prepare(None, names=original), (original, None))
         self.assertEqual(original, {1: "Person", 7: "Car"})
         with self.assertRaises(ValueError):
@@ -151,7 +151,7 @@ class TestPromptHooks(unittest.TestCase):
             ({0: "cat", 1: "dog", 2: "traffic light"}, "cat . dog . traffic light."),
         )
         original = {2: "Car", 5: "traffic light"}
-        self.assertEqual(ClassPrompt().prepare(" CAR . ", names=original), (original, [2]))
+        self.assertEqual(ClassPrompt().prepare(" CAR . ", names=original), ({2: "Car"}, [2]))
         with self.assertRaises(ValueError):
             ClassPrompt(case_sensitive=True).prepare("car", names=original)
 

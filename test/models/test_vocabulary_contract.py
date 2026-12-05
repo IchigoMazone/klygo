@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from copy import deepcopy
 import unittest
+import numpy as np
 from unittest.mock import patch
 
 from PIL import Image
@@ -14,6 +15,22 @@ from test.models.test_prediction_lifecycle import (
     _HAS_ULTRALYTICS,
     YOLOWorldDetect,
 )
+
+
+class NativeBoxes:
+    data = np.array([[1, 1, 5, 5, 0.9, 0]], dtype=np.float32)
+    def __len__(self):
+        return 1
+
+
+class DetectedWorld(FakeYOLO):
+    def predict(self, source, stream=False, **kwargs):
+        original = super().predict(source, stream=stream, **kwargs)
+        def generate():
+            for result in original:
+                result.boxes = NativeBoxes()
+                yield result
+        return generate() if stream else list(generate())
 
 
 class VocabularyDetector(models.Detector):
@@ -59,7 +76,7 @@ class TestVocabularyContract(unittest.TestCase):
     def setUp(self):
         self.images = [Image.new("RGB", (12, 12), (i, 0, 0)) for i in range(4)]
 
-    def test_closed_sparse_ids_full_vocabulary_and_duplicate_prompt(self):
+    def test_closed_sparse_ids_active_names_and_duplicate_prompt(self):
         names = {0: "background", 2: "person", 9: "car"}
         model = VocabularyDetector(names, ClassPrompt())
         for packed in (False, True):
@@ -71,8 +88,8 @@ class TestVocabularyContract(unittest.TestCase):
                 verbose=False,
             )
             self.assertEqual(result[0].class_ids, [9, 2])
-            self.assertEqual(result.names, names)
-            self.assertEqual(result[0].names, names)
+            self.assertEqual(result.names, {9: "car", 2: "person"})
+            self.assertEqual(result[0].names, {9: "car", 2: "person"})
             self.assertEqual(model.names, names)
         for prompt in ([1], ["unknown"]):
             with self.assertRaises(ValueError):
@@ -95,8 +112,8 @@ class TestVocabularyContract(unittest.TestCase):
                 model, "forward", return_value=[{"boxes": [], "labels": []}]
             ):
                 result = model(self.images[0], prompt=prompt, verbose=False)
-            self.assertEqual(result.names, expected)
-            self.assertEqual(result[0].names, expected)
+            self.assertEqual(result.names, {})
+            self.assertEqual(result[0].names, {})
             invalid = [
                 {"boxes": [[1, 1, 4, 4]], "labels": ["unknown"], "class_ids": [99]}
             ]
@@ -123,11 +140,12 @@ class TestVocabularyContract(unittest.TestCase):
         self.assertEqual(first.names, {0: "person", 1: "car"})
         second = next(iterator)
         self.assertEqual(second.class_ids, [2, 0])
-        self.assertEqual(second.names, {0: "person", 1: "car", 2: "dog"})
+        self.assertEqual(second.names, {0: "person", 2: "dog"})
         third = next(iterator)
         empty = next(iterator)
         self.assertEqual(third.class_ids, [3])
-        self.assertEqual(empty.names, third.names)
+        self.assertEqual(third.names, {3: "robot"})
+        self.assertEqual(empty.names, {})
         first.append(Box([2, 2, 4, 4], label="edited"))
         self.assertNotIn("edited", second.names.values())
         stream.close()
@@ -167,7 +185,7 @@ class TestWorldVocabulary(unittest.TestCase):
         self.image = Image.new("RGB", (12, 12))
         with patch(
             "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorld",
-            FakeYOLO,
+            DetectedWorld,
         ):
             self.model = models.load("ultralytics/yolov8s-worldv2")
 
@@ -192,7 +210,7 @@ class TestWorldVocabulary(unittest.TestCase):
         result = m([self.image] * 32, prompt=["dog", "cat"], stream=True, verbose=False)
         count = 0
         for frame in result:
-            self.assertEqual(frame.names, {0: "dog", 1: "cat"})
+            self.assertEqual(frame.names, {0: "dog"})
             count += 1
         self.assertEqual(count, 32)
         self.assertEqual(m.model.changes, [["dog", "cat"]])
@@ -283,7 +301,8 @@ class TestWorldVocabulary(unittest.TestCase):
         first = next(native)
         self.assertEqual(first.names, {0: "dog"})
         managed = m(self.image, prompt="cat", verbose=False)
-        self.assertEqual(managed.names, {0: "cat"})
+        self.assertEqual(managed.names, {})
+        self.assertEqual(m.model.names, {0: "cat"})
         self.assertEqual(next(native).names, {0: "dog"})
         self.assertEqual(first.names, {0: "dog"})
         native.close()
@@ -308,7 +327,7 @@ class TestWorldVocabulary(unittest.TestCase):
     ):
         for defaults in ({0: "robot"}, {}):
 
-            class CustomWorld(FakeYOLO):
+            class CustomWorld(DetectedWorld):
                 def __init__(self, model_id):
                     super().__init__(model_id)
                     self.names = dict(defaults)
