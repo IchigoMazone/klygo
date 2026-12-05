@@ -131,7 +131,7 @@ class LocateAnythingDetect(Detector):
     ) -> List[Any]:
         """Generate box tokens for each image/query and normalize coordinates."""
         kwargs.pop("verbose", None)
-        self.names, prompt_list = self.prompt_hook.prepare(prompt)
+        names, prompt_list = self.prompt_hook.prepare(prompt)
 
         if self.metadata.get("post") or self.metadata.get("processor"):
             raise ValueError(
@@ -218,7 +218,7 @@ class LocateAnythingDetect(Detector):
             images,
             raw_answers,
             native=native,
-            names=self.names,
+            names=names,
             image_sizes=[image.size for image in images],
             metadata={
                 "prompt": prompt_list,

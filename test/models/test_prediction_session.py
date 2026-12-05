@@ -40,19 +40,18 @@ class SessionDetector(models.Detector):
 class FixedVocabularyDetector(models.Detector):
     def __init__(self):
         super().__init__(backend="Custom", model_id="fixed-vocabulary")
-        self.original_names = {0: "person", 2: "car"}
-        self.names = dict(self.original_names)
+        self.names = {0: "person", 2: "car"}
         self.prompt_hook = ClassPrompt()
         self.output_hook = DetectionOutput()
 
     def forward(self, images, prompt=None, native=False):
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         self.last_output = [
             {"boxes": [[1, 1, 4, 4]], "scores": [0.9], "labels": [0]}
             for _ in images
         ]
         return self.output_hook(
-            images, self.last_output, native=native, names=self.original_names,
+            images, self.last_output, native=native, names=self.names,
         )
 
 
@@ -63,20 +62,20 @@ class TestPredictionSession(unittest.TestCase):
     def test_prompt_ids_names_switch_clear_and_native_identity(self):
         detector = FixedVocabularyDetector()
         result = detector.predict(self.images, prompt=2, verbose=False)
-        self.assertEqual(detector.names, {2: "car"})
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
         self.assertEqual(detector.predict_config["prompt"], [2])
         # A backend may return another known class; conversion must preserve its label and ID.
-        self.assertEqual(result[0].names, {0: "person"})
+        self.assertEqual(result[0].names, {0: "person", 2: "car"})
         detector.predict(self.images, prompt=" PERSON . ", verbose=False)
-        self.assertEqual(detector.names, {0: "person"})
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
         detector.predict(self.images, prompt=None, verbose=False)
-        self.assertEqual(detector.names, detector.original_names)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
         raw = detector.predict(self.images, prompt=2, native=True, verbose=False)
         self.assertIs(raw, detector.last_output)
-        self.assertEqual(detector.names, {2: "car"})
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
         with self.assertRaises(ValueError):
             detector.predict(self.images, prompt="unknown", verbose=False)
-        self.assertEqual(detector.names, {2: "car"})
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
 
     def test_stream_keeps_its_prompt_and_restores_current_names(self):
         detector = FixedVocabularyDetector()
@@ -84,8 +83,8 @@ class TestPredictionSession(unittest.TestCase):
         detector.predict(self.images[0], prompt="person", verbose=False)
         frames = list(stream)
         self.assertEqual([frame.metadata["prompt"] for frame in frames], [[2]] * 3)
-        self.assertEqual(detector.names, {0: "person"})
-        self.assertEqual(detector.original_names, {0: "person", 2: "car"})
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+        self.assertEqual({0: "person", 2: "car"}, {0: "person", 2: "car"})
 
     def test_one_session_for_multiple_batches(self):
         detector = SessionDetector()

@@ -38,7 +38,7 @@ class NativeDFine:
         if self.failure == "decode": raise RuntimeError("decode failed")
         n=len(prepared)
         return dict(boxes=np.tile([[0.,0.,64.,64.],[8.,8.,16.,16.],[0.,0.,0.,0.]],(n,1,1)),
-                    confidence=np.tile([.9,.3,-1.],(n,1)), labels=np.tile([0,2,-1],(n,1)))
+                    confidence=np.tile([.9,.3,-1.],(n,1)), labels=np.tile([1 if self.num_classes == 91 else 0,2,-1],(n,1)))
 
 
 class TestDFine(unittest.TestCase):

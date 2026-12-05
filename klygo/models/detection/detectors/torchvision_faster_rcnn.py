@@ -65,9 +65,8 @@ class FasterRCNNDetect(Detector):
 
         categories = FasterRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT.meta["categories"]
         self.names = {
-            cid: name for cid, name in enumerate(categories) if name != "__background__"
+            cid: name for cid, name in enumerate(categories) if name not in ("__background__", "N/A")
         }
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         processor = Compose([ToTensor()])
 
@@ -79,7 +78,7 @@ class FasterRCNNDetect(Detector):
         """Run Faster R-CNN and delegate output formatting/native passthrough to ``output_hook``."""
         kwargs.pop("verbose", None)
         post_config = dict(self.metadata.get("post", {}))
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
 
         transformed = self.transform_hook(images)
         tensors = self.input_hook(transformed, model=self.model)
@@ -90,6 +89,6 @@ class FasterRCNNDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata={"prompt": prompt, **post_config},
         )

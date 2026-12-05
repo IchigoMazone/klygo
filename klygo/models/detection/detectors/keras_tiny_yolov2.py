@@ -272,14 +272,13 @@ class KerasTinyYOLOV2Detect(Detector):
 
         self.transform_hook = KerasImageBatchTransform(processor=processor)
         self.input_hook = KerasImageInput()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = DenseDetectionOutput()
 
     def forward(self, images, prompt=None, native=False, **kwargs):
         """Run the raw keras.Model and convert its output without postprocessing."""
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
 
         with self.input_hook.inference_context(self.model):
             batch = self.transform_hook(images)
@@ -290,6 +289,6 @@ class KerasTinyYOLOV2Detect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata=self.metadata["post"],
         )

@@ -64,6 +64,7 @@ _LOADING_OPTIONS = {
     "device_map",
     "torch_dtype",
     "dtype",
+    "default_classes",
 }
 
 
@@ -419,7 +420,7 @@ class Detector(BaseModel):
             previous = self._snapshot_prediction_state()
             try:
                 with self._use_metadata(metadata):
-                    self._prepare_prediction(prompts)
+                    names = self._prepare_prediction(prompts)
                 if not stream:
                     frames = []
                     prediction_snapshot = self._config_snapshot(metadata, prompts)
@@ -449,6 +450,7 @@ class Detector(BaseModel):
                                         prepared_images=prepared,
                                         prediction_snapshot=prediction_snapshot,
                                         inference=infer,
+                                        vocabulary=names,
                                     )
                                 )
                                 progress.update(len(part))
@@ -458,8 +460,9 @@ class Detector(BaseModel):
                         metadata={
                             "source_type": source_type,
                             "fps": getattr(images, "fps", 30.0),
+                            "predict_config": prediction_snapshot,
                         },
-                        names=self.names,
+                        names=names,
                         packed=packed,
                     )
             except Exception:
@@ -470,7 +473,7 @@ class Detector(BaseModel):
             if not stream:
                 return result
 
-            names = dict(self.names)
+            names = dict(names)
             total = getattr(images, "total_frames", None)
             if total is None and hasattr(images, "__len__"):
                 total = len(images)
@@ -496,6 +499,7 @@ class Detector(BaseModel):
                                 prepared_images=prepared,
                                 prediction_snapshot=prediction_snapshot,
                                 inference=session_infer,
+                                vocabulary=names,
                             )
 
                         if isolate_state:
@@ -520,6 +524,7 @@ class Detector(BaseModel):
                 "source_type": source_type,
                 "fps": getattr(images, "fps", 30.0),
                 "requested_total_frames": total,
+                "predict_config": prediction_snapshot,
             },
             names=names,
             stream=True,
@@ -991,6 +996,7 @@ class Detector(BaseModel):
         prepared_images: Optional[List[Any]] = None,
         prediction_snapshot: Optional[Dict[str, Any]] = None,
         inference: Any = None,
+        vocabulary: Optional[Dict[int, str]] = None,
     ) -> List[Detection]:
         with (
             self._prediction_lock,
@@ -1001,7 +1007,9 @@ class Detector(BaseModel):
                 else self._prediction_session(metadata)
             ) as infer,
         ):
-            self._prepare_prediction(prompt)
+            names = (
+                self._prepare_prediction(prompt) if vocabulary is None else vocabulary
+            )
             start = time.perf_counter()
             prepared = (
                 prepared_images
@@ -1031,6 +1039,7 @@ class Detector(BaseModel):
                 frame = self._pack_detection(
                     result, image, offset + index * frame_step, lat_ms, fps_val
                 )
+                self._bind_vocabulary(frame, names)
                 config = _clone_flat(base_post)
                 if frame.metadata:
                     config.update(_clone_flat(frame.metadata))
@@ -1235,7 +1244,7 @@ class Detector(BaseModel):
                     )
 
     def _snapshot_prediction_state(self) -> Dict[str, Any]:
-        state = {"names": dict(self.names)}
+        state = {}
         if hasattr(getattr(self, "model", None), "names"):
             state["native_names"] = dict(self.model.names)
         return state
@@ -1254,9 +1263,11 @@ class Detector(BaseModel):
     @contextmanager
     def _isolated_prediction_state(self):
         state = self._snapshot_prediction_state()
+        config = utils.clone_value(self._predict_config)
         try:
             yield
         finally:
+            self._predict_config = config
             try:
                 self._restore_prediction_state(state)
             except Exception as error:
@@ -1264,10 +1275,37 @@ class Detector(BaseModel):
                     "Failed to restore backend inference state"
                 ) from error
 
-    def _prepare_prediction(self, prompt: Any) -> None:
-        """Resolve prompt vocabulary through the hook, without touching the native model."""
+    def _prepare_prediction(self, prompt: Any) -> Dict[int, str]:
+        """Resolve local vocabulary without changing wrapper or backend names."""
         hook = getattr(self, "prompt_hook", None)
-        if hook is not None and getattr(hook, "class_labels", True):
-            self.names, _ = hook.prepare(
-                prompt, names=getattr(self, "original_names", None)
-            )
+        if hook is None or not getattr(hook, "class_labels", True):
+            return dict(self.names)
+        defaults = self.names
+        if not defaults and "default_classes" in self.metadata.get("model", {}):
+            defaults = dict(enumerate(self.metadata["model"]["default_classes"]))
+        return hook.prepare(prompt, names=defaults)[0]
+
+    def _bind_vocabulary(self, frame: Detection, names: Dict[int, str]) -> None:
+        """Validate declared IDs or allocate generated labels in logical input order."""
+        hook = getattr(self, "prompt_hook", None)
+        generated = (hook is None and not self.names) or not getattr(
+            hook, "class_labels", True
+        )
+        ids = {label: cid for cid, label in names.items()}
+        class_ids = []
+        for cid, label in zip(frame.class_ids, frame.labels):
+            if generated:
+                if label not in ids:
+                    cid = max(names, default=-1) + 1
+                    names[cid] = label
+                    ids[label] = cid
+                cid = ids[label]
+            elif names.get(cid) != label:
+                raise ValueError(
+                    f"Backend class ID/label {cid!r}/{label!r} is outside the effective vocabulary"
+                )
+            class_ids.append(cid)
+        np = _runtime_modules()[0]
+        frame._class_ids = np.asarray(class_ids, dtype=np.int32)
+        frame._registry, frame._label_ids = dict(names), dict(ids)
+        frame._boxes_cache = None

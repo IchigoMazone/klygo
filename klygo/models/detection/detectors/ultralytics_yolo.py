@@ -39,7 +39,6 @@ class YOLODetect(Detector):
             )
 
         self.names = dict(self.model.names)
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = UltralyticsDetectionOutput()
 
@@ -50,8 +49,8 @@ class YOLODetect(Detector):
         post_config = dict(self.metadata.get("post", {}))
 
         configured_classes = model_options.get("classes")
-        self.names, classes = self.prompt_hook.prepare(
-            prompt, names=self.original_names
+        _, classes = self.prompt_hook.prepare(
+            prompt, names=self.names
         )
         if classes is None:
             classes = configured_classes
@@ -76,7 +75,7 @@ class YOLODetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata={
                 "prompt": prompt,
                 "classes": classes,

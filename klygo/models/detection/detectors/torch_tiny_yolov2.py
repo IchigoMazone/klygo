@@ -168,14 +168,13 @@ class TorchTinyYOLOV2Detect(Detector):
 
         self.transform_hook = TorchImageBatchTransform(processor=processor)
         self.input_hook = TorchImageInput()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = DenseDetectionOutput()
 
     def forward(self, images, prompt=None, native=False, **kwargs):
         """Run the raw nn.Module, then convert its output without postprocessing."""
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
 
         batch = self.transform_hook(images)
         inputs = self.input_hook(batch, model=self.model)
@@ -187,6 +186,6 @@ class TorchTinyYOLOV2Detect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata=self.metadata["post"],
         )

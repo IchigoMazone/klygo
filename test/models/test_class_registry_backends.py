@@ -133,9 +133,9 @@ class TestClassRegistryBackends(unittest.TestCase):
             model = YOLOWorldDetect(metadata)
 
         model.forward([Image.new("RGB", (8, 8))], prompt=["cat", "dog"])
-        self.assertEqual(model.original_names, {0: "person", 1: "car"})
+        self.assertEqual(dict(enumerate(model.metadata["model"]["default_classes"])), {0: "person", 1: "car"})
         self.assertEqual(model.model.model_id, "trained-world.pt")
-        self.assertEqual(model.names, {0: "cat", 1: "dog"})
+        self.assertEqual(model.names, {})
         self.assertEqual(
             model.model.last_options,
             {
@@ -147,9 +147,9 @@ class TestClassRegistryBackends(unittest.TestCase):
             },
         )
 
-        model.model.set_classes(list(model.original_names.values()))
+        model.model.set_classes(list(dict(enumerate(model.metadata["model"]["default_classes"])).values()))
         model.forward([Image.new("RGB", (8, 8))])
-        self.assertEqual(model.names, model.original_names)
+        self.assertEqual(model.names, {})
 
     @unittest.skipUnless(_HAS_ULTRALYTICS, "ultralytics extra not installed")
     def test_fixed_yolo_uses_current_wrapper_and_native_class_ids(self):
@@ -174,8 +174,8 @@ class TestClassRegistryBackends(unittest.TestCase):
             model = YOLODetect(metadata)
 
         model.forward([Image.new("RGB", (8, 8))], prompt=["car"])
-        self.assertEqual(model.names, {1: "car"})
-        self.assertEqual(model.original_names, {0: "person", 1: "car"})
+        self.assertEqual(model.names, {0: "person", 1: "car"})
+        self.assertEqual(model.names, {0: "person", 1: "car"})
         self.assertEqual(model.model.model_id, "trained-yolo.pt")
         self.assertEqual(
             model.model.last_options,

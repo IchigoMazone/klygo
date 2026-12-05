@@ -71,10 +71,9 @@ class SuperGradientsYOLONASDetect(Detector):
         if names is None:
             raise ValueError("SuperGradients model must expose native class names")
 
-        self.original_names = (
+        self.names = (
             dict(names) if isinstance(names, dict) else dict(enumerate(names))
         )
-        self.names = dict(self.original_names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = SuperGradientsDetectionOutput()
 
@@ -82,7 +81,7 @@ class SuperGradientsYOLONASDetect(Detector):
         """Return native ImagesDetectionPrediction or converted Detection frames."""
 
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         post = dict(self.metadata["post"])
         threshold = post.pop("threshold", 0.25)
         options = {**post, "conf": threshold, **kwargs}
@@ -92,6 +91,6 @@ class SuperGradientsYOLONASDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata={"prompt": prompt, **self.metadata["post"]},
         )

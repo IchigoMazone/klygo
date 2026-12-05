@@ -3,8 +3,8 @@
 from collections import deque
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from contextvars import ContextVar
-from html import escape
 import math
+import re
 import sys
 import threading
 import time
@@ -36,24 +36,21 @@ def _event_sink(callback):
 
 
 class _Progress:
-    """Refresh a single display at a configured interval with bounded history."""
+    """Plain aligned status lines with bounded history and optional file logging."""
 
     def __init__(self, enabled, max_log_lines=25, log_interval=1, log_path=None):
         _validate_logging(max_log_lines, log_interval)
-        self.enabled = enabled
-        self.log_interval = log_interval
+        self.enabled, self.log_interval = enabled, log_interval
         self.lines = deque(maxlen=max_log_lines)
         self.started = time.monotonic()
         self.current_task = "Starting benchmark"
         self.task_started = self.started
         self._next_slow_warn = 60
-        self.output = sys.stdout
-        self.sink = _sink.get()
-        self.lock = threading.RLock()
-        self.stop = threading.Event()
-        self.handle = None
-        self.thread = None
-        self._log_file = None
+        self.output, self.sink = sys.stdout, _sink.get()
+        self.lock, self.stop = threading.RLock(), threading.Event()
+        self.handle = self.thread = self._log_file = None
+        self._rendered = None
+        self._last_render = -float("inf")
         if log_path is not None:
             resolved = files.path(log_path)
             files.mkdir(files.parent(resolved))
@@ -61,11 +58,11 @@ class _Progress:
         if enabled:
             try:
                 from IPython import get_ipython
-                from IPython.display import DisplayHandle
+                from IPython.display import DisplayHandle, Pretty
 
                 if get_ipython() is not None:
                     self.handle = DisplayHandle()
-                    self.handle.display(self._html("Starting benchmark"))
+                    self.handle.display(Pretty(""))
             except ImportError:
                 pass
             self.thread = threading.Thread(target=self._heartbeat, daemon=True)
@@ -80,89 +77,102 @@ class _Progress:
         self.close()
 
     @staticmethod
-    def _html(text, *, header=None):
-        from IPython.display import HTML
-
-        if header is None:
-            return HTML(
-                "<pre style='max-height:34em;overflow:auto'>" + escape(text) + "</pre>"
-            )
-        return HTML(
-            "<div style='font-family:monospace;font-size:12px'>"
-            f"<div style='font-weight:600;margin-bottom:4px'>{escape(header)}</div>"
-            "<div style='max-height:30em;overflow:auto;display:flex;flex-direction:column-reverse'>"
-            f"<pre style='margin:0;white-space:pre-wrap'>{escape(text)}</pre>"
-            "</div></div>"
-        )
+    def _aligned(line):
+        counter = re.match(r"^\[(\d+)/(\d+)\]\s*", line)
+        prefix = ""
+        if counter:
+            prefix = f"[{int(counter[1]):3}/{int(counter[2]):3}]  "
+            line = line[counter.end() :]
+        parts = line.split(maxsplit=2)
+        status = parts[0] if parts else "INFO"
+        if status in {
+            "RUNNING",
+            "LOADING",
+            "PASS",
+            "FAIL",
+            "SKIP",
+            "UNSUPPORTED",
+            "EXPECTED_ERROR",
+            "OOM",
+            "TIMEOUT",
+            "INTERRUPTED",
+            "COMPLETED",
+        }:
+            subject = parts[1] if len(parts) > 1 else ""
+            rest = parts[2] if len(parts) > 2 else ""
+            return f"{prefix}{subject:<40}  {status:<16}  {rest}".rstrip()
+        return prefix + line
 
     def _heartbeat(self):
         while not self.stop.wait(self.log_interval):
-            with self.lock:
-                if (self.enabled or self._log_file is not None) and self.lines:
-                    step_elapsed = time.monotonic() - self.task_started
-                    if step_elapsed >= self._next_slow_warn:
-                        stamp = time.strftime("%H:%M:%S")
-                        entry = f"[{stamp}] [SLOW] {self.current_task} still running ({self._next_slow_warn}s)"[
-                            :2048
-                        ]
-                        self.lines.append(entry)
-                        if self._log_file is not None:
-                            self._log_file.write(entry + "\n")
-                            self._log_file.flush()
-                        self._next_slow_warn += 60
             self._render()
 
     def update(self, message):
-        # Worker stores emit events even when their own display is disabled.
-        message = str(message)
+        # File logs and IPC contain plain text only, even for colored backend logs.
+        message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(message))
         if self.sink is not None:
             self.sink(message.replace("\r", " ")[:2048])
         if not self.enabled and self._log_file is None:
             return
-        stamp = time.strftime("%H:%M:%S")
         with self.lock:
-            first_update = not self.lines
-            for raw_line in message.replace("\r\n", "\n").splitlines():
-                line = raw_line.rsplit("\r", 1)[-1].strip()
-                if line:
-                    entry = f"[{stamp}] {line}"[:2048]
-                    self.lines.append(entry)
-                    if self._log_file is not None:
-                        self._log_file.write(entry + "\n")
-                        self._log_file.flush()
-                    if line != self.current_task:
-                        self.current_task = line[:160]
-                        self.task_started = time.monotonic()
-                        self._next_slow_warn = 60
-            if self.enabled and first_update and self.lines:
+            first = not self.lines
+            for raw in message.replace("\r\n", "\n").splitlines():
+                line = raw.rsplit("\r", 1)[-1].strip()
+                if not line:
+                    continue
+                entry = f"[{time.strftime('%H:%M:%S')}] {self._aligned(line)}"[:2048]
+                if self.lines and self.lines[-1] == entry:
+                    continue
+                self.lines.append(entry)
+                self.current_task = line[:160]
+                self.task_started = time.monotonic()
+                if self._log_file is not None:
+                    self._log_file.write(entry + "\n")
+                    self._log_file.flush()
+            if self.enabled and first:
                 self._render()
 
     def _render(self):
         with self.lock:
-            elapsed = time.monotonic() - self.started
-            step_elapsed = time.monotonic() - self.task_started
+            if not self.enabled or not self.lines:
+                return
+            current = "\n".join(self.lines)
+            if current == self._rendered:
+                return
+            self._rendered = current
             if self.handle is not None:
-                header = (
-                    f"Benchmark elapsed: {elapsed:.0f}s | "
-                    f"Step ({step_elapsed:.0f}s): {self.current_task}"
-                )
-                body = "\n".join(self.lines)
-                self.handle.update(self._html(body, header=header))
+                from IPython.display import Pretty
+
+                self.handle.update(Pretty(current))
             else:
-                last = self.lines[-1] if self.lines else "Starting benchmark"
-                text = f"[{elapsed:.0f}s | {step_elapsed:.0f}s] {last}"[:180]
-                self.output.write("\r" + text.ljust(180))
+                last = self.lines[-1]
+                if getattr(self.output, "isatty", lambda: False)():
+                    color = (
+                        "\x1b[31m"
+                        if "FAIL" in last
+                        else (
+                            "\x1b[32m"
+                            if "PASS" in last or "COMPLETED" in last
+                            else "\x1b[33m"
+                        )
+                    )
+                    self.output.write("\r" + color + last[:200].ljust(200) + "\x1b[0m")
+                else:
+                    self.output.write(last + "\n")
                 self.output.flush()
 
     def close(self):
         self.stop.set()
         if self.thread is not None:
             self.thread.join(timeout=2)
-        if self.enabled:
-            self._render()
-            if self.handle is None:
-                self.output.write("\n")
-                self.output.flush()
+        self._render()
+        if (
+            self.enabled
+            and self.handle is None
+            and getattr(self.output, "isatty", lambda: False)()
+        ):
+            self.output.write("\n")
+            self.output.flush()
         with self.lock:
             if self._log_file is not None:
                 self._log_file.close()

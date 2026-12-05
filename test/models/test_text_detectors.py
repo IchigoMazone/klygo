@@ -90,20 +90,20 @@ class TestGroundingDino(unittest.TestCase):
         stream = self.model([self.image] * 2, stream=True, verbose=False)
         self.model(self.image, prompt="bird", threshold=.7, verbose=False)
         self.assertEqual([item.labels for item in stream], [["dog"], ["dog"]])
-        self.assertEqual(self.model.names, {0: "bird"})
+        self.assertEqual(self.model.names, {})
         self.assertEqual(first[0].metadata["prompt"], ["dog", "cat"])
         self.assertEqual(first[0].metadata["threshold"], .5)
         native_res = self.model([self.image], prompt="dog", native=True, verbose=False)
         self.assertIs(native_res, self.native.last_output)
         dot_res = self.model([self.image], prompt="dog. cat.", verbose=False)
         self.assertEqual(self.model.predict_config["prompt"], ["dog", "cat"])
-        self.assertEqual(self.model.names, {0: "dog", 1: "cat"})
+        self.assertEqual(self.model.names, {})
 
     def test_prompt_names_and_saved_config_match_direct_hook_preparation(self):
         prompt = [" CAT . .\t", "cat", "DOG . "]
         expected_names, expected_text = self.model.prompt_hook.prepare(prompt)
         result = self.model(self.image, prompt=prompt, verbose=False)
-        self.assertEqual(self.model.names, expected_names)
+        self.assertEqual(self.model.names, {})
         self.assertEqual(self.processor.text, [expected_text])
         self.assertEqual(self.model.predict_config["prompt"], ["cat", "dog"])
         self.assertEqual(result[0].metadata["prompt"], ["cat", "dog"])
@@ -117,37 +117,12 @@ class TestGroundingDino(unittest.TestCase):
             self.model(self.image, prompt=None)
         self.assertEqual(self.model.predict_config, before)
 
-    def test_names_stay_prompt_only_when_results_add_labels(self):
-        predictions = [
-            {"boxes": [], "scores": [], "text_labels": []},
-            {"boxes": [[1, 2, 3, 4]], "scores": [0.8], "text_labels": ["car"]},
-            {
-                "boxes": [[1, 2, 3, 4], [2, 3, 4, 5]],
-                "scores": [0.8, 0.7],
-                "text_labels": ["car", "bird"],
-            },
-        ]
-        with patch.object(
-            self.processor,
-            "post_process_grounded_object_detection",
-            return_value=predictions,
-        ):
-            results = self.model(
-                [self.image] * 3,
-                prompt=["dog", "cat"],
-                batch=3,
-                verbose=False,
-            )
-
-        self.assertEqual(self.model.names, {0: "dog", 1: "cat"})
-        self.assertEqual(results[0].names, {})
-        self.assertEqual(results[1].names, {2: "car"})
-        self.assertEqual(results[2].names, {2: "car", 3: "bird"})
-        previous_names = dict(results.names)
-
-        self.model(self.image, prompt="horse", verbose=False)
-        self.assertEqual(self.model.names, {0: "horse"})
-        self.assertEqual(results.names, previous_names)
+    def test_unexpected_backend_labels_are_rejected_without_mutating_names(self):
+        predictions = [{"boxes": [[1, 2, 3, 4]], "scores": [0.8], "text_labels": ["car"]}]
+        with patch.object(self.processor, "post_process_grounded_object_detection", return_value=predictions):
+            with self.assertRaisesRegex(ValueError, "outside the effective vocabulary"):
+                self.model(self.image, prompt=["dog", "cat"], verbose=False)
+        self.assertEqual(self.model.names, {})
 
     def test_weight_override_keeps_the_model_id_architecture(self):
         from klygo.models.detection.detectors import huggingface_grounding_dino as grounding_dino
@@ -330,12 +305,12 @@ class TestLocateAnything(unittest.TestCase):
         before = model.predict_config
         model.benchmark(image, prompt="cat", max_new_tokens=16, iterations=1, warmup=0)
         self.assertEqual(model.predict_config, before)
-        self.assertEqual(model.names, {0: "dog"})
+        self.assertEqual(model.names, {})
         self.native.response = RuntimeError("generation failed")
         with self.assertRaises(RuntimeError):
             model.benchmark(image, prompt="cat", iterations=1, warmup=0)
         self.assertEqual(model.predict_config, before)
-        self.assertEqual(model.names, {0: "dog"})
+        self.assertEqual(model.names, {})
 
 
 if __name__ == "__main__":

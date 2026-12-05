@@ -28,7 +28,8 @@
     "model": {
       "weights": null,
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "stream": false
     },
     "post": {
       "threshold": 0.25,
@@ -93,7 +94,8 @@
     "model": {
       "weights": null,
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "stream": false
     },
     "post": {
       "threshold": 0.25,
@@ -164,7 +166,8 @@
     "model": {
       "weights": null,
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "stream": false
     },
     "post": {
       "threshold": 0.25,
@@ -235,7 +238,8 @@
     "model": {
       "weights": null,
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "stream": false
     },
     "post": {
       "threshold": 0.25,

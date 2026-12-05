@@ -758,8 +758,12 @@ class Detection:
     unique_labels = property(lambda self: list(dict.fromkeys(self._labels)), doc="Unique labels.")
     unique_class_ids = property(lambda self: list(dict.fromkeys(self.class_ids)), doc="Unique class IDs.")
     names = property(
-        lambda self: dict(zip(self.class_ids, self._labels)),
-        doc="Active class IDs mapped to labels.",
+        lambda self: (
+            dict(self._owner._registry if self._owner is not None else self._registry)
+            if "predict_config" in self.metadata
+            else dict(zip(self.class_ids, self._labels))
+        ),
+        doc="Prediction vocabulary snapshot, or active labels for manually built annotations.",
     )
 
     @property
@@ -2171,7 +2175,7 @@ class Detections:
         if stream and packed:
             raise ValueError("stream and packed storage are mutually exclusive")
         self.metadata = _clone_meta_value(dict(metadata or {})); initial_names = _names(names)
-        self._registry = {} if stream else initial_names
+        self._registry = initial_names if not stream or "predict_config" in self.metadata else {}
         self._label_ids = {label: class_id for class_id, label in self._registry.items()}
         self._next_class_id = max(self._registry, default=-1) + 1
         self._frames: list[Detection] = []; self._identity_map: dict[Identity, Detection] = {}
@@ -2356,12 +2360,15 @@ class Detections:
                 label_frames.setdefault(label, set()).add(frame.identity)
         previous = {label: class_id for class_id, label in self._registry.items()}
         reserved = {previous[label] for label in labels if label in previous}
-        registry: Names = {}
-        used: set[int] = set()
+        registry: Names = ({cid: label for cid, label in self._registry.items() if label in self._preferred_label_ids}
+                           if "predict_config" in self.metadata else {})
+        used: set[int] = set(registry)
 
         for label in labels:
             class_id = previous.get(label)
-            if class_id is None or class_id in used:
+            if label in self._preferred_label_ids and "predict_config" in self.metadata:
+                class_id = self._preferred_label_ids[label]
+            elif class_id is None or class_id in used:
                 while self._next_class_id in used or self._next_class_id in reserved:
                     self._next_class_id += 1
                 class_id = self._next_class_id
@@ -2389,7 +2396,7 @@ class Detections:
                 changed_labels.update(before ^ after)
             self._label_uses = self._packed_store.label_uses
             for label in changed_labels:
-                if self._label_uses.get(label, 0) == 0:
+                if self._label_uses.get(label, 0) == 0 and (label not in self._preferred_label_ids or "predict_config" not in self.metadata):
                     class_id = self._label_ids.pop(label, None)
                     if class_id is not None:
                         self._registry.pop(class_id, None)
@@ -2419,8 +2426,9 @@ class Detections:
             if self._label_uses.get(label, 0) == 0:
                 self._label_uses.pop(label, None)
                 self._label_frames.pop(label, None)
-                class_id = self._label_ids.pop(label)
-                del self._registry[class_id]
+                if label not in self._preferred_label_ids or "predict_config" not in self.metadata:
+                    class_id = self._label_ids.pop(label)
+                    del self._registry[class_id]
             elif label not in self._label_ids:
                 self._class(label)
 
@@ -2471,8 +2479,9 @@ class Detections:
             else:
                 del self._label_uses[label]
                 del self._label_frames[label]
-                class_id = self._label_ids.pop(label)
-                del self._registry[class_id]
+                if label not in self._preferred_label_ids or "predict_config" not in self.metadata:
+                    class_id = self._label_ids.pop(label)
+                    del self._registry[class_id]
         frame._registry = registry
         frame._label_ids = label_ids
         frame._owner = None

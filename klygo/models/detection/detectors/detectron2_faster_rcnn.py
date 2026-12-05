@@ -59,7 +59,6 @@ class Detectron2FasterRCNNDetect(Detector):
         self.names = dict(
             enumerate(MetadataCatalog.get(cfg.DATASETS.TEST[0]).thing_classes)
         )
-        self.original_names = dict(self.names)
 
         augmentation = transforms.ResizeShortestEdge(
             cfg.INPUT.MIN_SIZE_TEST, cfg.INPUT.MAX_SIZE_TEST
@@ -77,7 +76,7 @@ class Detectron2FasterRCNNDetect(Detector):
         """Run one model call and return native output or managed detection frames."""
 
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         records = self.transform_hook(images)
         inputs = self.input_hook(records, model=self.model)
 
@@ -88,6 +87,6 @@ class Detectron2FasterRCNNDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata=self.metadata["post"],
         )

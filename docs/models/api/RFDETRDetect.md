@@ -18,7 +18,8 @@ prompt=None, native=False, **kwargs)` delegates preprocessing and postprocessing
 the upstream predictor. `native=True` returns supervision.Detections for a single image, or the original list for a batch without copying or conversion.
 Managed calls return Detection frames; public `predict()` collects them as Detections.
 
-`original_names` preserves native IDs. `names` represents the selected prompt.
+`names` preserves the complete fixed native vocabulary and its original IDs.
+Prompt selection does not change model names; use managed result names for outputs.
 Class prompts validate names/IDs but do not add an extra output filter. Select
 result classes explicitly with `results.copy().keep(["person"])`. Output hooks
 convert geometry, scores and IDs, without thresholding, NMS or clipping.

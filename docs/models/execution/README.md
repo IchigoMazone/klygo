@@ -36,50 +36,56 @@ Padding and invalid geometry are still handled as part of format normalization.
 
 ## Prompt and vocabulary contract
 
-Class-label prompt hooks expose `normalize(prompt)` and
-`prepare(prompt, names=original_names)`. `prepare` returns `(names, model_prompt)`:
+`model.names` is the fixed, original vocabulary for a closed detector. Open and
+free-form detectors expose `{}`. Prediction, forward, warmup and benchmark never
+change this mapping. Use **result.names** for the effective prediction vocabulary.
+The redundant `original_names` model attribute has been removed.
 
-| Hook | Names | Model prompt |
-| --- | --- | --- |
-| `ClassPrompt` | Selected original labels with their original IDs | Class IDs, or None for all |
-| `TextPrompt` | Prompt labels numbered from zero | Normalized label list |
-| `GroundingPrompt` | Prompt labels numbered from zero | Formatted grounding text |
-| `LocateAnythingPrompt` | Validated prompt labels numbered from zero | Normalized label list |
+| Kind | model.names | Result vocabulary | ID assignment |
+| --- | --- | --- | --- |
+| Closed (`ClassPrompt`) | Full native mapping | Full mapping, including empty results | Original native IDs, preserving gaps |
+| Open (`TextPrompt`, `GroundingPrompt`, `LocateAnythingPrompt`) | `{}` | Effective normalized prompt | First-occurrence prompt order |
+| Generated (`TaskPrompt`, e.g. Florence-2) | `{}` | Mapping accumulated within this predict call | First appearance in logical input order |
 
 ```python
 from klygo.models.detection.hooks import ClassPrompt, GroundingPrompt
 
-original_names = {0: "person", 2: "car"}
-names, class_ids = ClassPrompt().prepare("car", names=original_names)
-assert names == {2: "car"}
+fixed = {0: "person", 2: "car"}
+names, class_ids = ClassPrompt().prepare("car", names=fixed)
+assert names == fixed
 assert class_ids == [2]
-
 names, text = GroundingPrompt().prepare(" DOG. cat, dog ")
 assert names == {0: "dog", 1: "cat"}
 assert text == "dog . cat."
 ```
 
-Label hooks strip surrounding whitespace and trailing grounding periods while
-preserving spaces within labels such as `traffic light`. `ClassPrompt` matches
-case-insensitively by default; `case_sensitive=True` opts into exact casing.
-The selected names retain the spelling and IDs from the original vocabulary.
+Existing normalization is unchanged: surrounding whitespace/trailing grounding
+periods are stripped; spaces inside labels are preserved; ClassPrompt matches
+case-insensitively unless case_sensitive=True. Open labels are lowercased and
+deduplicated by default. Closed labels/IDs outside the fixed map raise ValueError.
+Open backend IDs/labels outside the effective prompt also raise ValueError; no
+new label is invented to hide a mapping error. Native payloads bypass conversion.
 
-Fixed-vocabulary wrappers keep `original_names` for decoding every native class
-ID. Their `names` contains only the selected prompt labels. `prompt=None` restores
-the original vocabulary; omitting the prompt reuses the remembered selection.
-Open-vocabulary hooks lowercase text labels and deduplicate by default. Both
-`__call__` and `prepare` honor `deduplicate=False`. Required prompts reject None.
-YOLO-World accepts None and restores its original vocabulary through `TextPrompt`.
+Omitting a prompt reuses remembered configuration. Explicit None selects the
+backend default or raises the existing required-prompt error. YOLO-World captures
+its actual checkpoint defaults in model metadata as `default_classes`; custom
+checkpoints never silently reset to COCO. Model configuration does not store
+session-generated labels. Florence task tokens such as `<OD>` are not class labels.
 
-`Detector` delegates prompt normalization and vocabulary selection to the hook.
-Only the concrete wrapper calls native APIs such as `set_classes`. Results may
-contain labels outside the prompt if the native model returns them; conversion
-preserves their IDs and does not add them back into `model.names`. Additional
-class filtering remains an explicit operation on detections.
+Generated labels get stable IDs across batches and frames within one prediction.
+Previously yielded frames retain independent vocabulary snapshots; empty frames
+retain the accumulated vocabulary. Another predict call starts a fresh mapping.
+Packed/materialized output uses a complete consistent mapping for its collection.
+Returned mapping dictionaries can be edited without changing the model or session.
 
-`TaskPrompt`, `InstructionPrompt` and `BoxReferencePrompt` carry task tokens,
-instructions or visual references. They retain their own return contracts and
-do not create a class vocabulary from those inputs.
+YOLO-World compares ordered native classes under the prediction lock. An exclusive
+stream sets its classes at most once when they change; batches do not restore a
+previous native vocabulary. Interleaved streams reapply their own classes under
+lock. Benchmark and warmup restore native state and remembered configuration at
+their boundary. Native lazy YOLO-World results use an iterator guard and a private
+Ultralytics predictor facade sharing the weights, avoiding its lock across yields;
+yielded native result objects are preserved without conversion. Direct changes to
+the raw backend outside Klygo are the caller's responsibility.
 
 ## Responsibilities
 

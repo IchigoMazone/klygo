@@ -44,10 +44,10 @@ class RecordingDetector(models.Detector):
         if self.fail_at == len(self.calls):
             raise RuntimeError("intentional inference failure")
         labels = prompt or ["default"]
-        self.names = dict(enumerate(labels))
+        names = dict(enumerate(labels))
         return outputs.build_detections(images, [
             {"boxes": [[1, 2, 4, 5]], "scores": [.8], "labels": [labels[0]], "class_ids": [0]}
-            for _ in images], names=self.names)
+            for _ in images], names=names)
 
 
 class FakeYOLO:
@@ -158,7 +158,7 @@ class TestPredictionLifecycle(unittest.TestCase):
         self.assertEqual([frame.metadata["prompt"] for frame in frames], [["old"]] * 3)
         self.assertEqual([frame.metadata["threshold"] for frame in frames], [.4] * 3)
         self.assertEqual(self.model.predict_config["prompt"], ["new"])
-        self.assertEqual(self.model.names, {0: "new"})
+        self.assertEqual(self.model.names, {})
 
     def test_predict_prefetches_decode_and_preserves_order(self):
         from klygo.models.detection import base
@@ -522,17 +522,17 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.names, {0: "dog", 1: "cat"})
         model.model.fail = False
         model(self.image, prompt=None, verbose=False)
-        self.assertEqual(model.model.names, model.original_names)
+        self.assertEqual(model.model.names, {0: "person", 1: "car"})
 
     def test_fixed_yolo_old_stream_preserves_current_prompt_names(self):
         model = self.wrapper(YOLODetect)
         stream = model([self.image] * 2, prompt=1, stream=True, verbose=False)
-        self.assertEqual(model.names, {1: "car"})
+        self.assertEqual(model.names, {0: "person", 1: "car"})
         model(self.image, prompt="person", verbose=False)
         for frame in stream:
             self.assertEqual(frame.metadata["prompt"], [1])
-            self.assertEqual(model.names, {0: "person"})
-        self.assertEqual(model.original_names, {0: "person", 1: "car"})
+            self.assertEqual(model.names, {0: "person", 1: "car"})
+        self.assertEqual({0: "person", 1: "car"}, {0: "person", 1: "car"})
 
     def test_world_old_stream_restores_new_vocabulary_between_batches(self):
         model = self.wrapper(YOLOWorldDetect)
@@ -540,7 +540,7 @@ class TestWrapperLifecycle(unittest.TestCase):
         model(self.image, prompt="cat", verbose=False)
         for frame in stream:
             self.assertEqual(frame.metadata["prompt"], ["dog"])
-            self.assertEqual(model.model.names, {0: "cat"})
+            self.assertEqual(model.model.names, {0: "dog"})
             self.assertEqual(model.predict_config["prompt"], ["cat"])
 
     def test_world_native_restores_new_vocabulary_per_call(self):

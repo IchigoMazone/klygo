@@ -74,7 +74,6 @@ class PaddlePPYOLOEDetect(Detector):
             batch_pipeline=batch_pipeline,
         )
         self.input_hook = PaddleDetectionInput()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = ConcatenatedDetectionOutput()
 
@@ -82,7 +81,7 @@ class PaddlePPYOLOEDetect(Detector):
         """Call the Paddle Layer and pass its original bbox dictionary to the hook."""
 
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         batch = self.transform_hook(images)
         inputs = self.input_hook(batch, model=self.model)
 
@@ -93,6 +92,6 @@ class PaddlePPYOLOEDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata=self.metadata["post"],
         )

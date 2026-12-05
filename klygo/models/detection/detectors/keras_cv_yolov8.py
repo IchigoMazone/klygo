@@ -62,7 +62,6 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
 
         self.names = dict(enumerate(PASCAL_VOC))
         self.input_hook = KerasImageInput()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = KerasDetectionOutput()
 

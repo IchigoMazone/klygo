@@ -126,7 +126,7 @@ def fixture(name):
         "processor": {},
         "generation": {"max_new_tokens": 4},
     }
-    model.names = model.original_names = {0: "cat", 1: "dog"}
+    model.names = {0: "cat", 1: "dog"}
     model.prompt_hook = Prompt(kind)
     model.transform_hook = lambda images: images
     model.input_hook = Inputs(kind)
@@ -151,7 +151,7 @@ def fixture(name):
                 }
                 for _ in images
             ],
-            names=model.original_names,
+            names=model.names,
         )
 
     model.output_hook = output

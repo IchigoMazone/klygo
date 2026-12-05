@@ -27,7 +27,7 @@ class DemoDetector(models.Detector):
 
     def forward(self, images, prompt=None):
         labels = prompt or ["object"]
-        self.names = dict(enumerate(labels))
+        names = dict(enumerate(labels))
         predictions = [
             {
                 "boxes": [[1, 2, 10, 12]],
@@ -37,7 +37,7 @@ class DemoDetector(models.Detector):
             }
             for _ in images
         ]
-        return outputs.build_detections(images, predictions, names=self.names)
+        return outputs.build_detections(images, predictions, names=names)
 
 
 detector = DemoDetector()

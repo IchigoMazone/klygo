@@ -1,7 +1,7 @@
 """Single-model compatibility cases and resumable result storage."""
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Sequence, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import gc
@@ -36,7 +36,7 @@ MODULES = (
     "device_map",
     "cleanup",
 )
-_REUSE = {"PASS", "EXPECTED_ERROR"}
+_REUSE = {"PASS", "EXPECTED_ERROR", "SKIP"}
 
 
 def _plain(value, *, content=False):
@@ -268,7 +268,9 @@ class _Store:
             self.report = previous
             files.remove(self.root / "completion.log", missing_ok=True)
         log_path = (self.root / "benchmark.log") if save_logs else None
-        self.progress = _Progress(verbose, max_log_lines, log_interval, log_path=log_path)
+        self.progress = _Progress(
+            verbose, max_log_lines, log_interval, log_path=log_path
+        )
 
     def case(self, name, action, *, expected=None, skip=None):
         previous = next((r for r in self.report["cases"] if r["id"] == name), None)
@@ -288,7 +290,14 @@ class _Store:
         self.progress.update(f"RUNNING {name}")
         try:
             if skip:
-                record.update(status="UNSUPPORTED", reason=skip)
+                record.update(
+                    status=(
+                        "SKIP"
+                        if name.startswith("modes/native_stream")
+                        else "UNSUPPORTED"
+                    ),
+                    reason=skip,
+                )
             else:
                 with _capture(self.progress):
                     record["details"] = _plain(action())
@@ -404,8 +413,19 @@ def _consume(
                 raise AssertionError(
                     "Native mode must return the original backend payload"
                 )
-            if hasattr(result, "__next__"):
+            native_stream = options.get("model_stream", False)
+            if native_stream and not isinstance(result, Iterator):
+                raise AssertionError("Native backend stream must return an iterator")
+            if isinstance(result, Iterator):
                 count = sum(1 for _ in result)
+                if (
+                    native_stream
+                    and expected_count is not None
+                    and count != expected_count
+                ):
+                    raise AssertionError(
+                        f"Native stream expected {expected_count} frames, received {count}"
+                    )
                 if not count:
                     raise AssertionError("Native iterator returned no results")
             return {"native_type": f"{type(result).__module__}.{type(result).__name__}"}
@@ -417,7 +437,9 @@ def _consume(
         from ._benchmark_logging import _sink
 
         sink = _sink.get()
-        track_frames = bool(sink is not None and expected_count and expected_count >= 16)
+        track_frames = bool(
+            sink is not None and expected_count and expected_count >= 16
+        )
 
         def checked_frames():
             for frame in result:
@@ -428,8 +450,14 @@ def _consume(
                     raise AssertionError("Output boxes must have positive area")
                 if len(frame.uids) != len(set(frame.uids)):
                     raise AssertionError("Object UIDs must be unique within a frame")
+                for cid, label in zip(frame.class_ids, frame.labels):
+                    if frame.names.get(cid) != label:
+                        raise AssertionError(
+                            "Output class IDs do not resolve against frame names"
+                        )
                 frames.append(
                     {
+                        "names": dict(frame.names),
                         "frame_index": frame.frame_index,
                         "boxes": boxes.tolist(),
                         "labels": list(frame.labels),
@@ -513,6 +541,15 @@ def _cases(
             None,
         )
 
+    native_stream = model.native_source and "stream" in model.metadata.get("model", {})
+    yield "modes/native_stream", lambda: predict(
+        images[:2], 2, native=True, model_stream=True
+    ), None, (
+        None
+        if native_stream
+        else "Native backend streaming is not registered for this wrapper"
+    )
+
     def image_outputs():
         target = root / "outputs" / "images" if save_outputs else None
         details = predict(images, 16, _output_path=target)
@@ -591,8 +628,13 @@ def _cases(
     def prompt_reuse():
         prompt = options.get("prompt", model.predict_config.get("prompt"))
         if prompt is None:
-            names = getattr(model, "original_names", None) or model.names
-            prompt = [next(iter(names.values()))] if names else ["object"]
+            names = model.names
+            hook = getattr(model, "prompt_hook", None)
+            prompt = (
+                getattr(hook, "default_task", "<OD>")
+                if not getattr(hook, "class_labels", True)
+                else [next(iter(names.values()))] if names else ["object"]
+            )
         predict(images[:1], 1, prompt=prompt)
         remembered = _plain(model.predict_config)
         cleared_options = {k: v for k, v in options.items() if k != "prompt"}
@@ -609,6 +651,84 @@ def _cases(
     )
     expected = (ValueError, "requires a non-empty") if required_prompt else None
     yield "prompts/clear", lambda: predict(images[:1], 1, prompt=None), expected, None
+
+    def vocabulary_transitions():
+        hook = getattr(model, "prompt_hook", None)
+        if not getattr(hook, "class_labels", True):
+            custom, different = "<OD>", "<DENSE_REGION_CAPTION>"
+        elif model.names:
+            labels = list(model.names.values())
+            custom, different = labels[:2], labels[-1:]
+        else:
+            custom, different = ["dog", "cat"], ["person"]
+        fixed = dict(model.names)
+        saved_result = None
+        saved_names = None
+        calls, rows = [], []
+        native = getattr(model, "model", None)
+        callback = getattr(native, "set_classes", None)
+        own = getattr(native, "__dict__", {}).get("set_classes")
+
+        def counted(classes):
+            calls.append(list(classes))
+            return callback(classes)
+
+        if callback is not None:
+            native.set_classes = counted
+        try:
+            for label, override in (
+                ("default", {"prompt": None}),
+                ("custom", {"prompt": custom}),
+                ("omitted", {}),
+                ("same", {"prompt": custom}),
+                ("different", {"prompt": different}),
+                ("reset", {"prompt": None}),
+            ):
+                # Required-prompt wrappers explicitly reject reset; validate that contract.
+                required = (
+                    "GroundingDino" in model.class_name
+                    or "LocateAnything" in model.class_name
+                )
+                if required and override.get("prompt", object()) is None:
+                    try:
+                        model.predict(images[:1], prompt=None, verbose=False)
+                    except ValueError as error:
+                        if "requires a non-empty" not in str(error):
+                            raise
+                        rows.append({"step": label, "status": "EXPECTED_ERROR"})
+                        continue
+                    raise AssertionError("Required prompt reset unexpectedly succeeded")
+                before = len(calls)
+                result = model.predict(images[:1], verbose=False, **override)
+                try:
+                    if model.names != fixed:
+                        raise AssertionError("Prediction mutated fixed model.names")
+                    if saved_result is not None and saved_result.names != saved_names:
+                        raise AssertionError(
+                            "A later prediction mutated previous result names"
+                        )
+                    if saved_result is None:
+                        saved_result, saved_names = result, dict(result.names)
+                    rows.append(
+                        {
+                            "step": label,
+                            "status": "PASS",
+                            "names": dict(result.names),
+                            "set_classes_calls": len(calls) - before,
+                        }
+                    )
+                finally:
+                    result.close()
+        finally:
+            if callback is not None:
+                if own is None:
+                    delattr(native, "set_classes")
+                else:
+                    native.set_classes = own
+        return {"transitions": rows, "set_classes_calls": len(calls)}
+
+    yield "prompts/vocabulary_transitions", vocabulary_transitions, None, None
+    yield "outputs/empty_input", lambda: predict([], 0), None, None
 
     def parity():
         from ._benchmark_logging import _sink
@@ -909,7 +1029,7 @@ def compatibility(
                             store.case(name, action, expected=expected, skip=skip)
             store.report["complete"] = True
             store.report["passed"] = not any(
-                r["status"] not in _REUSE | {"UNSUPPORTED"}
+                r["status"] not in _REUSE | {"UNSUPPORTED", "SKIP"}
                 for r in store.report["cases"]
             )
             store.flush()

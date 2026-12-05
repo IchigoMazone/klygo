@@ -119,14 +119,13 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
         # Round resized pixels before uint8 packing; the graph owns normalization.
         self.transform_hook = TFDetectionTransform(processor=processor)
         self.input_hook = TFDetectionInput(spec=spec, input_name=name)
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = TFDetectionOutput(label_offset=options["label_offset"])
 
     def forward(self, images, prompt=None, native=False, **kwargs):
         """Call the exported signature without altering its native output dictionary."""
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         scope = (
             nullcontext()
             if self.metadata["model"]["device"] is None
@@ -142,7 +141,7 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             image_sizes=[source_size(image) for image in images],
             metadata=self.metadata["post"],
         )

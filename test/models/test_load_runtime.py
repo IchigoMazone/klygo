@@ -221,7 +221,7 @@ class TestLoadRuntime(unittest.TestCase):
         gc.collect()
         self.assertIsNone(sources[0]())
         self.assertIsInstance(detector.model, predictions.NativeRF)
-        self.assertEqual(detector.original_names, {0: "cat", 1: "dog"})
+        self.assertEqual(detector.names, {0: "cat", 1: "dog"})
 
     @unittest.skipUnless(
         importlib.util.find_spec("ultralytics"), "Ultralytics is not installed"

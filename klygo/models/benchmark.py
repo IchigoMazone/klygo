@@ -6,6 +6,7 @@ import multiprocessing
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 
 from klygo import files, validators
 from .base import BaseModel
@@ -562,10 +563,14 @@ def benchmark(
                 store.progress.update(
                     f"[{job_index}/{total_jobs}] LOADING {name} seed={run_seed} {_plain(runtime)}"
                 )
+
+                def job_progress(message):
+                    store.progress.update(f"[{job_index}/{total_jobs}] {message}")
+
                 try:
                     if isinstance(model_source, BaseModel):
                         with (
-                            _event_sink(store.progress.update),
+                            _event_sink(job_progress),
                             _capture(store.progress),
                         ):
                             outcome = _run(
@@ -581,7 +586,7 @@ def benchmark(
                             call_options,
                             allow_remote_code,
                             timeout,
-                            store.progress,
+                            SimpleNamespace(update=job_progress),
                         )
                     record.update(outcome)
                 except BaseException:

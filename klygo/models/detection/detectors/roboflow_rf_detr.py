@@ -58,13 +58,12 @@ class RFDETRDetect(Detector):
         ):
             names = COCO_CATEGORY_NAMES
 
-        self.original_names = (
+        self.names = (
             dict(names) if isinstance(names, Mapping) else dict(enumerate(names))
         )
         if options["dtype"] is not None:
             self.model = self.model.inference(compile=False, dtype=options["dtype"])
 
-        self.names = dict(self.original_names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = SupervisionDetectionOutput()
 
@@ -72,7 +71,7 @@ class RFDETRDetect(Detector):
         """Call the original RF-DETR predictor, including its processor/postprocessor."""
 
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         options = {**self.metadata["post"], **kwargs}
 
         predictions = self.model.predict(images, **options)
@@ -81,6 +80,6 @@ class RFDETRDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata={"prompt": prompt, **self.metadata["post"]},
         )

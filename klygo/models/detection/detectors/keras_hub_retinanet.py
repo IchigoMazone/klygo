@@ -63,6 +63,5 @@ class KerasHubRetinaNetDetect(_KerasImageDetector):
             processor=self.model.preprocess_samples
         )
         self.input_hook = KerasImageInput()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = KerasDetectionOutput()

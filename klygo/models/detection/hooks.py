@@ -660,11 +660,10 @@ class ClassPrompt:
         *,
         names: Mapping[int, str] | Sequence[str],
     ) -> tuple[dict[int, str], Optional[list[int]]]:
-        """Return selected names first and backend class IDs second; None selects all."""
+        """Return the complete vocabulary and selected original IDs; None selects all."""
         name_map = _normalize_names(names)
         class_ids = self(prompt, names=name_map)
-        selected = name_map if class_ids is None else {cid: name_map[cid] for cid in class_ids}
-        return selected, class_ids
+        return name_map, class_ids
 
 
 class TextPrompt:

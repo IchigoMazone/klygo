@@ -70,7 +70,7 @@ class RepresentativeDetector(TorchTinyYOLOV2Detect):
             device=options.get("device"),
             dtype=getattr(torch, options.get("dtype") or "float32"),
         ).eval()
-        self.names = self.original_names = {0: "cat"}
+        self.names = {0: "cat"}
         self.prompt_hook = ClassPrompt()
         self.transform_hook = TorchImageBatchTransform(
             processor=v2.Compose(

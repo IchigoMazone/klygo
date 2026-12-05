@@ -356,12 +356,12 @@ display at that interval and retains at most the configured number of lines. Ter
 bounded progress. Initial/final updates are immediate; periodic updates use the
 selected interval. Loading and case
 start/status events arrive from workers before their final result, and the elapsed
-time keeps updating during long cases. `verbose=False` disables display updates.
+status updates as new events arrive during long cases. `verbose=False` disables display updates.
 Python backend output enters the same bounded window. Disposable workers suppress
 native file-descriptor output; native output from caller-owned models may bypass
-Python capture. Full backend and console logs are never saved. The only text log,
-`completion.log`, contains one UTC completion timestamp and marker after a run
-finishes. JSON checkpoints and summaries retain structured case outcomes.
+Python capture. Set `save_logs=True` to retain plain timestamped `benchmark.log`; otherwise
+console history is not saved. `completion.log` contains one UTC completion
+timestamp and marker after a run finishes. JSON checkpoints and summaries retain structured case outcomes.
 
 Persist the run directory to durable storage to survive a complete Colab runtime
 loss; automatic Drive mounting or cloud upload is not provided.
@@ -421,3 +421,27 @@ failures are represented as job or case outcomes.
 - [Detector reference](Detector.md)
 - [Tutorial](../../../tutorials/models/Document_Models_Benchmark.ipynb)
 - [Performance evaluation criteria](../BENCHMARK_CRITERIA.md)
+
+## Vocabulary and native stream coverage
+
+Compatibility preserves all eight native/stream/packed combinations, including
+expected rejection types/messages. `modes/native_stream` exercises the registered
+Ultralytics `model_stream=True` option separately from managed streaming, consumes
+its iterator once, and verifies its per-image result count. Other wrappers report
+SKIP with a reason; unexpected backend errors remain FAIL. Managed outputs validate
+frame order, unique UIDs, geometry, class IDs against full frame names, empty input,
+and packed parity.
+
+`prompts/vocabulary_transitions` checks default, custom, omitted, same, different
+and None prompts. Required-prompt wrappers validate their documented reset error.
+Previously returned names and fixed model vocabulary must remain unchanged. Native
+set_classes calls are counted separately for each transition when available;
+benchmark restores the original native vocabulary and remembered configuration.
+
+Logs use plain aligned columns with the existing bracketed `[HH:MM:SS]` timestamp
+precision. Model jobs retain their `[i/N]` counters. Colab refreshes one bounded
+plain-text log window; terminals use a simple status line, with status colors on
+TTY outputs. Non-TTY consoles print throttled plain lines. There is no HTML
+dashboard or progress bar. Duplicate renders are suppressed. `save_logs=True`
+retains timestamped benchmark.log with ANSI colors stripped; verbose=False can
+still save file logs. completion.log retains its existing completion-only role.

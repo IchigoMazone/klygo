@@ -48,7 +48,6 @@ class DFineDetect(_KerasImageDetector):
         if engine == "torch":
             self.model.to(options["device"])
         self.names = dict(enumerate(COCO))
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.transform_hook = ProcessorTransform(
             processor=self.model.preprocess_samples

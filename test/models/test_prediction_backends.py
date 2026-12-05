@@ -13,7 +13,7 @@ from PIL import Image
 import torch
 
 from klygo import models
-from klygo.models.detection._labels import COCO
+from klygo.models.detection._labels import COCO, COCO_CATEGORY_NAMES
 from klygo.models.detection.hooks import (
     SuperGradientsDetectionOutput,
     SupervisionDetectionOutput,
@@ -226,7 +226,7 @@ class TestPredictionBackends(unittest.TestCase):
             post_fp16=True,
             verbose=False,
         )
-        self.assertEqual(detector.names, {1: "dog"})
+        self.assertEqual(detector.names, {0: "cat", 1: "dog"})
         self.assertEqual(result[0].labels, ["cat", "dog"])
         self.assertEqual(native.options, {"conf": 0.95, "iou": 0.2, "fp16": True})
         raw = detector.predict(self.image, native=True, verbose=False)
@@ -249,14 +249,14 @@ class TestPredictionBackends(unittest.TestCase):
             self.image, prompt="DOG", native=True, threshold=0.8, verbose=False
         )
         self.assertIs(raw, native_result)
-        self.assertEqual(detector.names, {18: "dog"})
+        self.assertEqual(detector.names, dict(COCO_CATEGORY_NAMES))
         self.assertIs(native.predict.call_args.args[0], self.image)
         self.assertEqual(native.predict.call_args.kwargs, {"threshold": 0.8})
         native.predict.return_value = raw
         native.predict.side_effect = None
         managed = detector.predict(self.image, post_antialias=True, verbose=False)
-        self.assertEqual(managed[0].names, {18: "dog", 90: "toothbrush"})
-        self.assertEqual(detector.names, {18: "dog"})
+        self.assertEqual(managed[0].names, dict(COCO_CATEGORY_NAMES))
+        self.assertEqual(detector.names, dict(COCO_CATEGORY_NAMES))
         self.assertEqual(
             native.predict.call_args.kwargs, {"threshold": 0.8, "antialias": True}
         )
@@ -274,7 +274,7 @@ class TestPredictionBackends(unittest.TestCase):
         )
         detector.predict(self.image, prompt=0, verbose=False)
         self.assertEqual([frame.metadata["prompt"] for frame in stream], [[1], [1]])
-        self.assertEqual(detector.names, {0: "cat"})
+        self.assertEqual(detector.names, {0: "cat", 1: "dog"})
         raw = detector.predict(self.image, native=True, verbose=False)
         self.assertIs(raw, detector.model.last)
         self.assertFalse(isinstance(raw, list))

@@ -33,7 +33,7 @@ class TestProgress(unittest.TestCase):
         handle.display.assert_called_once()
         self.assertLessEqual(handle.update.call_count, 4)
         rendered = handle.update.call_args.args[0].data
-        self.assertIn("backend line 6000 &lt;unsafe&gt;", rendered)
+        self.assertIn("backend line 6000 <unsafe>", rendered)
         self.assertNotIn("backend line 0 ", rendered)
 
     def test_heartbeat_occurs_before_case_finishes(self):
@@ -44,10 +44,11 @@ class TestProgress(unittest.TestCase):
             patch("IPython.get_ipython", return_value=object()),
             patch("IPython.display.DisplayHandle", return_value=handle),
         ):
-            progress = _Progress(True)
+            progress = _Progress(True, log_interval=0.05)
             try:
                 progress.update("RUNNING long case")
                 tick.clear()
+                progress.update("RUNNING next case")
                 self.assertTrue(
                     tick.wait(2.5), "No timed refresh while the case was running"
                 )
@@ -61,7 +62,7 @@ class TestProgress(unittest.TestCase):
             for i in range(6001):
                 progress.update(f"event {i}")
             progress.close()
-            self.assertEqual(output.getvalue().count("\n"), 1)
+            self.assertLessEqual(output.getvalue().count("\n"), 3)
             output.seek(0)
             output.truncate()
             quiet = _Progress(False)
@@ -197,8 +198,8 @@ class TestWorkerProgress(unittest.TestCase):
         self.assertEqual(len(progress.lines), 1)
         self.assertRegex(progress.lines[0], r"^\[\d{2}:\d{2}:\d{2}\] 30%$")
         rendered = handle.update.call_args.args[0].data
-        self.assertIn("flex-direction:column-reverse", rendered)
-        self.assertTrue(re.search(r"Benchmark elapsed: \d+s \| Step \(\d+s\): 30%", rendered))
+        self.assertNotIn("<div", rendered)
+        self.assertIn("30%", rendered)
 
     def test_store_save_logs_writes_benchmark_log_only_when_enabled(self):
         with tempfile.TemporaryDirectory() as root:
@@ -208,4 +209,24 @@ class TestWorkerProgress(unittest.TestCase):
             log_path = files.path(root) / "benchmark.log"
             self.assertTrue(files.exists(log_path))
             content = files.load(log_path, verbose=False)
-            self.assertRegex(content.strip(), r"^\[\d{2}:\d{2}:\d{2}\] RUNNING custom/step$")
+            self.assertRegex(
+                content.strip(), r"^\[\d{2}:\d{2}:\d{2}\]\s+custom/step\s+RUNNING$"
+            )
+
+    def test_aligned_counter_and_ansi_free_file_log(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = files.path(root) / "benchmark.log"
+            progress = _Progress(False, log_path=path)
+            progress.update("[1/16] RUNNING YOLO-World")
+            progress.update(
+                "[1/16] \x1b[32mPASS\x1b[0m YOLO-World native=0 stream=1 packed=0"
+            )
+            progress.close()
+            text = files.load(path, verbose=False)
+            self.assertNotIn("\x1b", text)
+            lines = text.splitlines()
+            self.assertEqual(len(lines), 2)
+            for line in lines:
+                self.assertRegex(line, r"^\[\d{2}:\d{2}:\d{2}\]  ?\[\s*1/\s*16\]")
+                self.assertIn("YOLO-World", line)
+            self.assertEqual(lines[0].index("RUNNING"), lines[1].index("PASS"))

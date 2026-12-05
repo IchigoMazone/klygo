@@ -1,5 +1,7 @@
 """Ultralytics YOLO-World detection wrapper."""
 
+from collections.abc import Iterator
+from copy import copy
 from typing import Any, Dict
 
 try:
@@ -21,6 +23,7 @@ class YOLOWorldDetect(Detector):
 
     input_format = "bgr"
     native_source = True
+    stream_state_isolation = False
 
     def __init__(self, metadata: Dict[str, Any], **kwargs) -> None:
         super().__init__(metadata=metadata, **kwargs)
@@ -39,8 +42,10 @@ class YOLOWorldDetect(Detector):
                 ),
             )
 
-        self.original_names = dict(self.model.names)
-        self.names = dict(self.original_names)
+        # Store the checkpoint's actual defaults, including custom vocabularies.
+        defaults = list(options.get("default_classes", self.model.names.values()))
+        self._metadata["model"]["default_classes"] = defaults
+        self._settings["model"]["default_classes"] = list(defaults)
         self.prompt_hook = TextPrompt(allow_none=True)
         self.output_hook = UltralyticsDetectionOutput()
 
@@ -49,18 +54,29 @@ class YOLOWorldDetect(Detector):
         model_options = self.metadata["model"]
         post_config = dict(self.metadata.get("post", {}))
 
-        self.names, classes = self.prompt_hook.prepare(
-            prompt, names=self.original_names
+        names, classes = self.prompt_hook.prepare(
+            prompt, names=dict(enumerate(model_options["default_classes"]))
         )
-        if list(self.model.names.values()) != classes:
-            self.model.set_classes(classes)
+
+        if not classes:
+            raise ValueError(
+                "YOLO-World checkpoint has no default vocabulary; provide a prompt"
+            )
 
         threshold = float(post_config.get("threshold", 0.25))
         iou = float(post_config.get("iou", 0.7))
 
         options = {
             **utils.exclude_keys(
-                model_options, ["weights", "device", "dtype", "device_map", "classes"]
+                model_options,
+                [
+                    "weights",
+                    "device",
+                    "dtype",
+                    "device_map",
+                    "classes",
+                    "default_classes",
+                ],
             ),
             **utils.exclude_keys(post_config, ["threshold", "iou", "conf"]),
             "conf": threshold,
@@ -69,18 +85,48 @@ class YOLOWorldDetect(Detector):
             **kwargs,
         }
 
-        predictions = self.model.predict(source=images, **options)
-        return self.output_hook(
-            images,
-            predictions,
-            native=native,
-            names=self.names,
-            metadata={
-                "prompt": list(self.names.values()),
-                "threshold": threshold,
-                "iou": iou,
-            },
-        )
+        with self._prediction_lock:
+            backend = self.model
+            if native and options.get("stream") and hasattr(backend, "predictor"):
+                # Ultralytics holds a predictor lock across yields; give lazy calls
+                # a private predictor facade while sharing the native weights.
+                backend = copy(backend)
+                backend.predictor = None
+
+            def apply_classes():
+                if list(backend.names.values()) != classes:
+                    backend.set_classes(classes)
+
+            apply_classes()
+            predictions = backend.predict(source=images, **options)
+            if native and isinstance(predictions, Iterator):
+
+                def generate():
+                    try:
+                        while True:
+                            with self._prediction_lock:
+                                apply_classes()
+                                try:
+                                    result = next(predictions)
+                                except StopIteration:
+                                    return
+                            yield result
+                    finally:
+                        with self._prediction_lock:
+                            predictions.close()
+
+                return generate()
+            return self.output_hook(
+                images,
+                predictions,
+                native=native,
+                names=names,
+                metadata={
+                    "prompt": list(names.values()),
+                    "threshold": threshold,
+                    "iou": iou,
+                },
+            )
 
 
 __all__ = ["YOLOWorldDetect"]

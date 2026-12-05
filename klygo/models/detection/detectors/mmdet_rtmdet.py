@@ -73,7 +73,6 @@ class MMDetRTMDetDetect(Detector):
         processor = pipeline if callable(pipeline) else Compose(pipeline)
         self.transform_hook = MMDetectionTransform(processor=processor)
         self.input_hook = MMDetectionInput()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = MMDetectionOutput()
 
@@ -81,7 +80,7 @@ class MMDetRTMDetDetect(Detector):
         """Run test_step, including the model-owned data_preprocessor, once."""
 
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         records = self.transform_hook(images)
         inputs = self.input_hook(records)
 
@@ -92,6 +91,6 @@ class MMDetRTMDetDetect(Detector):
             images,
             predictions,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata=self.metadata["post"],
         )

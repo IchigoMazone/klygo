@@ -108,9 +108,16 @@ class NativeAdapter:
         if kind == "locate":
             return self._locate(images, prompt, trace)
         with trace.measure("preprocess"):
-            m.names, classes = m.prompt_hook.prepare(prompt, names=m.original_names)
+            defaults = (
+                dict(enumerate(m.metadata["model"].get("default_classes", [])))
+                if kind == "world"
+                else m.names
+            )
+            names, classes = m.prompt_hook.prepare(prompt, names=defaults)
         if kind in ("yolo", "world"):
-            options = utils.exclude_keys(m.metadata["model"], [*_LOADING, "classes"])
+            options = utils.exclude_keys(
+                m.metadata["model"], [*_LOADING, "classes", "default_classes"]
+            )
             options.update(utils.exclude_keys(post, ["threshold", "iou", "conf"]))
             options.update(
                 conf=float(post.get("threshold", 0.25)),
@@ -118,14 +125,17 @@ class NativeAdapter:
                 verbose=False,
             )
             if kind == "world":
+                if not classes:
+                    raise ValueError(
+                        "YOLO-World checkpoint has no default vocabulary; provide a prompt"
+                    )
                 if list(m.model.names.values()) != classes:
                     trace.call("preprocess", m.model.set_classes, classes)
-                names = m.names
             else:
                 configured = m.metadata["model"].get("classes")
                 if classes is not None or configured is not None:
                     options["classes"] = classes if classes is not None else configured
-                names = m.original_names
+                names = m.names
 
             def call():
                 return trace.call(
@@ -159,7 +169,7 @@ class NativeAdapter:
                     m.output_hook,
                     images,
                     raw,
-                    names=m.original_names,
+                    names=m.names,
                     metadata={"prompt": prompt, **post},
                 ),
                 "native predict includes library processor and postprocessor",
@@ -185,7 +195,7 @@ class NativeAdapter:
                     return trace.call("native_call", m.model, inputs, training=False)
                 return trace.call("native_call", m.model, inputs)
 
-        options = {"names": m.original_names, "metadata": {"prompt": prompt, **post}}
+        options = {"names": m.names, "metadata": {"prompt": prompt, **post}}
         if kind == "tensorflow":
             options["image_sizes"] = [source_size(image) for image in images]
         return NativeBatch(
@@ -243,7 +253,7 @@ class NativeAdapter:
                             m.output_hook,
                             batch,
                             decoded,
-                            names=m.original_names,
+                            names=m.names,
                             metadata=post,
                             box_format=(
                                 m.model.bounding_box_format
@@ -268,7 +278,7 @@ class NativeAdapter:
     def _grounded(self, images, prompt, trace, post):
         m = self.detector
         with trace.measure("preprocess"):
-            m.names, text = m.prompt_hook.prepare(prompt)
+            names, text = m.prompt_hook.prepare(prompt)
             inputs = m.processor(
                 images=images,
                 text=[text] * len(images),
@@ -307,8 +317,8 @@ class NativeAdapter:
                 m.output_hook,
                 images,
                 predictions,
-                names=m.names,
-                metadata={"prompt": list(m.names.values()), **post},
+                names=names,
+                metadata={"prompt": list(names.values()), **post},
             )
 
         return NativeBatch(
@@ -382,7 +392,7 @@ class NativeAdapter:
     def _locate(self, images, prompt, trace):
         m = self.detector
         with trace.measure("preprocess"):
-            m.names, labels = m.prompt_hook.prepare(prompt)
+            names, labels = m.prompt_hook.prepare(prompt)
         device, dtype = m.input_hook.model_device_dtype(m.model)
         contexts = []
         for image in images:
@@ -441,7 +451,7 @@ class NativeAdapter:
                 m.output_hook,
                 images,
                 raw,
-                names=m.names,
+                names=names,
                 image_sizes=[image.size for image in images],
                 metadata={
                     "prompt": labels,

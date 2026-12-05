@@ -76,8 +76,8 @@ class GroundingDinoDetect(Detector):
         **kwargs,
     ) -> Union[List[Detection], list[dict[str, Any]]]:
         kwargs.pop("verbose", None)
-        self.names, text_str = self.prompt_hook.prepare(prompt)
-        prompt_list = list(self.names.values())
+        names, text_str = self.prompt_hook.prepare(prompt)
+        prompt_list = list(names.values())
 
         proc_opts = {**self.metadata["processor"], **kwargs}
         post_opts = {**self.metadata["post"], **kwargs}
@@ -135,7 +135,7 @@ class GroundingDinoDetect(Detector):
         return self.output_hook(
             images,
             predictions,
-            names=self.names,
+            names=names,
             metadata={
                 "prompt": prompt_list,
                 "threshold": thresh,

@@ -18,7 +18,7 @@ class _KerasImageDetector(Detector):
     def forward(self, images, prompt=None, native: bool = False, **kwargs):
         """Run a Keras image detector and delegate output formatting/native passthrough to ``output_hook``."""
         kwargs.pop("verbose", None)
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
         post = dict(self.metadata.get("post", {}))
         threshold, iou = float(post.get("threshold", 0.25)), float(post.get("iou", 0.5))
         batches = defaultdict(list)
@@ -50,7 +50,7 @@ class _KerasImageDetector(Detector):
                         batch_images,
                         decoded,
                         native=native,
-                        names=self.original_names,
+                        names=self.names,
                         metadata=metadata,
                         box_format=(
                             self.model.bounding_box_format
