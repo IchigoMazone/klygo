@@ -49,9 +49,25 @@ class TestDFine(unittest.TestCase):
             utils=SimpleNamespace(unpack_x_y_sample_weight=lambda x:(x,None,None)))
         hub=SimpleNamespace(models=SimpleNamespace(DFineObjectDetector=SimpleNamespace(from_preset=Mock(return_value=native))))
         with patch.dict(sys.modules, {"keras": keras, "keras_hub": hub}):
-            result = models.load("dfine_nano_coco", device="cpu")
+            result = models.load('keras-hub/dfine-nano-coco', device="cpu")
+        self.assertEqual(result.metadata.get("model", {}).get("device"), "cpu")
         self.assertEqual(native.device, "cpu")
         return result,native
+
+    def test_unsupported_backend_is_rejected_before_loading(self):
+        native = NativeDFine()
+        self.detector(native)
+        loader = Mock(return_value=native)
+        backend = SimpleNamespace(backend=SimpleNamespace(backend=lambda: "jax"))
+        hub = SimpleNamespace(models=SimpleNamespace(
+            DFineObjectDetector=SimpleNamespace(from_preset=loader),
+        ))
+        with patch.dict(sys.modules, {"keras": backend, "keras_hub": hub}), patch(
+            "klygo.models.detection.detectors.keras_hub_dfine.keras", backend
+        ), patch("klygo.models.detection.detectors.keras_hub_dfine.keras_hub", hub):
+            with self.assertRaisesRegex(ValueError, "KERAS_BACKEND=torch"):
+                models.load("keras-hub/dfine-nano-coco")
+        loader.assert_not_called()
 
     def test_registry_lazy_class_and_geometry_batch_order(self):
         self.assertIn("DFineDetect",detection.__all__)
@@ -77,6 +93,14 @@ class TestDFine(unittest.TestCase):
             result = detector.predict(image, native=True, verbose=False)
 
         self.assertIs(result, native.last_output)
+
+    def test_native_does_not_require_or_touch_prediction_decoder(self):
+        detector, native = self.detector()
+        del native.prediction_decoder
+        with patch.object(native, "decode_predictions", side_effect=AssertionError("decoder called")):
+            raw = detector.predict(Image.new("RGB", (64, 64)), native=True, verbose=False)
+        self.assertIs(raw, native.last_output)
+        self.assertEqual(native.stages, ["preprocess", "forward"])
 
     def test_native_groups_numpy_images_by_dimensions(self):
         detector, native = self.detector()
@@ -110,7 +134,7 @@ class TestDFine(unittest.TestCase):
         detector, native = self.detector()
         with patch.object(models, "load", return_value=detector) as load:
             self.assertIs(build("d-fine", SimpleNamespace(device="cpu"))[0], detector)
-            load.assert_called_once_with("dfine_nano_coco", device="cpu", threshold=.25, iou=.5)
+            load.assert_called_once_with("keras-hub/dfine-nano-coco", device="cpu", threshold=.25, iou=.5)
         # The raw reference must not call the wrapper's forward implementation.
         with patch.object(detector, "forward", side_effect=AssertionError("wrapper used by raw reference")), patch.dict(sys.modules, {"keras": detector._keras}):
             detector._keras.ops.convert_to_numpy = np.asarray

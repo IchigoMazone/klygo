@@ -42,41 +42,33 @@ class TinyYOLOV2(nn.Module):
             nn.BatchNorm2d(16, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
             nn.MaxPool2d(2, stride=2),
-
             nn.Conv2d(16, 32, 3, padding=1, bias=False),
             nn.BatchNorm2d(32, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
             nn.MaxPool2d(2, stride=2),
-
             nn.Conv2d(32, 64, 3, padding=1, bias=False),
             nn.BatchNorm2d(64, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
             nn.MaxPool2d(2, stride=2),
-
             nn.Conv2d(64, 128, 3, padding=1, bias=False),
             nn.BatchNorm2d(128, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
             nn.MaxPool2d(2, stride=2),
-
             nn.Conv2d(128, 256, 3, padding=1, bias=False),
             nn.BatchNorm2d(256, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
             nn.MaxPool2d(2, stride=2),
-
             nn.Conv2d(256, 512, 3, padding=1, bias=False),
             nn.BatchNorm2d(512, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
             nn.ConstantPad2d((0, 1, 0, 1), -float("inf")),
             nn.MaxPool2d(2, stride=1),
-
             nn.Conv2d(512, 1024, 3, padding=1, bias=False),
             nn.BatchNorm2d(1024, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
-
             nn.Conv2d(1024, 1024, 3, padding=1, bias=False),
             nn.BatchNorm2d(1024, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
-
             nn.Conv2d(1024, 125, 1),
         )
 
@@ -92,29 +84,40 @@ class TinyYOLOV2(nn.Module):
         grid_y = cells.cumsum(dim=1) - 1
 
         # Box centers
-        centers = torch.stack([
-            (x[..., 0].sigmoid() + grid_x[..., None]) / width,
-            (x[..., 1].sigmoid() + grid_y[..., None]) / height,
-        ], dim=-1)
+        centers = torch.stack(
+            [
+                (x[..., 0].sigmoid() + grid_x[..., None]) / width,
+                (x[..., 1].sigmoid() + grid_y[..., None]) / height,
+            ],
+            dim=-1,
+        )
 
         # Box sizes
         sizes = x[..., 2:4].clamp(-20, 20).exp() * self.anchors
-        sizes = torch.stack([
-            sizes[..., 0] / width,
-            sizes[..., 1] / height,
-        ], dim=-1)
+        sizes = torch.stack(
+            [
+                sizes[..., 0] / width,
+                sizes[..., 1] / height,
+            ],
+            dim=-1,
+        )
 
         # Bounding boxes (xyxy)
-        boxes = torch.cat([
-            centers - sizes / 2,
-            centers + sizes / 2,
-        ], dim=-1)
+        boxes = torch.cat(
+            [
+                centers - sizes / 2,
+                centers + sizes / 2,
+            ],
+            dim=-1,
+        )
 
         # Class scores
         scores = x[..., 4:5].sigmoid() * x[..., 5:].softmax(dim=-1)
 
         return torch.cat([boxes, scores], dim=-1).reshape(
-            batch, height * width * 5, 24,
+            batch,
+            height * width * 5,
+            24,
         )
 
 
@@ -146,7 +149,15 @@ class TorchTinyYOLOV2Detect(Detector):
                 torch.load(options["weights"], map_location="cpu", weights_only=True)
             )
 
-        self.model.to(options["device"]).eval()
+        self.model.to(
+            device=options["device"],
+            dtype=(
+                getattr(torch, options["dtype"].removeprefix("torch."))
+                if isinstance(options["dtype"], str)
+                else options["dtype"]
+            ),
+        ).eval()
+
         self.names = dict(enumerate(PASCAL_VOC))
 
         processor = transforms.Compose([

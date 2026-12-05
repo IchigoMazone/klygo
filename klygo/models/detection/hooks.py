@@ -415,7 +415,7 @@ class KerasImageInput:
 
     @contextmanager
     def inference_context(self, model: Any):
-        """Place Torch inputs beside model parameters and disable gradient recording."""
+        """Place inputs with native model variables; disable Torch gradient recording."""
         import keras
 
         scope = nullcontext()
@@ -428,6 +428,10 @@ class KerasImageInput:
                 param = next(model.parameters(), None)
                 if param is not None:
                     scope = keras.device(str(param.device))
+        elif keras.backend.backend() == "tensorflow":
+            variable = next(iter(getattr(model, "variables", ())), None)
+            if variable is not None:
+                scope = keras.device(variable.value.device)
         with scope, inference:
             yield
 
@@ -510,9 +514,11 @@ class PaddleDetectionInput:
 
         parameter = next(iter(model.parameters()), None)
         place = parameter.place if parameter is not None else None
-        return {
-            name: paddle.to_tensor(value, place=place) for name, value in batch.items()
-        }
+        tensors = {name: paddle.to_tensor(value, place=place) for name, value in batch.items()}
+        dtype = getattr(parameter, "dtype", None)
+        if dtype is not None and "image" in tensors:
+            tensors["image"] = tensors["image"].astype(dtype)
+        return tensors
 
 
 class HuggingFaceTensorInput:
@@ -1048,6 +1054,76 @@ class DetectionOutput(BaseOutputHook):
                     "scores": scores,
                     "labels": labels or [],
                     "class_ids": cids_arr if cids_arr is not None else _EMPTY_CIDS,
+                }
+            )
+        return records
+
+
+class SuperGradientsDetectionOutput(BaseOutputHook):
+    """Convert native SuperGradients image predictions without additional filtering."""
+
+    def format(self, predictions: Any, *, names=None, **kwargs) -> list[dict[str, Any]]:
+        if predictions is None:
+            return []
+        frames = [predictions] if hasattr(predictions, "prediction") else predictions
+        records = []
+        for frame in frames:
+            prediction = frame.prediction
+            records.append(
+                {
+                    "boxes": prediction.bboxes_xyxy,
+                    "scores": prediction.confidence,
+                    "labels": prediction.labels,
+                }
+            )
+        return DetectionOutput().format(records, names=names)
+
+
+class SupervisionDetectionOutput(BaseOutputHook):
+    """Convert supervision.Detections with native class IDs and optional class names.
+
+    The hook does not import supervision. It accepts a single result or a batch
+    of results and preserves class names embedded in the upstream result data.
+    """
+
+    def format(self, predictions: Any, *, names=None, **kwargs) -> list[dict[str, Any]]:
+        if predictions is None:
+            return []
+        frames = [predictions] if hasattr(predictions, "xyxy") else predictions
+        records = []
+        for frame in frames:
+            boxes = to_numpy(frame.xyxy, dtype=np.float64).reshape(-1, 4)
+            scores = (
+                None
+                if frame.confidence is None
+                else to_numpy(frame.confidence, dtype=np.float64)
+            )
+            raw_ids = frame.class_id
+            if raw_ids is None and len(boxes):
+                raise ValueError("Detection output requires native class_id values")
+            class_ids = to_numpy(raw_ids, dtype=np.int32).reshape(-1)
+            native_labels = getattr(frame, "data", {}).get("class_name")
+            name_map = {} if names is None else _normalize_names(names)
+            labels = [
+                name_map.get(
+                    int(cid),
+                    (
+                        str(native_labels[index])
+                        if native_labels is not None
+                        else str(int(cid))
+                    ),
+                )
+                for index, cid in enumerate(class_ids)
+            ]
+            boxes, scores, class_ids, labels = validate_boxes(
+                boxes, scores, class_ids, labels
+            )
+            records.append(
+                {
+                    "boxes": boxes,
+                    "scores": scores,
+                    "class_ids": class_ids,
+                    "labels": labels,
                 }
             )
         return records
@@ -1693,6 +1769,8 @@ __all__ = [
     "InstructionPrompt",
     "BaseOutputHook",
     "DetectionOutput",
+    "SuperGradientsDetectionOutput",
+    "SupervisionDetectionOutput",
     "GroundedDetectionOutput",
     "ScorelessDetectionOutput",
     "LocateAnythingDetectionOutput",

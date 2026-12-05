@@ -48,16 +48,16 @@ class TestRealDetectionOptIn(unittest.TestCase):
             del detector
 
     def test_yolo(self):
-        self.run_checkpoint("YOLO", "yolo11?.pt", "klygo.models.detection.YOLODetect")
+        self.run_checkpoint("YOLO", "ultralytics/yolo11?", "klygo.models.detection.YOLODetect")
 
     def test_yolo_world(self):
-        self.run_checkpoint("WORLD", "yolov8*-world*.pt")
+        self.run_checkpoint("WORLD", "ultralytics/yolov8*-world*")
 
     def test_grounding_dino(self):
-        self.run_checkpoint("DINO", "grounding-dino-*")
+        self.run_checkpoint("DINO", "huggingface/grounding-dino-*")
 
     def test_locate_anything(self):
-        self.run_checkpoint("LOCATE", "locate-anything")
+        self.run_checkpoint("LOCATE", "huggingface/locate-anything-3b")
 
 
 if __name__ == "__main__":

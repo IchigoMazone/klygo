@@ -29,7 +29,7 @@ class MMDetRTMDetDetect(Detector):
     Parameters
     ----------
     metadata : dict
-        Model config path, checkpoint path, device, optional class names and
+        Native model ID/config path, checkpoint path, device and
         optional ndarray-compatible test pipeline configuration.
     **kwargs : object
         Additional Detector initialization options.
@@ -38,20 +38,25 @@ class MMDetRTMDetDetect(Detector):
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="MMDetection", **kwargs)
 
-        options = dict(self.metadata["model"])
+        options = self.metadata["model"]
         inferencer = DetInferencer(
-            model=options["config"] or self.model_id,
+            model=self.model_id,
             weights=options["weights"],
             device=options["device"],
             show_progress=False,
         )
 
         self.model = inferencer.model
-        names = options.get("names")
-        if names is None:
-            names = self.model.dataset_meta["classes"]
+        self.model.to(
+            device=options["device"],
+            dtype=(
+                getattr(torch, options["dtype"].removeprefix("torch."))
+                if isinstance(options["dtype"], str)
+                else options["dtype"]
+            ),
+        ).eval()
 
-        self.names = dict(names) if isinstance(names, dict) else dict(enumerate(names))
+        self.names = dict(enumerate(self.model.dataset_meta["classes"]))
         pipeline = options.get("pipeline")
         if pipeline is None:
             pipeline = get_test_pipeline_cfg(self.model.cfg)

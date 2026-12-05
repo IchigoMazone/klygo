@@ -2,7 +2,7 @@
 
 Klygo's `LocateAnythingDetect` implements the official single-image generation
 contract for `nvidia/LocateAnything-3B`. The registered loader name is
-`locate-anything`. The pinned revision is
+`huggingface/locate-anything-3b`. The pinned revision is
 `c32291ca5e996f5a7a485845b4f57a233936bba0`.
 
 Primary upstream references:
@@ -35,27 +35,37 @@ The default download directory is `artifacts/weights/locate-anything`.
 from klygo import models
 
 detector = models.load(
-    "nvidia/LocateAnything-3B",
+    "huggingface/locate-anything-3b",
     model_trust_remote_code=True,
+    dtype="bfloat16",
     device_map="auto",
-    model_device="cuda",
-    model_torch_dtype="bfloat16",
 )
 results = detector("image.jpg", prompt=["person", "car"], max_new_tokens=8192)
 later = detector("next-image.jpg")
 report = detector.benchmark("image.jpg", iterations=5, warmup=1)
 ```
 
-If the GPU lacks bfloat16, choose `model_torch_dtype="float16"` explicitly.
+If the GPU lacks bfloat16, choose `dtype="float16"` explicitly.
 Loading passes the configured model identifier or local path to Transformers.
 Missing repositories, invalid revisions, and inaccessible checkpoints retain
 the native Hugging Face error. A successfully resolved checkpoint must declare
 `model_type="locateanything"`. Save the tokenizer with
 `detector.tokenizer.save_pretrained(output_dir)` when exporting a native checkpoint.
 Use `model_local_files_only=True` to prohibit checkpoint downloads.
-`device_map` is a model priority option and is passed only to
-`AutoModel.from_pretrained()`. When it is set, the adapter leaves placement to
-Transformers/Accelerate and does not call `.to(device)` afterward.
+The constructor reads `metadata.model` directly. `dtype` and `device_map` are
+model priority options and pass unchanged to `AutoModel.from_pretrained()`;
+strings are not converted into Torch dtype objects or renamed to `torch_dtype`.
+Config, tokenizer and processor loaders receive only their shared loading
+options. With a device map, placement is left to Transformers/Accelerate and
+`.to()` is skipped. Without a map, an explicit device is used or the adapter's
+CUDA default applies. Passing both `device` and `device_map` is rejected.
+`dtype=None` preserves native loader precision selection.
+
+[Runnable example](../../examples/models/huggingface_locate_anything.py):
+
+```bash
+python examples/models/huggingface_locate_anything.py image.jpg person car --trust-remote-code --dtype float16 --device-map auto
+```
 
 Set `weights` to load compatible native weights separately while keeping the
 config, tokenizer, and processor selected by `model_id`. Because the same pinned
@@ -104,9 +114,8 @@ They must not be compared to calibrated detector confidence. Threshold and
 text-threshold options are rejected; Klygo does not invent a score filter.
 Raw model responses and the checkpoint revision are retained in result metadata.
 
-Reset clears Klygo prompt/configuration state while keeping the CUDA model on
-its device. Cache clearing uses the existing PyTorch backend helper. Benchmark
-overrides are isolated.
+Benchmark overrides are isolated and do not replace the remembered prediction
+configuration.
 
 ## Test scope
 
@@ -121,3 +130,7 @@ code. The test skips with a stated reason when CUDA or Transformers 4.57.1 is
 unavailable. Mock tests alone do not establish real-checkpoint correctness or
 hardware compatibility. This checkout was developed on a CPU-only host; the
 Locate Anything checkpoint path still needs validation on supported hardware.
+
+The metadata/loader simplification was checked for syntax and documentation
+consistency only. Model tests, checkpoint downloads and inference were not run
+for this change.

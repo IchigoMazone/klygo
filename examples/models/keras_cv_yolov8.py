@@ -1,4 +1,4 @@
-"""Run the pretrained yolo_v8_m_pascalvoc model through Klygo."""
+"""Run the pretrained keras-cv/yolo-v8-m-pascalvoc model through Klygo."""
 
 import argparse
 import sys
@@ -18,7 +18,7 @@ def main():
     parser.add_argument("source", help="Input image or video")
     parser.add_argument("--threshold", type=float, default=0.25)
     args = parser.parse_args()
-    detector = models.load("yolo_v8_m_pascalvoc")
+    detector = models.load("keras-cv/yolo-v8-m-pascalvoc")
     results = detector.predict(args.source, threshold=args.threshold, verbose=False)
     print(detector.model_id, len(results), results.total_objects)
 

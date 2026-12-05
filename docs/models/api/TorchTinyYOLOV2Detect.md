@@ -8,7 +8,7 @@ predictions. Original Darknet binary `.weights` files are not accepted.
 ```python
 from klygo import models
 
-detector = models.load("torch-tiny-yolov2-voc", weights="trained.pt")
+detector = models.load("torch/tiny-yolov2-voc", weights="trained.pt")
 results = detector.predict("image.jpg", verbose=False)
 ```
 

@@ -3,7 +3,7 @@
 ```python
 from klygo import models
 
-detector = models.load("paddle-ppyoloe-plus-s-coco")
+detector = models.load("paddledetection/ppyoloe-plus-s-coco")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 

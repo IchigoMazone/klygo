@@ -1,4 +1,4 @@
-"""Run the pretrained tf-ssd-mobilenet-v2-320-coco model through Klygo."""
+"""Run the pretrained tensorflow/ssd-mobilenet-v2-320-coco model through Klygo."""
 
 import argparse
 import sys
@@ -14,7 +14,7 @@ def main():
     parser.add_argument("source", help="Input image or video")
     parser.add_argument("--threshold", type=float, default=0.25)
     args = parser.parse_args()
-    detector = models.load("tf-ssd-mobilenet-v2-320-coco")
+    detector = models.load("tensorflow/ssd-mobilenet-v2-320-coco")
     results = detector.predict(args.source, threshold=args.threshold, verbose=False)
     print(detector.model_id, len(results), results.total_objects)
 

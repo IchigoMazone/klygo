@@ -37,6 +37,7 @@ def _runtime_modules():
         import numpy as np
         from klygo import media, preprocessing
         from klygo.models.detection import results as outputs
+
         _CACHED_MODULES = (np, media, outputs, preprocessing)
     return _CACHED_MODULES
 
@@ -50,9 +51,19 @@ def _clone_flat(value: Any) -> Any:
     if isinstance(value, (str, int, float, bool, type(None))):
         return value
     return utils.clone_value(value)
+
+
 _LOADING_OPTIONS = {
-    "token", "use_auth_token", "trust_remote_code", "cache_dir", "revision",
-    "local_files_only", "low_cpu_mem_usage", "device_map", "torch_dtype", "dtype",
+    "token",
+    "use_auth_token",
+    "trust_remote_code",
+    "cache_dir",
+    "revision",
+    "local_files_only",
+    "low_cpu_mem_usage",
+    "device_map",
+    "torch_dtype",
+    "dtype",
 }
 
 
@@ -90,9 +101,13 @@ def _materialize_model_image(image: Any, input_format: str = "pil") -> Any:
     return image
 
 
-def _materialize_model_images(images: Sequence[Any], input_format: str = "pil") -> List[Any]:
+def _materialize_model_images(
+    images: Sequence[Any], input_format: str = "pil"
+) -> List[Any]:
     """Give model backends real images in the requested format without replacing lazy proxies."""
-    return [_materialize_model_image(image, input_format=input_format) for image in images]
+    return [
+        _materialize_model_image(image, input_format=input_format) for image in images
+    ]
 
 
 def _prepared_batches(
@@ -122,8 +137,10 @@ def _prepared_batches(
         count = len(images)
     except (TypeError, AttributeError):
         count = None
-    if workers == 0 or prefetch == 0 or (
-        count is not None and count <= batch and (workers == 1 or count <= 1)
+    if (
+        workers == 0
+        or prefetch == 0
+        or (count is not None and count <= batch and (workers == 1 or count <= 1))
     ):
         try:
             for part in batches:
@@ -179,7 +196,11 @@ def _prepared_batches(
         and getattr(images, "backend", None) == "opencv"
         and not source_prepares_pixels
     )
-    executor = None if serial_batches else ThreadPoolExecutor(max_workers=workers, thread_name_prefix="klygo-decode")
+    executor = (
+        None
+        if serial_batches
+        else ThreadPoolExecutor(max_workers=workers, thread_name_prefix="klygo-decode")
+    )
     producer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="klygo-source")
     pending: deque[Future[Any]] = deque()
 
@@ -241,7 +262,9 @@ def _prepared_batches(
             if submitted is None:
                 break
             part, futures = submitted
-            prepared = futures if serial_batches else [future.result() for future in futures]
+            prepared = (
+                futures if serial_batches else [future.result() for future in futures]
+            )
             yield part, prepared
             pending.append(producer.submit(submit_batch))
     finally:
@@ -284,6 +307,7 @@ class Detector(BaseModel):
     input_format: str = "pil"
     stream_state_isolation: bool = True
     native_source: bool = False
+    _supports_device_map = False
 
     def __init__(
         self,
@@ -298,6 +322,21 @@ class Detector(BaseModel):
             model_id=model_id,
             **kwargs,
         )
+        model_options = self.metadata.get("model", {})
+        if "names" in model_options:
+            raise ValueError(
+                "Model names are derived from the native model or pretrained vocabulary"
+            )
+        if (
+            model_options.get("device") is not None
+            and model_options.get("device_map") is not None
+        ):
+            raise ValueError("Pass either device or device_map, not both")
+        if (
+            model_options.get("device_map") is not None
+            and not self._supports_device_map
+        ):
+            raise ValueError(f"{type(self).__name__} does not support device_map")
         self.model: Any = None
         self.names: Dict[int, Optional[str]] = {}
         self._predict_config = {"prompt": None}
@@ -374,7 +413,9 @@ class Detector(BaseModel):
                 pixel_backend=pixel_backend,
                 copy_pil=(self.input_format == "pil"),
             )
-            source_type = getattr(images, "source_type", "image" if is_single else "frames")
+            source_type = getattr(
+                images, "source_type", "image" if is_single else "frames"
+            )
             previous = self._snapshot_prediction_state()
             try:
                 with self._use_metadata(metadata):
@@ -383,21 +424,41 @@ class Detector(BaseModel):
                     frames = []
                     prediction_snapshot = self._config_snapshot(metadata, prompts)
                     with self._prediction_session(metadata) as infer:
-                        with ProgressBar(total=len(images), desc="Predict", unit="frame", verbose=verbose, colour="cyan") as progress:
+                        with ProgressBar(
+                            total=len(images),
+                            desc="Predict",
+                            unit="frame",
+                            verbose=verbose,
+                            colour="cyan",
+                        ) as progress:
                             offset = 0
                             for part, prepared in _prepared_batches(
-                                images, batch, workers, prefetch, input_format=self.input_format
+                                images,
+                                batch,
+                                workers,
+                                prefetch,
+                                input_format=self.input_format,
                             ):
-                                frames.extend(self._infer_batch(
-                                    part, prompts, metadata, offset * vid_stride,
-                                    vid_stride, prepared_images=prepared,
-                                    prediction_snapshot=prediction_snapshot, inference=infer,
-                                ))
+                                frames.extend(
+                                    self._infer_batch(
+                                        part,
+                                        prompts,
+                                        metadata,
+                                        offset * vid_stride,
+                                        vid_stride,
+                                        prepared_images=prepared,
+                                        prediction_snapshot=prediction_snapshot,
+                                        inference=infer,
+                                    )
+                                )
                                 progress.update(len(part))
                                 offset += len(part)
                     result = Detections(
                         frames,
-                        metadata={"source_type": source_type, "fps": getattr(images, "fps", 30.0)},
+                        metadata={
+                            "source_type": source_type,
+                            "fps": getattr(images, "fps", 30.0),
+                        },
                         names=self.names,
                         packed=packed,
                     )
@@ -424,11 +485,17 @@ class Detector(BaseModel):
                     for part, prepared in _prepared_batches(
                         images, batch, workers, prefetch, input_format=self.input_format
                     ):
+
                         def infer_batch() -> List[Detection]:
                             return self._infer_batch(
-                                part, prompts, metadata, offset * vid_stride,
-                                vid_stride, prepared_images=prepared,
-                                prediction_snapshot=prediction_snapshot, inference=session_infer,
+                                part,
+                                prompts,
+                                metadata,
+                                offset * vid_stride,
+                                vid_stride,
+                                prepared_images=prepared,
+                                prediction_snapshot=prediction_snapshot,
+                                inference=session_infer,
                             )
 
                         if isolate_state:
@@ -474,7 +541,9 @@ class Detector(BaseModel):
         inputs = source if self.native_source else utils._native_inputs(source)[0]
         call_kwargs = dict(kwargs)
         sig = inspect.signature(self.forward)
-        accepts_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        accepts_kwargs = any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
         if "native" in sig.parameters or accepts_kwargs:
             call_kwargs["native"] = True
         if "verbose" in sig.parameters or accepts_kwargs:
@@ -551,43 +620,6 @@ class Detector(BaseModel):
     # =========================================================================
 
     @property
-    def device(self) -> str:
-        """Return the current model device, falling back to configured placement."""
-        tensor = self._model_tensor()
-        value = getattr(tensor, "device", None)
-        if callable(value):
-            value = value()
-        if value is None:
-            value = getattr(self.model, "device", None)
-        model_meta = self.metadata.get("model", {}) if isinstance(self.metadata, Mapping) else {}
-        return str(value if value is not None else model_meta.get("device") or "cpu")
-
-    @property
-    def dtype(self) -> str:
-        """Return the current model dtype, falling back to configured precision."""
-        tensor = self._model_tensor()
-        value = getattr(tensor, "dtype", None)
-        if value is None:
-            value = getattr(self.model, "dtype", None)
-        model_meta = self.metadata.get("model", {}) if isinstance(self.metadata, Mapping) else {}
-        if value is None:
-            value = model_meta.get("torch_dtype") or model_meta.get("dtype") or "float32"
-        return str(getattr(value, "name", value)).replace("torch.", "")
-
-    def _model_tensor(self) -> Any:
-        """Read a current parameter, buffer, or Keras variable without loading frameworks."""
-        for name in ("parameters", "buffers"):
-            iterator = getattr(self.model, name, None)
-            if callable(iterator):
-                tensor = next(iter(iterator()), None)
-                if tensor is not None:
-                    return tensor
-        for variable in getattr(self.model, "weights", ()):
-            value = getattr(variable, "value", variable)
-            return variable if callable(value) else value
-        return None
-
-    @property
     def predict_config(self) -> Dict[str, Any]:
         """Return an independent snapshot of defaults and remembered overrides."""
         with self._prediction_lock:
@@ -606,49 +638,87 @@ class Detector(BaseModel):
         iterations: Optional[int] = None,
         warmup: Optional[int] = None,
         *,
+        device: Any = None,
+        dtype: Any = None,
+        device_map: Any = None,
+        timeout: float = 600,
+        allow_remote_code: bool = False,
         preset: Optional[str] = None,
         video_source: Any = None,
         modules: Optional[Sequence[str]] = None,
-        seed: int = 42,
+        seed: Union[int, Sequence[int]] = 42,
         save: Any = None,
         resume: bool = False,
         verbose: bool = True,
+        max_log_lines: int = 50,
+        log_interval: float = 1,
+        save_outputs: bool = False,
+        target: Any = None,
+        batch: Any = None,
+        workers: Any = None,
+        prefetch: Any = None,
+        stream: Any = None,
+        paths: Any = None,
         **kwargs,
     ) -> Dict[str, Any]:
-        """Measure latency or run modular compatibility checks without changing state.
+        """Measure latency, compatibility or representative performance and accuracy.
 
         Parameters
         ----------
         source : object, optional
-            Finite image source. Compatibility uses 16 generated RGB images when
-            omitted, or requires exactly 16 supplied images.
+            Finite image source. Compatibility requires exactly 16 supplied real images.
         prompt : object, optional
             Registered model prompt; omission retains the current prompt.
         iterations, warmup : int, optional
             Latency defaults are 20 and 5. Compatibility requires 1 and 0.
-        preset : {None, "compatibility"}, optional
+            Representative defaults are 3 full-dataset repetitions and 5 warmup batches.
+        device, dtype, device_map : object or list, optional
+            Reload temporary models from effective metadata for runtime choices.
+            Non-null maps own placement. With a scalar seed, omitting all three
+            measures this instance.
+        timeout : float, default=600
+            Hard deadline per temporary configuration, including loading.
+        allow_remote_code : bool, default=False
+            Permit remote model code when reloading temporary models.
+        preset : {None, "compatibility", "representative"}, optional
             None measures the prepared-input pipeline; compatibility exercises
-            prediction contracts through independently selectable modules.
+            prediction contracts through independently selectable modules. Representative
+            compares raw/native/managed paths and mAP; source=None uses COCO128.
         video_source : path-like, optional
-            Compatibility video containing exactly 32 decoded frames. A synthetic
-            32-frame video is generated when omitted.
+            Compatibility video containing exactly 32 decoded frames. A real video must be supplied; no synthetic fallback is generated.
         modules : sequence of str, optional
             Compatibility module names. See the benchmark reference for choices.
-        seed : int, default=42
-            Scoped random seed for compatibility checks.
+        seed : int or list of int, default=42
+            Scoped seed; a list reloads temporary models for each seed.
         save : path-like, optional
             Report directory; existing checkpoints require resume=True.
         resume : bool, default=False
             Reuse completed cases only when their manifest matches.
         verbose : bool, default=True
             Display a bounded rolling compatibility status line.
+        max_log_lines : int, default=50
+            Maximum recent lines in the live display.
+        log_interval : float, default=1
+            Positive finite display refresh interval in seconds.
+        save_outputs : bool, default=False
+            Save annotated compatibility outputs or representative case images; requires save.
+        target : Detections or path-like, optional
+            Representative ground truth, aligned to source order and image sizes.
+            Omit when source is a labeled collection/directory or None (COCO128).
+        batch, workers, prefetch : int or list of int, optional
+            Representative batch/scheduling grid, defaulting to one each.
+            Workers and prefetch may be zero. Raw/native only use batch.
+        stream : bool or list of bool, optional
+            Representative managed modes; omission measures both False and True.
+        paths : sequence of str, optional
+            Representative paths; defaults to raw, native and managed.
         **kwargs : object
             Registered inference overrides, scoped to this benchmark.
 
         Returns
         -------
         dict
-            Latency statistics, or a compatibility manifest and case outcomes.
+            Latency statistics, suite cases with stage/performance/mAP details, or aggregate runtime/seed outcomes.
 
         Raises
         ------
@@ -657,6 +727,102 @@ class Detector(BaseModel):
         FileExistsError
             A checkpoint exists and resume is disabled.
         """
+        from .._benchmark import _seeds, _seeded, _validate_output_saving
+        from .._benchmark_logging import _Progress, _capture, _validate_logging
+
+        _validate_logging(max_log_lines, log_interval)
+        _validate_output_saving(save_outputs, preset, modules, save)
+        _seeds(seed)
+        performance_controls = (target, batch, workers, prefetch, stream, paths)
+        if preset != "representative" and any(
+            value is not None for value in performance_controls
+        ):
+            raise ValueError(
+                "batch/workers/prefetch/stream/target/paths require preset='representative'"
+            )
+        if isinstance(seed, (list, tuple)) or any(
+            value is not None for value in (device, dtype, device_map)
+        ):
+            from ..benchmark import benchmark
+
+            if (
+                type(self) is Detector
+                or self.class_name.startswith("__main__.")
+                or "<locals>" in self.class_name
+            ):
+                raise ValueError(
+                    "Runtime sweeps require a reloadable wrapper class in an importable module"
+                )
+            with self._prediction_lock:
+                metadata, prompts = self._resolve_prediction(
+                    prompt, kwargs, validate=False
+                )
+                metadata["class"] = self.class_name
+                metadata["model_id"] = self.model_id
+            return benchmark(
+                metadata,
+                source=source,
+                preset=preset,
+                video_source=video_source,
+                modules=modules,
+                seed=seed,
+                save=save,
+                resume=resume,
+                verbose=verbose,
+                max_log_lines=max_log_lines,
+                log_interval=log_interval,
+                save_outputs=save_outputs,
+                device=device,
+                dtype=dtype,
+                device_map=device_map,
+                timeout=timeout,
+                allow_remote_code=allow_remote_code,
+                iterations=iterations,
+                warmup=warmup,
+                prompt=prompts,
+                **(
+                    {
+                        "target": target,
+                        "batch": batch,
+                        "workers": workers,
+                        "prefetch": prefetch,
+                        "stream": stream,
+                        "paths": paths,
+                    }
+                    if preset == "representative"
+                    else {}
+                ),
+            )
+        if timeout != 600 or allow_remote_code:
+            raise ValueError("timeout and allow_remote_code require runtime choices")
+        if preset == "representative":
+            from .._benchmark_performance import representative
+
+            return representative(
+                self,
+                source,
+                target=target,
+                prompt=(
+                    self.predict_config.get("prompt") if prompt is _UNSET else prompt
+                ),
+                iterations=iterations,
+                warmup=warmup,
+                batch=1 if batch is None else batch,
+                workers=1 if workers is None else workers,
+                prefetch=1 if prefetch is None else prefetch,
+                stream=(False, True) if stream is None else stream,
+                paths=paths,
+                modules=modules,
+                video_source=video_source,
+                seed=seed,
+                save=save,
+                resume=resume,
+                verbose=verbose,
+                max_log_lines=max_log_lines,
+                log_interval=log_interval,
+                save_outputs=save_outputs,
+                options=kwargs,
+            )
         if preset is not None:
             from .._benchmark import compatibility
 
@@ -664,58 +830,108 @@ class Detector(BaseModel):
             if prompt is not _UNSET:
                 options["prompt"] = prompt
             return compatibility(
-                self, source, video_source=video_source, modules=modules,
-                seed=seed, save=save, resume=resume, verbose=verbose,
-                preset=preset, iterations=iterations, warmup=warmup,
+                self,
+                source,
+                video_source=video_source,
+                modules=modules,
+                seed=seed,
+                save=save,
+                resume=resume,
+                verbose=verbose,
+                preset=preset,
+                iterations=iterations,
+                warmup=warmup,
                 options=options,
+                max_log_lines=max_log_lines,
+                log_interval=log_interval,
+                save_outputs=save_outputs,
             )
-        if video_source is not None or modules is not None or save is not None or resume:
+        if (
+            video_source is not None
+            or modules is not None
+            or save is not None
+            or resume
+        ):
             raise ValueError("Suite controls require preset='compatibility'")
         iterations = 20 if iterations is None else iterations
         warmup = 5 if warmup is None else warmup
         validators.validate_count(iterations, "iterations")
         validators.validate_count(warmup, "warmup", minimum=0)
-        if any(key in kwargs for key in ("stream", "batch", "workers", "prefetch", "vid_stride", "max_frames")):
-            raise ValueError("benchmark accepts inference options, not stream or sampling controls")
+        if any(
+            key in kwargs
+            for key in (
+                "stream",
+                "batch",
+                "workers",
+                "prefetch",
+                "vid_stride",
+                "max_frames",
+            )
+        ):
+            raise ValueError(
+                "benchmark accepts inference options, not stream or sampling controls"
+            )
 
         img = source if source is not None else PIL.Image.new("RGB", (640, 640))
         if hasattr(img, "__next__") or getattr(img, "is_stream", False):
-            raise ValueError("Materialize a finite benchmark source before calling benchmark")
+            raise ValueError(
+                "Materialize a finite benchmark source before calling benchmark"
+            )
 
         with self._prediction_lock:
             metadata, prompts = self._resolve_prediction(prompt, kwargs)
             pixel_backend = "opencv" if self.input_format == "bgr" else "pil"
-            images, _ = utils.resolve_images(img, stream=False, pixel_backend=pixel_backend)
+            images, _ = utils.resolve_images(
+                img, stream=False, pixel_backend=pixel_backend
+            )
             if not images:
                 raise ValueError("benchmark source must contain at least one image")
+            runtime_backend, synchronize = utils._benchmark_runtime(self.model)
             latencies = []
-            with self._isolated_prediction_state():
-                for _ in range(warmup):
-                    self._infer_batch(images, prompts, metadata)
-                for _ in range(iterations):
-                    from .._benchmark import _synchronize
-
-                    _synchronize(self)
-                    start = time.perf_counter()
-                    self._infer_batch(images, prompts, metadata)
-                    _synchronize(self)
-                    latencies.append(time.perf_counter() - start)
+            with (
+                _Progress(verbose, max_log_lines, log_interval) as progress,
+                self._isolated_prediction_state(),
+                _seeded(seed),
+                _capture(progress),
+            ):
+                progress.update(f"RUNNING latency {self.model_id} seed={seed}")
+                for sample in range(warmup + iterations):
+                    synchronize()
+                    start = time.perf_counter() if sample >= warmup else None
+                    try:
+                        self._infer_batch(images, prompts, metadata)
+                    finally:
+                        synchronize()
+                    if start is not None:
+                        latencies.append(time.perf_counter() - start)
+                        progress.update(
+                            f"iteration {sample - warmup + 1}/{iterations}: {latencies[-1] * 1000:.2f} ms"
+                        )
+                    else:
+                        progress.update(f"warmup {sample + 1}/{warmup}")
+                progress.update(f"COMPLETED latency {self.model_id} seed={seed}")
 
             average = statistics.mean(latencies)
             report = {
                 "model_id": self.model_id,
                 "backend": self.backend,
-                "device": self.device,
-                "dtype": self.dtype,
+                "runtime_backend": runtime_backend,
                 "image_size": f"{images[0].width}x{images[0].height}",
                 "iterations": iterations,
+                "seed": seed,
                 "warmup": warmup,
                 "latency_avg_ms": round(average * 1000, 2),
                 "latency_median_ms": round(statistics.median(latencies) * 1000, 2),
-                "latency_p95_ms": round(sorted(latencies)[math.ceil(0.95 * iterations) - 1] * 1000, 2),
+                "latency_p95_ms": round(
+                    sorted(latencies)[math.ceil(0.95 * iterations) - 1] * 1000, 2
+                ),
                 "fps": round(len(images) / average, 1) if average else 0.0,
                 "images_per_iteration": len(images),
-                "measurement_scope": "prepared-input pipeline per iteration; media resolution excluded",
+                "measurement_scope": "completed prepared-input pipeline per iteration; media resolution excluded",
+                "load_options": {
+                    key: utils.clone_value(metadata.get("model", {}).get(key))
+                    for key in ("device", "dtype", "device_map")
+                },
                 "throughput_unit": "images/second",
                 "predict_config": self._config_snapshot(metadata, prompts),
             }
@@ -756,14 +972,26 @@ class Detector(BaseModel):
         """
         yield self.forward
 
-    def _infer_batch(self, images: List[Any], prompt: Any, metadata: Dict[str, Any],
-                     offset: int = 0, frame_step: int = 1,
-                     prepared_images: Optional[List[Any]] = None,
-                     prediction_snapshot: Optional[Dict[str, Any]] = None,
-                     inference: Any = None) -> List[Detection]:
-        with self._prediction_lock, self._use_metadata(metadata), (
-            nullcontext(inference) if inference is not None else self._prediction_session(metadata)
-        ) as infer:
+    def _infer_batch(
+        self,
+        images: List[Any],
+        prompt: Any,
+        metadata: Dict[str, Any],
+        offset: int = 0,
+        frame_step: int = 1,
+        prepared_images: Optional[List[Any]] = None,
+        prediction_snapshot: Optional[Dict[str, Any]] = None,
+        inference: Any = None,
+    ) -> List[Detection]:
+        with (
+            self._prediction_lock,
+            self._use_metadata(metadata),
+            (
+                nullcontext(inference)
+                if inference is not None
+                else self._prediction_session(metadata)
+            ) as infer,
+        ):
             self._prepare_prediction(prompt)
             start = time.perf_counter()
             prepared = (
@@ -776,7 +1004,9 @@ class Detector(BaseModel):
             raw = list(infer(images=prepared, prompt=utils.clone_value(prompt)))
             elapsed = (time.perf_counter() - start) * 1000 / max(1, len(images))
             if len(raw) != len(images):
-                raise ValueError("forward() must return exactly one result per input image")
+                raise ValueError(
+                    "forward() must return exactly one result per input image"
+                )
 
             frames = []
             lat_ms = round(elapsed, 2)
@@ -789,7 +1019,9 @@ class Detector(BaseModel):
             )
             for index, (result, image) in enumerate(zip(raw, images)):
                 validators.validate_type(result, (dict, Detection), "forward result")
-                frame = self._pack_detection(result, image, offset + index * frame_step, lat_ms, fps_val)
+                frame = self._pack_detection(
+                    result, image, offset + index * frame_step, lat_ms, fps_val
+                )
                 config = _clone_flat(base_post)
                 if frame.metadata:
                     config.update(_clone_flat(frame.metadata))
@@ -804,30 +1036,61 @@ class Detector(BaseModel):
                 frames.append(frame)
             return frames
 
-    def _pack_detection(self, det: Any, image: Any, frame_index: int, lat_ms: float, fps_val: float) -> Detection:
+    def _pack_detection(
+        self, det: Any, image: Any, frame_index: int, lat_ms: float, fps_val: float
+    ) -> Detection:
         """Normalise one raw result (dict or Detection) into a fully-populated Detection."""
         np, media, outputs, preprocessing = _runtime_modules()
         is_lazy = isinstance(image, media.LazyImage)
-        img_path = str(image.path) if is_lazy else getattr(image, "path", getattr(image, "filename", None))
-        final_image = image if is_lazy else (media.LazyImage(img_path) if img_path is not None else image)
+        img_path = (
+            str(image.path)
+            if is_lazy
+            else getattr(image, "path", getattr(image, "filename", None))
+        )
+        final_image = (
+            image
+            if is_lazy
+            else (media.LazyImage(img_path) if img_path is not None else image)
+        )
         actual_idx = getattr(final_image, "frame_index", None)
         actual_idx = int(frame_index if actual_idx is None else actual_idx)
 
         raw_trace = getattr(image, "_preprocessing_trace", None)
         trace = preprocessing.get_trace(image) if raw_trace is not None else ()
         original_size = getattr(image, "_preprocessing_original_size", None)
-        if trace and original_size is not None and getattr(image, "path", None) is not None:
-            final_image = media.LazyImage(image.path, frame_index=getattr(image, "frame_index", None))
-        target_size = original_size if (trace and original_size is not None) else getattr(final_image, "size", None)
+        if (
+            trace
+            and original_size is not None
+            and getattr(image, "path", None) is not None
+        ):
+            final_image = media.LazyImage(
+                image.path, frame_index=getattr(image, "frame_index", None)
+            )
+        target_size = (
+            original_size
+            if (trace and original_size is not None)
+            else getattr(final_image, "size", None)
+        )
 
         if isinstance(det, dict):
-            b_list, s_list = det.get("boxes", []), det.get("scores", [1.0] * len(det.get("boxes", [])))
-            l_list, c_list = det.get("labels", ["object"] * len(b_list)), det.get("class_ids", range(len(b_list)))
+            b_list, s_list = det.get("boxes", []), det.get(
+                "scores", [1.0] * len(det.get("boxes", []))
+            )
+            l_list, c_list = det.get("labels", ["object"] * len(b_list)), det.get(
+                "class_ids", range(len(b_list))
+            )
             if trace:
                 b_list = preprocessing.restore_boxes(b_list, trace)
             det = outputs.build_detections(
                 [final_image],
-                [{"boxes": b_list, "scores": s_list, "labels": l_list, "class_ids": c_list}],
+                [
+                    {
+                        "boxes": b_list,
+                        "scores": s_list,
+                        "labels": l_list,
+                        "class_ids": c_list,
+                    }
+                ],
                 names=self.names,
             )[0]
             if trace:
@@ -841,8 +1104,12 @@ class Detector(BaseModel):
             det._fresh_output = False
             if det._owner is not None or not fresh_output:
                 det = det._clone()
-            det._source_path = str(img_path) if img_path is not None else det._source_path
-            det._image_size = target_size if target_size is not None else final_image.size
+            det._source_path = (
+                str(img_path) if img_path is not None else det._source_path
+            )
+            det._image_size = (
+                target_size if target_size is not None else final_image.size
+            )
             if det._source is not final_image:
                 det._source = final_image
                 det._source_id, _ = outputs._source(final_image, None)
@@ -857,19 +1124,39 @@ class Detector(BaseModel):
                         for i, b in enumerate(det._boxes_cache):
                             if b is not None:
                                 row = det._xyxy[i]
-                                b._box = (float(row[0]), float(row[1]), float(row[2]), float(row[3]))
+                                b._box = (
+                                    float(row[0]),
+                                    float(row[1]),
+                                    float(row[2]),
+                                    float(row[3]),
+                                )
                 det._mark_restored()
-        det._source_path = str(getattr(final_image, "path", getattr(final_image, "url", img_path))) if (img_path or hasattr(final_image, "url")) else None
+        det._source_path = (
+            str(getattr(final_image, "path", getattr(final_image, "url", img_path)))
+            if (img_path or hasattr(final_image, "url"))
+            else None
+        )
         det.metadata.update({"speed": {"inference": lat_ms, "fps": fps_val}})
         return det
 
-    def _resolve_prediction(self, prompt: Any, kwargs: Dict[str, Any], *, validate: bool = True, runtime: bool = True) -> Any:
+    def _resolve_prediction(
+        self,
+        prompt: Any,
+        kwargs: Dict[str, Any],
+        *,
+        validate: bool = True,
+        runtime: bool = True,
+    ) -> Any:
         base = utils.clone_value(dict(self._metadata))
         base.update(utils.clone_value(self.settings))
         saved = {k: v for k, v in self._predict_config.items() if k != "prompt"}
         base = utils.resolve_metadata(base, saved, runtime=True)
         resolved = utils.resolve_metadata(base, kwargs, runtime=runtime)
-        effective_prompt = utils.clone_value(self._predict_config["prompt"]) if prompt is _UNSET else self._normalize_prediction_prompt(prompt)
+        effective_prompt = (
+            utils.clone_value(self._predict_config["prompt"])
+            if prompt is _UNSET
+            else self._normalize_prediction_prompt(prompt)
+        )
         if validate:
             self._validate_prediction(resolved, effective_prompt)
         return resolved, effective_prompt
@@ -881,7 +1168,8 @@ class Detector(BaseModel):
         remembered = {"prompt": utils.clone_value(prompt)}
         for group in utils.runtime_groups(metadata):
             changed = {
-                k: utils.clone_value(v) for k, v in metadata[group].items()
+                k: utils.clone_value(v)
+                for k, v in metadata[group].items()
                 if not (k in defaults[group] and _values_match(v, defaults[group][k]))
             }
             if changed:
@@ -914,11 +1202,28 @@ class Detector(BaseModel):
                 if name in values:
                     value = values[name]
                     validators.validate_type(value, (int, float), name)
-                    if isinstance(value, bool) or not math.isfinite(value) or not 0 <= value <= 1:
-                        raise ValueError(f"{name} must be a finite number between 0 and 1")
-            for name in ("source", "verbose", "batch", "vid_stride", "max_frames", "native", "packed", "output_path"):
+                    if (
+                        isinstance(value, bool)
+                        or not math.isfinite(value)
+                        or not 0 <= value <= 1
+                    ):
+                        raise ValueError(
+                            f"{name} must be a finite number between 0 and 1"
+                        )
+            for name in (
+                "source",
+                "verbose",
+                "batch",
+                "vid_stride",
+                "max_frames",
+                "native",
+                "packed",
+                "output_path",
+            ):
                 if name in values:
-                    raise ValueError(f"{name} is an execution control, not a persistent inference option")
+                    raise ValueError(
+                        f"{name} is an execution control, not a persistent inference option"
+                    )
 
     def _snapshot_prediction_state(self) -> Dict[str, Any]:
         state = {"names": dict(self.names)}
@@ -930,7 +1235,9 @@ class Detector(BaseModel):
         for name, value in state.items():
             if name != "native_names":
                 setattr(self, name, copy(value))
-        if "native_names" in state and hasattr(getattr(self, "model", None), "set_classes"):
+        if "native_names" in state and hasattr(
+            getattr(self, "model", None), "set_classes"
+        ):
             native = state["native_names"]
             if dict(self.model.names) != native:
                 self.model.set_classes(list(native.values()))
@@ -944,10 +1251,14 @@ class Detector(BaseModel):
             try:
                 self._restore_prediction_state(state)
             except Exception as error:
-                raise RuntimeError("Failed to restore backend inference state") from error
+                raise RuntimeError(
+                    "Failed to restore backend inference state"
+                ) from error
 
     def _prepare_prediction(self, prompt: Any) -> None:
         """Resolve prompt vocabulary through the hook, without touching the native model."""
         hook = getattr(self, "prompt_hook", None)
         if hook is not None and getattr(hook, "class_labels", True):
-            self.names, _ = hook.prepare(prompt, names=getattr(self, "original_names", None))
+            self.names, _ = hook.prepare(
+                prompt, names=getattr(self, "original_names", None)
+            )

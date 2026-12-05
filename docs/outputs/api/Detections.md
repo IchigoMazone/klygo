@@ -80,7 +80,7 @@ cleaned_results.transform(
 ```python
 from klygo import models
 from klygo.models.detection import results as outputs
-model = models.load("yolov8n.pt")
+model = models.load("ultralytics/yolov8n")
 results = model.predict("images/", stream=False)
 results.drop(["unknown"])
 results.repredict(model, index=[0, 2], threshold=0.5)

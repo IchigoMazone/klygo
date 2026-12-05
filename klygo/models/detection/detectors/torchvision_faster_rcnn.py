@@ -1,6 +1,7 @@
 """Torchvision Faster R-CNN object detection."""
 
 from os import PathLike
+
 from typing import Any, Dict
 
 try:
@@ -33,11 +34,8 @@ class FasterRCNNDetect(Detector):
 
     def __init__(self, metadata: Dict[str, Any], **kwargs: Any) -> None:
         super().__init__(metadata=metadata, backend="Torchvision", **kwargs)
-        model_config = dict(self.metadata.get("model", {}))
-        device = model_config.get("device") or (
-            "cuda" if torch.cuda.is_available() else "cpu"
-        )
-        weights_source = model_config.get("weights", "DEFAULT")
+        options = self.metadata["model"]
+        weights_source = options.get("weights", "DEFAULT")
 
         constructor_options: Dict[str, Any] = {}
         local_weights = isinstance(weights_source, (str, PathLike)) and files.is_file(
@@ -55,19 +53,23 @@ class FasterRCNNDetect(Detector):
             self.model.load_state_dict(
                 torch.load(weights_source, map_location="cpu", weights_only=True)
             )
-        self.model = self.model.to(device).eval()
 
-        categories = FasterRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT.meta[
-            "categories"
-        ]
+        self.model.to(
+            device=options["device"],
+            dtype=(
+                getattr(torch, options["dtype"].removeprefix("torch."))
+                if isinstance(options["dtype"], str)
+                else options["dtype"]
+            ),
+        ).eval()
+
+        categories = FasterRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT.meta["categories"]
         self.names = {
             cid: name for cid, name in enumerate(categories) if name != "__background__"
         }
         self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
-        processor = Compose([
-            ToTensor(),
-        ])
+        processor = Compose([ToTensor()])
 
         self.transform_hook = TorchvisionTransform(processor=processor)
         self.input_hook = TorchvisionInput()

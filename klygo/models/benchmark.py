@@ -1,9 +1,7 @@
 """Sequential orchestration of the single-model benchmark API."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from collections.abc import Mapping
 import gc
-import logging
-from logging.handlers import RotatingFileHandler
 import multiprocessing
 import sys
 import tempfile
@@ -11,10 +9,22 @@ import time
 
 from klygo import files, validators
 from .base import BaseModel
+from ._benchmark_profiles import _profiles, _choices
 from ._benchmark import (
-    _LogStream, _Store, _digest, _environment, _plain, _seeded,
-    _validate_compatibility, _weights,
+    _Store,
+    _digest,
+    _environment,
+    _plain,
+    _seeded,
+    _seeds,
+    _validate_compatibility,
+    _validate_output_saving,
+    _weights,
+    _images,
+    _video,
 )
+
+from ._benchmark_logging import _Progress, _capture, _event_sink, _validate_logging
 
 __all__ = ["benchmark"]
 
@@ -28,8 +38,27 @@ def _candidates():
             result.append(name)
         else:
             for option in entry["option"]:
-                result.append(option if option.endswith(".pt") else name.replace("*", option))
+                result.append(option)
     return result
+
+
+def _representatives():
+    """Choose one explicit concrete checkpoint per registered library."""
+    return [
+        "ultralytics/yolov8n",
+        "huggingface/grounding-dino-tiny",
+        "torchvision/faster-rcnn-mobilenet-v3-large-fpn",
+        "detectron2/faster-rcnn-r50-fpn",
+        "mmdet/rtmdet-tiny",
+        "super-gradients/yolo-nas-s",
+        "rfdetr/nano",
+        "paddledetection/ppyoloe-plus-s-coco",
+        "tensorflow/ssd-mobilenet-v2-320-coco",
+        "keras-hub/dfine-nano-coco",
+        "keras-cv/yolo-v8-m-pascalvoc",
+        "torch/tiny-yolov2-voc",
+        "keras/tiny-yolov2-voc",
+    ]
 
 
 def _status(error):
@@ -53,87 +82,186 @@ def _run(model_source, loading, options, allow_remote_code):
     model = None
     phase = "load"
     locate = False
+    requested_map = None
     started = time.perf_counter()
     try:
         from .load import _resolve
 
-        metadata = (model_source._metadata if isinstance(model_source, BaseModel)
-                    else files.load(model_source, verbose=False)
-                    if files.is_file(model_source) and files.extension(model_source) == ".json"
-                    else _resolve(model_source) or {})
+        metadata = (
+            model_source._metadata
+            if isinstance(model_source, BaseModel)
+            else (
+                model_source
+                if isinstance(model_source, Mapping)
+                else (
+                    files.load(model_source, verbose=False)
+                    if files.is_file(model_source)
+                    and files.extension(model_source) == ".json"
+                    else _resolve(model_source) or {}
+                )
+            )
+        )
         locate = "LocateAnything" in str(metadata.get("class", ""))
-        remote = (locate or loading.get("model_trust_remote_code")
-                  or loading.get("model", {}).get("trust_remote_code")
-                  or metadata.get("model", {}).get("trust_remote_code"))
+        remote = (
+            locate
+            or loading.get("model_trust_remote_code")
+            or loading.get("model", {}).get("trust_remote_code")
+            or metadata.get("model", {}).get("trust_remote_code")
+        )
         if remote and not allow_remote_code:
-            return {"status": "SKIPPED_POLICY", "reason": "Remote model code requires allow_remote_code=True"}
+            return {
+                "status": "SKIPPED_POLICY",
+                "reason": "Remote model code requires allow_remote_code=True",
+            }
         if locate and allow_remote_code:
             loading = {**loading, "model_trust_remote_code": True}
+        requested_map = loading.get(
+            "device_map",
+            loading.get("model_device_map", loading.get("model", {}).get("device_map")),
+        )
+        if requested_map is not None:
+            from .load import _resolve_class
+
+            wrapper = _resolve_class(metadata.get("class", ""))
+            if not getattr(wrapper, "_supports_device_map", False):
+                return {
+                    "status": "UNSUPPORTED",
+                    "phase": "load",
+                    "reason": "This wrapper does not support device_map",
+                }
         with _seeded(options.get("seed", 42)):
             model = models.load(model_source, **loading)
+        load_seconds = time.perf_counter() - started
         phase = "benchmark"
         call_options = dict(options)
         report = model.benchmark(**call_options)
-        return {"status": "PASS" if report.get("passed", True) else "FAIL", "report": report,
-                "seconds": time.perf_counter() - started}
+        return {
+            "status": "PASS" if report.get("passed", True) else "FAIL",
+            "report": report,
+            "load_seconds": (
+                load_seconds if not isinstance(model_source, BaseModel) else None
+            ),
+            "seconds": time.perf_counter() - started,
+        }
     except Exception as error:
         status = _status(error)
-        if phase == "load" and locate and isinstance(error, RuntimeError) and (
-            "requires CUDA-enabled PyTorch" in str(error)
+        if (
+            phase == "load"
+            and locate
+            and isinstance(error, RuntimeError)
+            and ("requires CUDA-enabled PyTorch" in str(error))
         ):
             status = "SKIPPED_ENVIRONMENT"
-        if phase == "load" and locate and isinstance(error, ValueError) and (
-            "lacks bfloat16 support" in str(error)
+        if (
+            phase == "load"
+            and locate
+            and isinstance(error, ValueError)
+            and ("lacks bfloat16 support" in str(error))
+        ):
+            status = "UNSUPPORTED"
+        if (
+            phase == "load"
+            and requested_map is not None
+            and isinstance(error, ValueError)
+            and (
+                ("does not support" in str(error) and "device_map" in str(error))
+                or "_no_split_modules" in str(error)
+            )
         ):
             status = "UNSUPPORTED"
         if phase != "load" and status in {"SKIPPED_ENVIRONMENT", "SKIPPED_NOT_FOUND"}:
             status = "FAIL"
-        return {"status": status, "phase": phase, "error_type": type(error).__name__,
-                "reason": str(error), "seconds": time.perf_counter() - started}
+        return {
+            "status": status,
+            "phase": phase,
+            "error_type": type(error).__name__,
+            "reason": str(error),
+            "seconds": time.perf_counter() - started,
+        }
     finally:
         model = None
         gc.collect()
-        torch = sys.modules.get("torch")
-        if torch is not None and torch.cuda.is_available():
-            torch.cuda.empty_cache()
+        if not isinstance(model_source, BaseModel):
+            torch = sys.modules.get("torch")
+            if torch is not None and torch.cuda.is_initialized():
+                torch.cuda.empty_cache()
+            # Workers own their TensorFlow/Keras sessions; borrowed wrappers do not.
+            keras = sys.modules.get("keras")
+            if keras is not None:
+                keras.backend.clear_session()
+            paddle = sys.modules.get("paddle")
+            if paddle is not None and paddle.device.is_compiled_with_cuda():
+                paddle.device.cuda.empty_cache()
 
 
-def _worker(connection, model_source, loading, options, allow_remote_code, log_path):
-    logger = logging.getLogger("klygo.benchmark.worker")
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-    handler = RotatingFileHandler(log_path, maxBytes=5 * 1024 * 1024, backupCount=4,
-                                  encoding="utf-8")
-    logger.addHandler(handler)
+def _worker(connection, model_source, loading, options, allow_remote_code):
+    # Native libraries can bypass Python streams; suppress their file descriptors
+    # in the disposable worker while relaying Python output and cases through IPC.
+    import os
+
+    with open(os.devnull, "w") as quiet:
+        os.dup2(quiet.fileno(), 1)
+        os.dup2(quiet.fileno(), 2)
+
+    def send(message):
+        connection.send({"kind": "progress", "message": message})
+
     try:
-        with redirect_stdout(_LogStream(logger)), redirect_stderr(_LogStream(logger)):
-            connection.send(_run(model_source, loading, options, allow_remote_code))
+        with _event_sink(send):
+            progress = _Progress(False)
+            label = (
+                model_source.get("model_id")
+                or model_source.get("class")
+                or "custom-model"
+                if isinstance(model_source, Mapping)
+                else model_source
+            )
+            progress.update(f"LOADING {label}")
+            with _capture(progress):
+                outcome = _run(model_source, loading, options, allow_remote_code)
+            connection.send({"kind": "result", "outcome": outcome})
     finally:
         connection.close()
-        handler.close()
-        logger.removeHandler(handler)
 
 
-def _isolated(model_source, loading, options, allow_remote_code, timeout, log_path, progress):
+def _isolated(model_source, loading, options, allow_remote_code, timeout, progress):
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    process = context.Process(target=_worker, args=(sender, model_source, loading, options,
-                                                   allow_remote_code, str(log_path)))
+    process = context.Process(
+        target=_worker, args=(sender, model_source, loading, options, allow_remote_code)
+    )
     started = time.monotonic()
     process.start()
     sender.close()
     try:
         while True:
-            if receiver.poll(min(1, max(.01, timeout - (time.monotonic() - started)))):
-                try:
-                    return receiver.recv()
-                except EOFError:
-                    return {"status": "FAIL", "reason": "Benchmark worker exited without a result"}
             if time.monotonic() - started >= timeout:
-                return {"status": "TIMEOUT", "reason": f"Model job exceeded {timeout} seconds"}
+                return {
+                    "status": "TIMEOUT",
+                    "reason": f"Model job exceeded {timeout} seconds",
+                }
+            if receiver.poll(min(1, max(0.01, timeout - (time.monotonic() - started)))):
+                try:
+                    event = receiver.recv()
+                    if event["kind"] == "result":
+                        return event["outcome"]
+                    progress.update(event["message"])
+                    continue
+                except EOFError:
+                    return {
+                        "status": "FAIL",
+                        "reason": "Benchmark worker exited without a result",
+                    }
+            if time.monotonic() - started >= timeout:
+                return {
+                    "status": "TIMEOUT",
+                    "reason": f"Model job exceeded {timeout} seconds",
+                }
             if not process.is_alive():
-                return {"status": "FAIL", "reason": f"Benchmark worker exited with code {process.exitcode}"}
-            progress.update(f"{str(model_source)[:55]:55} running {time.monotonic() - started:.0f}s")
+                return {
+                    "status": "FAIL",
+                    "reason": f"Benchmark worker exited with code {process.exitcode}",
+                }
     finally:
         if process.is_alive():
             process.terminate()
@@ -156,48 +284,68 @@ def benchmark(
     save=None,
     resume=False,
     load_options=None,
+    device=None,
+    dtype=None,
+    device_map=None,
     allow_remote_code=False,
     timeout=600,
     verbose=True,
+    max_log_lines=50,
+    log_interval=1,
+    save_outputs=False,
     **kwargs,
 ):
-    """Load models sequentially and call each model's benchmark exactly once.
+    """Run each model/runtime configuration sequentially in an isolated worker.
 
     Parameters
     ----------
-    model_ids : sequence of str or BaseModel, optional
-        Concrete load names or already-loaded wrappers. None selects all concrete
-        registry candidates. Strings run in fresh spawned processes; loaded
+    model_ids : str, BaseModel, mapping or sequence, optional
+        Concrete load names, reloadable metadata mappings or loaded wrappers. None selects all concrete
+        registry candidates, or one model per library for representative. Strings and metadata run in fresh spawned processes; loaded
         wrappers run in the caller and cannot have a hard deadline.
     source : object, optional
         Finite images forwarded to the instance API.
-    preset : {"compatibility", None}, default="compatibility"
-        Instance benchmark preset. None selects existing latency measurement.
+    preset : {"compatibility", "representative", None}, default="compatibility"
+        Compatibility contracts, representative performance/mAP, or legacy latency.
+        Representative source=None loads the shared real COCO128 dataset.
     video_source : path-like, optional
         Exactly 32 video frames for compatibility.
     modules : sequence of str, optional
         Compatibility modules forwarded unchanged.
-    seed : int, default=42
-        One seed for model loading and compatibility execution.
+    seed : int or list of int, default=42
+        Seeds form combinations with runtime choices. Each seed has its own result.
     save : path-like, optional
-        Run directory containing aggregate and per-model checkpoints and logs.
+        Run directory containing JSON checkpoints and completion timestamps.
     resume : bool, default=False
         Resume matching checkpoints; successful jobs are reused.
     load_options : mapping, optional
         Per-load-name keyword mappings passed only to models.load.
+    device, dtype, device_map : object or list, optional
+        Common load-time runtime choices. Lists expand into combinations; non-null
+        device_map choices run once per dtype with device=None. Per-model
+        load_options replace these axes. Existing wrappers cannot be reconfigured.
     allow_remote_code : bool, default=False
         Explicitly opt into the pinned Locate Anything remote implementation.
     timeout : float, default=600
         Hard deadline in seconds per string model job, including loading.
     verbose : bool, default=True
-        Print a rolling progress line; worker logs rotate on disk.
+        Update a bounded live display once per second; no backend logs are saved.
+    max_log_lines : int, default=50
+        Maximum recent log lines retained in the live display.
+    log_interval : float, default=1
+        Display refresh interval in seconds; must be finite and positive.
+    save_outputs : bool, default=False
+        Save annotated compatibility outputs or representative case images.
+        Requires save. No input media copies are retained.
     **kwargs : object
-        Instance benchmark arguments, including iterations, warmup, and prompt.
+        Instance arguments, including iterations, warmup and prompt. Representative
+        also accepts target, batch, workers, prefetch, stream and paths. Scheduling
+        controls accept scalar/list values; paths defaults to raw/native/managed.
 
     Returns
     -------
     dict
-        Manifest, one outcome per model, counts, and coverage. Missing models,
+        Manifest, one outcome per model/runtime configuration, counts, and coverage. Missing models,
         optional dependencies, failures, OOM and timeouts remain visible.
 
     Raises
@@ -210,93 +358,221 @@ def benchmark(
     Notes
     -----
     This function contains no prediction or measurement implementation. In a
-    Python script, call it under an if __name__ == "__main__" guard. Level 2/3
-    application presets are reserved for future implementation.
+    Python script, call it under an if __name__ == "__main__" guard. The level-3
+    application preset is reserved for future implementation.
     """
-    if preset not in (None, "compatibility"):
-        raise ValueError("Supported presets are None and 'compatibility'")
+    _validate_logging(max_log_lines, log_interval)
+    _validate_output_saving(save_outputs, preset, modules, save)
+    seeds = _seeds(seed)
+    if preset not in (None, "compatibility", "representative"):
+        raise ValueError("Supported presets are None, compatibility and representative")
     validators.validate_type(timeout, (int, float), "timeout")
     if isinstance(timeout, bool) or not 0 < timeout < float("inf"):
         raise ValueError("timeout must be a finite positive number")
-    for name, value in (("resume", resume), ("verbose", verbose), ("allow_remote_code", allow_remote_code)):
+    for name, value in (
+        ("resume", resume),
+        ("verbose", verbose),
+        ("allow_remote_code", allow_remote_code),
+    ):
         validators.validate_type(value, bool, name)
     if resume and save is None:
         raise ValueError("resume requires a save directory")
     if model_ids is None:
-        model_ids = _candidates()
-    if isinstance(model_ids, (str, BaseModel)):
+        model_ids = _representatives() if preset == "representative" else _candidates()
+    if isinstance(model_ids, (str, BaseModel, Mapping)):
         model_ids = [model_ids]
     selected = list(model_ids)
     if not selected:
         raise ValueError("model_ids must not be empty")
     for item in selected:
-        validators.validate_type(item, (str, BaseModel), "model_ids entry")
-    names = [item.model_id if isinstance(item, BaseModel) else item for item in selected]
+        validators.validate_type(item, (str, BaseModel, Mapping), "model_ids entry")
+    names = [
+        (
+            item.model_id
+            if isinstance(item, BaseModel)
+            else (
+                str(item.get("model_id") or item.get("class") or "custom-model")
+                if isinstance(item, Mapping)
+                else item
+            )
+        )
+        for item in selected
+    ]
     if len(set(names)) != len(names):
         raise ValueError("model_ids must have unique names")
     loading = {} if load_options is None else dict(load_options)
     if set(loading) - set(names):
         raise ValueError("load_options keys must identify selected models")
+    common = dict(device=device, dtype=dtype, device_map=device_map)
+    for key, value in common.items():
+        _choices(value, key)
+    jobs = []
     for name, item in zip(names, selected):
-        if isinstance(item, BaseModel) and loading.get(name):
-            raise ValueError("load_options cannot reconfigure an already-loaded model")
-    options = dict(source=source, preset=preset, **kwargs)
-    if preset is not None:
-        options.update(video_source=video_source, modules=modules, seed=seed)
-        _validate_compatibility(options.get("iterations"), options.get("warmup"), seed, modules, options)
+        if isinstance(item, BaseModel):
+            if loading.get(name) or any(value is not None for value in common.values()):
+                raise ValueError(
+                    "Runtime choices cannot reconfigure an already-loaded model; pass its load ID instead"
+                )
+            profiles = [
+                ({key: item.metadata.get("model", {}).get(key) for key in common}, {})
+            ]
+        else:
+            profiles = _profiles(loading.get(name, {}), common)
+        for runtime, load_kwargs in profiles:
+            for run_seed in seeds:
+                identity = {"runtime": runtime, "seed": run_seed}
+                job_id = (
+                    name
+                    if len(profiles) * len(seeds) == 1
+                    else f"{name}@{_digest(identity)[:16]}"
+                )
+                jobs.append((job_id, name, item, runtime, load_kwargs, run_seed))
+    options = dict(source=source, preset=preset, save_outputs=save_outputs, **kwargs)
+    data_identity = None
+    if preset == "compatibility":
+        options.update(video_source=video_source, modules=modules)
+        _validate_compatibility(
+            options.get("iterations"), options.get("warmup"), seeds[0], modules, options
+        )
+    elif preset == "representative":
+        from ._benchmark_performance import validate
+        from ._benchmark_data import worker_data
+
+        validate(
+            options.get("iterations"),
+            options.get("warmup"),
+            1 if options.get("batch") is None else options["batch"],
+            1 if options.get("workers") is None else options["workers"],
+            1 if options.get("prefetch") is None else options["prefetch"],
+            (False, True) if options.get("stream") is None else options["stream"],
+            options.get("paths"),
+            modules,
+            video_source,
+        )
+        source, target, data_identity = worker_data(source, options.get("target"))
+        options.update(source=source, target=target)
     elif video_source is not None or modules is not None:
-        raise ValueError("video_source and modules require compatibility")
+        raise ValueError("video_source and modules require a suite preset")
     # Iterator consumption would give different models different workloads.
     if hasattr(source, "__next__") or getattr(source, "is_stream", False):
         raise ValueError("Multi-model benchmark requires a reusable finite source")
-    manifest = {"models": _plain(names, content=True), "loading": _plain(loading, content=True),
-                "options": _plain(options, content=True),
-                "loaded_models": {name: {"metadata": _plain(item._metadata.to_dict(), content=True),
-                                         "settings": _plain(getattr(item, "predict_config", {})),
-                                         "weights": _weights(item)}
-                                  for name, item in zip(names, selected) if isinstance(item, BaseModel)},
-                "allow_remote_code": allow_remote_code, "timeout": timeout,
-                "environment": _environment()}
+    if preset == "compatibility":
+        # Reject invalid workloads before allocating any model or accelerator.
+        _images(source)
+        _video(video_source)
+    manifest = {
+        "models": _plain(names, content=True),
+        "loading": _plain(loading, content=True),
+        "seeds": seeds,
+        "specs": {
+            name: _plain(dict(item), content=True)
+            for name, item in zip(names, selected)
+            if isinstance(item, Mapping)
+        },
+        "jobs": [
+            {
+                "id": key,
+                "model_id": name,
+                "runtime": _plain(runtime),
+                "seed": run_seed,
+                "loading": _plain(parameters, content=True),
+            }
+            for key, name, _, runtime, parameters, run_seed in jobs
+        ],
+        "options": _plain(options, content=True),
+        "data": data_identity,
+        "loaded_models": {
+            name: {
+                "metadata": _plain(item._metadata.to_dict(), content=True),
+                "settings": _plain(getattr(item, "predict_config", {})),
+                "weights": _weights(item),
+            }
+            for name, item in zip(names, selected)
+            if isinstance(item, BaseModel)
+        },
+        "allow_remote_code": allow_remote_code,
+        "timeout": timeout,
+        "environment": _environment(),
+    }
     with tempfile.TemporaryDirectory(prefix="klygo-models-benchmark-") as temporary:
         root = files.path(save if save is not None else temporary)
-        store = _Store(root, manifest, resume, verbose)
+        store = _Store(root, manifest, resume, verbose, max_log_lines, log_interval)
         try:
-            for name, model_source in zip(names, selected):
-                previous = next((r for r in store.report["cases"] if r["id"] == name), None)
+            for job_id, name, model_source, runtime, load_kwargs, run_seed in jobs:
+                previous = next(
+                    (r for r in store.report["cases"] if r["id"] == job_id), None
+                )
                 if previous and previous["status"] == "PASS":
                     continue
-                folder = root / "models" / _digest(name)[:16]
+                folder = root / "models" / _digest(job_id)[:16]
                 files.mkdir(folder)
-                call_options = dict(options)
+                call_options = dict(
+                    options,
+                    seed=run_seed,
+                    verbose=False,
+                    max_log_lines=max_log_lines,
+                    log_interval=log_interval,
+                )
                 if preset is not None:
                     call_options.update(save=folder, resume=resume, verbose=False)
-                load_kwargs = dict(loading.get(name, {}))
-                if name in ("locate-anything", "nvidia/LocateAnything-3B") and allow_remote_code:
-                    load_kwargs["model_trust_remote_code"] = True
-                record = {"id": name, "status": "RUNNING"}
+                record = {
+                    "id": job_id,
+                    "model_id": name,
+                    "runtime": _plain(runtime),
+                    "seed": run_seed,
+                    "status": "RUNNING",
+                }
                 store.report.update(complete=False, passed=False)
-                store.report["cases"] = [r for r in store.report["cases"] if r["id"] != name] + [record]
+                store.report["cases"] = [
+                    r for r in store.report["cases"] if r["id"] != job_id
+                ] + [record]
                 store.flush()
+                store.progress.update(
+                    f"LOADING {name} seed={run_seed} {_plain(runtime)}"
+                )
                 try:
                     if isinstance(model_source, BaseModel):
-                        outcome = _run(model_source, load_kwargs, call_options, allow_remote_code)
+                        with (
+                            _event_sink(store.progress.update),
+                            _capture(store.progress),
+                        ):
+                            outcome = _run(
+                                model_source,
+                                load_kwargs,
+                                call_options,
+                                allow_remote_code,
+                            )
                     else:
-                        outcome = _isolated(model_source, load_kwargs, call_options, allow_remote_code,
-                                            timeout, folder / "worker.log", store.progress)
+                        outcome = _isolated(
+                            model_source,
+                            load_kwargs,
+                            call_options,
+                            allow_remote_code,
+                            timeout,
+                            store.progress,
+                        )
                     record.update(outcome)
                 except BaseException:
                     record["status"] = "INTERRUPTED"
                     raise
                 finally:
                     store.flush()
-                store.logger.info("%s %s", record["status"], name)
-                store.progress.update(f"{name[:55]:55} {record['status']:24}")
+                store.progress.update(
+                    f"{record['status']} {name} seed={run_seed} {_plain(runtime)} {record.get('reason', '')}"
+                )
             store.report["complete"] = True
-            store.report["passed"] = all(r["status"] == "PASS" for r in store.report["cases"])
-            store.report["coverage"] = {"candidates": len(selected),
-                                        "passed": store.report["counts"].get("PASS", 0)}
+            store.report["passed"] = all(
+                r["status"] == "PASS" for r in store.report["cases"]
+            )
+            store.report["coverage"] = {
+                "candidates": len(selected),
+                "runs": len(jobs),
+                "passed": store.report["counts"].get("PASS", 0),
+            }
             store.flush()
-            files.save(root / "summary.json", store.report, overwrite=True, verbose=False)
+            files.save(
+                root / "summary.json", store.report, overwrite=True, verbose=False
+            )
             return store.report
         finally:
             store.close()

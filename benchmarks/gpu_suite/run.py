@@ -52,24 +52,24 @@ def _resolve_torch_dtype(dtype_arg: str):
 def build(key, args):
     req_dtype = _resolve_torch_dtype(getattr(args, "dtype", "auto"))
     if key in ("yolo", "yolo11", "yolo26", "yolo-world"):
-        name = {"yolo": "yolov8n.pt", "yolo11": "yolo11n.pt", "yolo26": "yolo26n.pt",
-                "yolo-world": "yolov8s-worldv2.pt"}[key]
+        name = {"yolo": "ultralytics/yolov8n", "yolo11": "ultralytics/yolo11n", "yolo26": "ultralytics/yolo26n",
+                "yolo-world": "ultralytics/yolov8s-worldv2"}[key]
         use_half = (req_dtype == torch.float16) and str(args.device).startswith("cuda")
         detector = models.load(name, device=args.device, imgsz=args.imgsz,
-                               half=use_half, threshold=0.25, iou=0.7, model_stream=False)
+                               dtype=req_dtype, threshold=0.25, iou=0.7, model_stream=False)
         prompt = ["person", "bus", "car"] if key == "yolo-world" else None
         if prompt:
             detector.model.set_classes(prompt)
             detector.names = dict(detector.model.names)
         return detector, prompt
     if key.startswith("grounding-dino"):
-        name = "grounding-dino-base" if key.endswith("base") else "grounding-dino-tiny"
+        name = "huggingface/grounding-dino-base" if key.endswith("base") else "huggingface/grounding-dino-tiny"
         detector = models.load(name, size={"shortest_edge": args.imgsz, "longest_edge": args.imgsz*2})
         target_dtype = req_dtype or torch.float32
         detector.model.to(device=args.device, dtype=target_dtype).eval()
         return detector, ["person", "bus", "car"]
     if key == "faster-rcnn":
-        detector = models.load("fasterrcnn_mobilenet_v3_large_fpn", device=args.device, threshold=0.25)
+        detector = models.load("torchvision/faster-rcnn-mobilenet-v3-large-fpn", device=args.device, threshold=0.25)
         # Keep the declared resize policy equal in raw/native/managed execution.
         detector.model.transform.min_size = (args.imgsz,)
         detector.model.transform.max_size = args.imgsz*2
@@ -82,11 +82,11 @@ def build(key, args):
             keras.mixed_precision.set_global_policy(
                 "float16" if req_dtype == torch.float16 else ("bfloat16" if req_dtype == torch.bfloat16 else "float32")
             )
-        return models.load("dfine_nano_coco", device=args.device, threshold=0.25, iou=0.5), None
+        return models.load("keras-hub/dfine-nano-coco", device=args.device, threshold=0.25, iou=0.5), None
     if not args.allow_remote_code:
         raise PermissionError("LocateAnything requires --allow-remote-code for its pinned NVIDIA checkpoint")
-    detector = models.load("locate-anything", model_trust_remote_code=True,
-                           model_device=args.device, model_torch_dtype=req_dtype or torch.float16,
+    detector = models.load("huggingface/locate-anything-3b", model_trust_remote_code=True,
+                           device=args.device, dtype=req_dtype or torch.float16,
                            generation_mode="fast", max_new_tokens=512)
     return detector, ["person"]
 
@@ -94,6 +94,14 @@ def build(key, args):
 def sync(device):
     if str(device).startswith("cuda"):
         torch.cuda.synchronize(device)
+
+
+def model_parameter(detector):
+    """Read the benchmarked Torch/Keras-Torch module directly."""
+    raw_model = detector.model
+    if hasattr(raw_model, "predictor"):
+        raw_model = raw_model.model
+    return next(raw_model.parameters())
 
 
 def execution_state(detector, key):
@@ -112,9 +120,9 @@ def execution_state(detector, key):
             raise RuntimeError("Predictor device and executing parameter device disagree")
         return {"device": device, "dtype": str(parameter.dtype),
                 "source": "detector.model.predictor.model.model.parameters",
-                "wrapper_device": str(detector.device)}
-    return {"device": str(detector.device), "dtype": str(detector.dtype),
-            "source": "detector runtime", "wrapper_device": str(detector.device)}
+                "wrapper_device": str(model_parameter(detector).device)}
+    return {"device": str(model_parameter(detector).device), "dtype": str(model_parameter(detector).dtype),
+            "source": "native model parameters", "wrapper_device": str(model_parameter(detector).device)}
 
 
 def numpy(value):
@@ -136,7 +144,7 @@ def raw(detector, key, images, prompt):
             text_threshold=0.3, target_sizes=[image.size[::-1] for image in images])
     if key == "faster-rcnn":
         from torchvision.transforms.functional import pil_to_tensor
-        tensors = [(pil_to_tensor(image.convert("RGB")).float() / 255.0).to(device=detector.device, dtype=detector.dtype) for image in images]
+        tensors = [(pil_to_tensor(image.convert("RGB")).float() / 255.0).to(device=model_parameter(detector).device, dtype=model_parameter(detector).dtype) for image in images]
         predictions = detector.model(tensors)
         result = []
         for item in predictions:
@@ -409,9 +417,9 @@ def run_model(args):
         sync(args.device)
         report["load_seconds"] = time.perf_counter()-started
         report["prompt"] = prompt
-        report["actual_model_dtype"] = str(detector.dtype)
-        report["actual_model_device"] = str(detector.device)
-        report["device_at_factory_return"] = str(detector.device)
+        report["actual_model_dtype"] = str(model_parameter(detector).dtype)
+        report["actual_model_device"] = str(model_parameter(detector).device)
+        report["device_at_factory_return"] = str(model_parameter(detector).device)
         report["detector_class"] = type(detector).__module__+"."+type(detector).__qualname__
         report["weights_revision"] = getattr(getattr(detector.model,"config",None),"_commit_hash",None)
         report["runner_sha256"] = files.hash(__file__)
@@ -450,7 +458,7 @@ def run_model(args):
         packs = [images] if video else [images]*args.iterations
         cases = {mode:{"mode":mode,"status":"ok","runs":[],"parity":[]} for mode in active}
         references = {}
-        print(f"Loaded {args.model}: {report['load_seconds']:.2f}s, dtype={detector.dtype}",flush=True)
+        print(f"Loaded {args.model}: {report['load_seconds']:.2f}s, dtype={model_parameter(detector).dtype}",flush=True)
         report["warmup_execution_states"] = {}
         for mode in active:
             measure(detector,args.model,prompt,mode,packs,args,video)

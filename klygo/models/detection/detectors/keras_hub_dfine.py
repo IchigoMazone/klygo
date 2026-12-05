@@ -1,5 +1,6 @@
 """KerasHub D-FINE COCO detection with model-owned preprocessing and decoding."""
 
+from contextlib import nullcontext
 from typing import Any, Dict
 
 try:
@@ -26,22 +27,32 @@ class DFineDetect(_KerasImageDetector):
 
     def __init__(self, metadata: Dict[str, Any], **kwargs: Any) -> None:
         super().__init__(metadata=metadata, backend="Keras", **kwargs)
-        self._keras = keras
-        config = dict(self.metadata.get("model", {}))
-        device = config.get("device")
-        if device is not None and self._keras.backend.backend() != "torch":
-            raise ValueError("D-FINE device overrides require the Keras Torch engine")
-        self.model = keras_hub.models.DFineObjectDetector.from_preset(
-            config.get("weights") or self.model_id
-        )
-        if device is not None:
-            self.model.to(device)
-        if self.model.num_classes != 80:
-            raise ValueError("D-FINE COCO presets must have exactly 80 classes")
 
+        self._keras = keras
+        options = self.metadata["model"]
+        engine = keras.backend.backend()
+        if engine not in ("torch", "tensorflow"):
+            raise ValueError(
+                "Select KERAS_BACKEND=torch or tensorflow before importing Keras"
+            )
+
+        scope = (
+            keras.device(str(options["device"]).replace("cuda", "gpu", 1))
+            if engine == "tensorflow" and options["device"] is not None
+            else nullcontext()
+        )
+        with scope:
+            self.model = keras_hub.models.DFineObjectDetector.from_preset(
+                options.get("weights") or self.model_id, dtype=options["dtype"]
+            )
+        if engine == "torch":
+            self.model.to(options["device"])
         self.names = dict(enumerate(COCO))
         self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
-        self.transform_hook = ProcessorTransform(processor=self.model.preprocess_samples)
+        self.transform_hook = ProcessorTransform(
+            processor=self.model.preprocess_samples
+        )
+
         self.input_hook = KerasImageInput()
         self.output_hook = KerasDetectionOutput()

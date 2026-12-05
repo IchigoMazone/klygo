@@ -59,7 +59,7 @@ print("Remembered configuration:", detector.predict_config)
 print("Original result context:", first[0].metadata)
 print("Second result context:", second[0].metadata)
 print("Packed output:", packed.is_packed, packed.total_objects)
-print("Device / dtype:", detector.device, detector.dtype)
+print("Requested runtime configuration:", detector.metadata["model"])
 report = detector.benchmark(
     image,
     threshold=0.8,

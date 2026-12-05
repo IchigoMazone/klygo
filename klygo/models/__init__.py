@@ -16,7 +16,7 @@ Public API (10 functions, 2 base classes, 3 submodules):
         7. get_backend(...)    Inspect the active backend configuration.
 
     Benchmark orchestration (`benchmark.py`):
-        8. benchmark(...)      Delegate resumable jobs to the single-model API.
+        8. benchmark(...)      Run compatibility checks or latency across loaded models.
 
     Schema & metadata (`metadata.py`):
         9. metadata(...)       Build a structured model parameter schema.
@@ -36,8 +36,8 @@ utils.suppress_ai_warnings()
 
 from . import base
 from . import errors
-from .base import BaseModel
 from .benchmark import benchmark
+from .base import BaseModel
 from .detection.base import Detector
 from .load import load, export, configure, get_backend
 from .metadata import details, flags, metadata, priority
@@ -45,8 +45,7 @@ from .utils import suppress_warnings
 
 __all__ = [
     "base", "BaseModel", "Detector",
-    "benchmark",
-    "load", "export", "configure", "get_backend",
+    "benchmark", "load", "export", "configure", "get_backend",
     "metadata", "priority", "details", "flags",
     "errors", "utils", "suppress_warnings",
 ]

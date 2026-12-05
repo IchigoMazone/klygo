@@ -5,6 +5,8 @@ import importlib
 
 _CLASS_MODULES = {
     "Detector": "base",
+    "SuperGradientsYOLONASDetect": "detectors.super_gradients_yolo_nas",
+    "RFDETRDetect": "detectors.roboflow_rf_detr",
     "TorchTinyYOLOV2Detect": "detectors.torch_tiny_yolov2",
     "KerasTinyYOLOV2Detect": "detectors.keras_tiny_yolov2",
     "Florence2Detect": "detectors.huggingface_florence2",

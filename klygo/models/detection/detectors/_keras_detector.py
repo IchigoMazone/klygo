@@ -1,7 +1,7 @@
 """Shared batching and result restoration for Keras image detectors."""
 
 from collections import defaultdict
-from math import isfinite
+
 
 from ..base import Detector
 from ..functional import source_size
@@ -21,9 +21,6 @@ class _KerasImageDetector(Detector):
         self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
         post = dict(self.metadata.get("post", {}))
         threshold, iou = float(post.get("threshold", 0.25)), float(post.get("iou", 0.5))
-        if not all(isfinite(value) and 0 <= value <= 1 for value in (threshold, iou)):
-            raise ValueError("threshold and iou must be finite values between 0 and 1")
-
         batches = defaultdict(list)
         for index, image in enumerate(images):
             batches[source_size(image)].append((index, image))
@@ -31,21 +28,24 @@ class _KerasImageDetector(Detector):
         frames = [None] * len(images)
         native_batches = []
         metadata = {"threshold": threshold, "iou": iou, "prompt": prompt}
-        decoder = self.model.prediction_decoder
-        previous = decoder.confidence_threshold, decoder.iou_threshold
+        decoder = None if native else self.model.prediction_decoder
+        if decoder is not None:
+            previous = decoder.confidence_threshold, decoder.iou_threshold
         try:
-            decoder.confidence_threshold, decoder.iou_threshold = threshold, iou
+            if decoder is not None:
+                decoder.confidence_threshold, decoder.iou_threshold = threshold, iou
             with self.input_hook.inference_context(self.model):
                 for size, batch in batches.items():
                     indices, batch_images = zip(*batch)
                     inputs = self.input_hook(batch_images)
                     prepared, converter = self._prepare_inputs(inputs)
                     predictions = self.model(prepared, training=False, **kwargs)
-                    decoded = (
-                        predictions
-                        if native
-                        else self.model.decode_predictions(predictions, prepared)
-                    )
+                    if native:
+                        native_batches.append(
+                            self.output_hook(batch_images, predictions, native=True)
+                        )
+                        continue
+                    decoded = self.model.decode_predictions(predictions, prepared)
                     output = self.output_hook(
                         batch_images,
                         decoded,
@@ -60,9 +60,6 @@ class _KerasImageDetector(Detector):
                         image_sizes=[size] * len(batch),
                         image_converter=converter,
                     )
-                    if native:
-                        native_batches.append(output)
-                        continue
                     for index, image, frame in zip(
                         indices, batch_images, output, strict=True
                     ):
@@ -72,7 +69,8 @@ class _KerasImageDetector(Detector):
                             frame._identity = (frame.source_id, index)
                         frames[index] = frame
         finally:
-            decoder.confidence_threshold, decoder.iou_threshold = previous
+            if decoder is not None:
+                decoder.confidence_threshold, decoder.iou_threshold = previous
 
         if native:
             return native_batches[0] if len(native_batches) == 1 else native_batches

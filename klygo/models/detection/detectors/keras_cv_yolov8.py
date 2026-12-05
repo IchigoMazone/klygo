@@ -1,5 +1,6 @@
 """KerasCV YOLOv8-M Pascal VOC detector, separate from Ultralytics YOLO."""
 
+from contextlib import nullcontext
 from typing import Any
 
 try:
@@ -26,7 +27,7 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
     Parameters
     ----------
     metadata : dict
-        Pascal VOC preset, input image size and optional Torch device. Resize
+        Pascal VOC preset, input image size and optional native device. Resize
         uses stretching; the output hook restores original pixel coordinates.
     **kwargs : object
         Additional Detector initialization options.
@@ -34,23 +35,30 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
 
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="Keras", **kwargs)
-        self._keras = keras
-        options = dict(self.metadata["model"])
-        device = options.get("device")
-        if device is not None and keras.backend.backend() != "torch":
-            raise ValueError("KerasCV device overrides require the Keras Torch engine")
 
-        self.model = keras_cv.models.YOLOV8Detector.from_preset(
-            options.get("weights") or self.model_id,
-            bounding_box_format="xyxy",
-            load_weights=options["load_weights"],
-        )
-        if device is not None:
-            self.model.to(device)
-        if self.model.num_classes != len(PASCAL_VOC):
+        self._keras = keras
+        options = self.metadata["model"]
+        engine = keras.backend.backend()
+
+        if engine not in ("torch", "tensorflow"):
             raise ValueError(
-                "The KerasCV YOLOv8 Pascal VOC preset must have 20 classes"
+                "Select KERAS_BACKEND=torch or tensorflow before importing Keras"
             )
+
+        scope = (
+            keras.device(str(options["device"]).replace("cuda", "gpu", 1))
+            if engine == "tensorflow" and options["device"] is not None
+            else nullcontext()
+        )
+        with scope:
+            self.model = keras_cv.models.YOLOV8Detector.from_preset(
+                options.get("weights") or self.model_id,
+                bounding_box_format="xyxy",
+                load_weights=options["load_weights"],
+                dtype=options["dtype"],
+            )
+        if engine == "torch":
+            self.model.to(options["device"])
 
         self.names = dict(enumerate(PASCAL_VOC))
         self.input_hook = KerasImageInput()
@@ -59,9 +67,9 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
         self.output_hook = KerasDetectionOutput()
 
         image_size = options["image_size"]
-        processor = keras.Sequential([
-            keras.layers.Resizing(*image_size, data_format="channels_last")
-        ])
+        processor = keras.Sequential(
+            [keras.layers.Resizing(*image_size, data_format="channels_last")]
+        )
 
         self.transform_hook = KerasImageTransform(
             image_size=image_size, processor=processor

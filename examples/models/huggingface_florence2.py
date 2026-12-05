@@ -12,8 +12,17 @@ from klygo import models
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", help="Input image or video")
+    placement = parser.add_mutually_exclusive_group()
+    placement.add_argument("--device")
+    placement.add_argument("--device-map")
+    parser.add_argument("--dtype", default=None)
     args = parser.parse_args()
-    detector = models.load("florence-2-base")
+    detector = models.load(
+        "huggingface/florence-2-base",
+        device=args.device,
+        dtype=args.dtype,
+        device_map=args.device_map,
+    )
     result = detector.predict(args.source, verbose=False)
     print(detector.model_id, len(result), result.total_objects)
 

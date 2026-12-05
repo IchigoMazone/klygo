@@ -1,5 +1,6 @@
 """Tiny YOLOv2 VOC architecture implemented exclusively with keras.layers."""
 
+from contextlib import nullcontext
 from typing import Any
 
 import numpy as np
@@ -47,47 +48,116 @@ class TinyYOLOV2(keras.Model):
             trainable=False,
         )
 
-        self.model = keras.Sequential([
-            layers.Conv2D(16, 3, padding="same", use_bias=False, name="conv_0"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_0"),
-            layers.LeakyReLU(negative_slope=0.1),
-            layers.MaxPooling2D(2, strides=2),
-
-            layers.Conv2D(32, 3, padding="same", use_bias=False, name="conv_1"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_1"),
-            layers.LeakyReLU(negative_slope=0.1),
-            layers.MaxPooling2D(2, strides=2),
-
-            layers.Conv2D(64, 3, padding="same", use_bias=False, name="conv_2"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_2"),
-            layers.LeakyReLU(negative_slope=0.1),
-            layers.MaxPooling2D(2, strides=2),
-
-            layers.Conv2D(128, 3, padding="same", use_bias=False, name="conv_3"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_3"),
-            layers.LeakyReLU(negative_slope=0.1),
-            layers.MaxPooling2D(2, strides=2),
-
-            layers.Conv2D(256, 3, padding="same", use_bias=False, name="conv_4"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_4"),
-            layers.LeakyReLU(negative_slope=0.1),
-            layers.MaxPooling2D(2, strides=2),
-
-            layers.Conv2D(512, 3, padding="same", use_bias=False, name="conv_5"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_5"),
-            layers.LeakyReLU(negative_slope=0.1),
-            layers.MaxPooling2D(2, strides=1, padding="same"),
-
-            layers.Conv2D(1024, 3, padding="same", use_bias=False, name="conv_6"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_6"),
-            layers.LeakyReLU(negative_slope=0.1),
-
-            layers.Conv2D(1024, 3, padding="same", use_bias=False, name="conv_7"),
-            layers.BatchNormalization(epsilon=1e-5, momentum=0.9, name="bn_7"),
-            layers.LeakyReLU(negative_slope=0.1),
-
-            layers.Conv2D(125, 1, name="region_logits"),
-        ], name="features")
+        self.model = keras.Sequential(
+            [
+                layers.Conv2D(
+                    16,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_0",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_0", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.MaxPooling2D(2, strides=2, dtype=self.dtype_policy),
+                layers.Conv2D(
+                    32,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_1",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_1", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.MaxPooling2D(2, strides=2, dtype=self.dtype_policy),
+                layers.Conv2D(
+                    64,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_2",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_2", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.MaxPooling2D(2, strides=2, dtype=self.dtype_policy),
+                layers.Conv2D(
+                    128,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_3",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_3", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.MaxPooling2D(2, strides=2, dtype=self.dtype_policy),
+                layers.Conv2D(
+                    256,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_4",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_4", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.MaxPooling2D(2, strides=2, dtype=self.dtype_policy),
+                layers.Conv2D(
+                    512,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_5",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_5", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.MaxPooling2D(
+                    2, strides=1, padding="same", dtype=self.dtype_policy
+                ),
+                layers.Conv2D(
+                    1024,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_6",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_6", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.Conv2D(
+                    1024,
+                    3,
+                    padding="same",
+                    use_bias=False,
+                    name="conv_7",
+                    dtype=self.dtype_policy,
+                ),
+                layers.BatchNormalization(
+                    epsilon=1e-5, momentum=0.9, name="bn_7", dtype=self.dtype_policy
+                ),
+                layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
+                layers.Conv2D(125, 1, name="region_logits", dtype=self.dtype_policy),
+            ],
+            name="features",
+        )
 
     def build(self, input_shape):
         self.model.build(input_shape)
@@ -105,23 +175,32 @@ class TinyYOLOV2(keras.Model):
         grid_y = ops.cumsum(cells, axis=1) - 1
 
         # Box centers
-        centers = ops.stack([
-            (ops.sigmoid(x[..., 0]) + grid_x[..., None]) / width,
-            (ops.sigmoid(x[..., 1]) + grid_y[..., None]) / height,
-        ], axis=-1)
+        centers = ops.stack(
+            [
+                (ops.sigmoid(x[..., 0]) + grid_x[..., None]) / width,
+                (ops.sigmoid(x[..., 1]) + grid_y[..., None]) / height,
+            ],
+            axis=-1,
+        )
 
         # Box sizes
         sizes = ops.exp(ops.clip(x[..., 2:4], -20, 20)) * self.anchors
-        sizes = ops.stack([
-            sizes[..., 0] / width,
-            sizes[..., 1] / height,
-        ], axis=-1)
+        sizes = ops.stack(
+            [
+                sizes[..., 0] / width,
+                sizes[..., 1] / height,
+            ],
+            axis=-1,
+        )
 
         # Bounding boxes (xyxy)
-        boxes = ops.concatenate([
-            centers - sizes / 2,
-            centers + sizes / 2,
-        ], axis=-1)
+        boxes = ops.concatenate(
+            [
+                centers - sizes / 2,
+                centers + sizes / 2,
+            ],
+            axis=-1,
+        )
 
         # Class scores
         scores = ops.sigmoid(x[..., 4:5]) * ops.softmax(x[..., 5:], axis=-1)
@@ -152,6 +231,11 @@ class KerasTinyYOLOV2Detect(Detector):
         super().__init__(metadata=metadata, backend="Keras", **kwargs)
 
         options = self.metadata["model"]
+        engine = keras.backend.backend()
+        if engine not in ("torch", "tensorflow"):
+            raise ValueError(
+                "Select KERAS_BACKEND=torch or tensorflow before importing Keras"
+            )
         size = options["image_size"]
 
         if (
@@ -162,25 +246,29 @@ class KerasTinyYOLOV2Detect(Detector):
         ):
             raise ValueError("image_size must be a positive multiple of 32")
 
-        device = options["device"]
-        if device is not None and keras.backend.backend() != "torch":
-            raise ValueError("device overrides require the Keras Torch engine")
+        scope = (
+            keras.device(str(options["device"]).replace("cuda", "gpu", 1))
+            if engine == "tensorflow" and options["device"] is not None
+            else nullcontext()
+        )
+        with scope:
+            self.model = TinyYOLOV2(
+                options["anchors"], name="tiny_yolov2_voc", dtype=options["dtype"]
+            )
+            self.model.build((None, None, None, 3))
 
-        self.model = TinyYOLOV2(options["anchors"], name="tiny_yolov2_voc")
-        self.model.build((None, None, None, 3))
-
-        if options["weights"] is not None:
-            self.model.load_weights(options["weights"])
-
-        if device is not None:
-            self.model.to(device)
+            if options["weights"] is not None:
+                self.model.load_weights(options["weights"])
+        if engine == "torch":
+            self.model.to(options["device"])
 
         self.names = dict(enumerate(PASCAL_VOC))
-
-        processor = keras.Sequential([
-            keras.layers.Resizing(size, size, data_format="channels_last"),
-            keras.layers.Rescaling(1.0 / 255),
-        ])
+        processor = keras.Sequential(
+            [
+                keras.layers.Resizing(size, size, data_format="channels_last"),
+                keras.layers.Rescaling(1.0 / 255),
+            ]
+        )
 
         self.transform_hook = KerasImageBatchTransform(processor=processor)
         self.input_hook = KerasImageInput()

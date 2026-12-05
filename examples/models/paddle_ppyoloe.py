@@ -1,4 +1,4 @@
-"""Run the pretrained paddle-ppyoloe-plus-s-coco model through Klygo."""
+"""Run the pretrained paddledetection/ppyoloe-plus-s-coco model through Klygo."""
 
 import argparse
 import sys
@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--threshold", type=float, default=0.25)
     args = parser.parse_args()
-    detector = models.load("paddle-ppyoloe-plus-s-coco", device=args.device)
+    detector = models.load("paddledetection/ppyoloe-plus-s-coco", device=args.device)
     results = detector.predict(args.source, threshold=args.threshold, verbose=False)
     print(detector.model_id, len(results), results.total_objects)
 

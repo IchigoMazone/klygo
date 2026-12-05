@@ -52,6 +52,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+rfdetr = [
+    "rfdetr>=1.13,<1.14",
+]
 locate-anything = [
     "torch>=2.7,<3.0",
     "transformers==4.57.1",
@@ -63,6 +66,7 @@ locate-anything = [
     "timm>=1.0.11",
 ]
 keras = [
+    "torch>=2.7,<3.0",
     "keras>=3.8,<4.0",
 ]
 florence2 = [
@@ -85,9 +89,11 @@ torchvision = [
     "torchvision>=0.22,<1.0",
 ]
 keras-hub = [
+    "torch>=2.7,<3.0",
     "keras-hub",
 ]
 keras-cv = [
+    "torch>=2.7,<3.0",
     "keras-cv>=0.9,<0.10",
 ]
 gpu-outputs = [

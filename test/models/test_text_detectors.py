@@ -75,7 +75,7 @@ class TestGroundingDino(unittest.TestCase):
         metadata = {"model_id": "fake-dino", "backend": "Hugging Face",
                     "flags": {"model": False, "processor": True, "post": True},
                     "priority": {"post": ["threshold", "text_threshold"]},
-                    "model": {"torch_dtype": "float32"}, "processor": {},
+                    "model": {"weights": None, "device": None, "dtype": "float32", "device_map": None}, "processor": {},
                     "post": {"threshold": .25, "text_threshold": .3}}
         with patch.object(grounding_dino.AutoProcessor, "from_pretrained", return_value=self.processor), patch.object(grounding_dino.AutoModelForZeroShotObjectDetection, "from_pretrained", return_value=self.native):
             self.model = grounding_dino.GroundingDinoDetect(metadata)
@@ -156,7 +156,7 @@ class TestGroundingDino(unittest.TestCase):
             "model_id": "architecture-id",
             "flags": {"model": False, "processor": True, "post": True},
             "priority": {"model": ["weights"]},
-            "model": {"weights": "compatible-weights"},
+            "model": {"weights": "compatible-weights", "device": None, "dtype": None, "device_map": None},
             "processor": {},
             "post": {"threshold": .25, "text_threshold": .3},
         }
@@ -181,6 +181,8 @@ class TestGroundingDino(unittest.TestCase):
         model_loader.assert_called_once_with(
             "compatible-weights",
             config=architecture,
+            dtype=None,
+            device_map=None,
         )
         detector(Image.new("RGB", (8, 8)), prompt="object", verbose=False)
         self.assertNotIn("weights", detector.model.last_inputs)
@@ -188,7 +190,7 @@ class TestGroundingDino(unittest.TestCase):
 
 class TestLocateAnything(unittest.TestCase):
     def metadata(self, consent=True):
-        entry = deepcopy(files.load("klygo/models/models.json", verbose=False)["locate-anything"])
+        entry = deepcopy(files.load("klygo/models/models.json", verbose=False)["huggingface/locate-anything-3b"])
         entry["model"]["trust_remote_code"] = consent
         return entry
 
@@ -236,6 +238,9 @@ class TestLocateAnything(unittest.TestCase):
     def test_pinned_loader_and_real_output_schema(self):
         model = self.make_model()
         self.assertEqual(self.loader.call_args.kwargs["revision"], "c32291ca5e996f5a7a485845b4f57a233936bba0")
+        self.assertIsNone(self.loader.call_args.kwargs["dtype"])
+        self.assertIsNone(self.loader.call_args.kwargs["device_map"])
+        self.assertNotIn("torch_dtype", self.loader.call_args.kwargs)
         image = Image.new("RGB", (200, 100))
         result = model(image, prompt=["person", "car"], verbose=False)[0]
         self.assertEqual(result.boxes, [(20., 20., 140., 80.)] * 2)
@@ -289,13 +294,17 @@ class TestLocateAnything(unittest.TestCase):
             return_value=True,
         ):
             loaded = models.load(
-                "locate-anything",
+                "huggingface/locate-anything-3b",
+                dtype="float16",
                 device_map="auto",
                 model_trust_remote_code=True,
             )
 
         self.assertIsInstance(loaded, LocateAnythingDetect)
+        self.assertEqual(self.loader.call_args.kwargs["dtype"], "float16")
+        self.assertNotIn("torch_dtype", self.loader.call_args.kwargs)
         self.assertEqual(self.loader.call_args.kwargs["device_map"], "auto")
+        self.assertEqual(loaded.metadata.model.dtype, "float16")
         self.assertFalse(hasattr(self.native, "requested_device"))
 
     def test_empty_malformed_coordinates_and_options(self):

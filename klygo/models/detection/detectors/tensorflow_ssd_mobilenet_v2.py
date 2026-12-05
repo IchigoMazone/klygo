@@ -1,5 +1,7 @@
 """TensorFlow SSD MobileNet V2 320x320 COCO17 detector."""
 
+from contextlib import nullcontext
+
 from typing import Any
 import tempfile
 
@@ -13,7 +15,12 @@ except ImportError as exc:
 from ..base import Detector
 from klygo import archive, files
 from .._labels import COCO_CATEGORY_NAMES
-from ..hooks import ClassPrompt, TFDetectionTransform, TFDetectionInput, TFDetectionOutput
+from ..hooks import (
+    ClassPrompt,
+    TFDetectionTransform,
+    TFDetectionInput,
+    TFDetectionOutput,
+)
 from ..functional import source_size
 
 __all__ = ["TensorFlowSSDMobileNetV2Detect"]
@@ -53,7 +60,7 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
 
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="TensorFlow", **kwargs)
-        options = dict(self.metadata["model"])
+        options = self.metadata["model"]
         directory = options["directory"]
         if directory is None:
             cache = files.path(options["cache_dir"])
@@ -77,7 +84,16 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
                         if not files.is_file(directory / "saved_model.pb"):
                             raise
 
-        self.model = tf.saved_model.load(str(directory))
+        scope = (
+            nullcontext()
+            if options["device"] is None
+            else tf.device(str(options["device"]).replace("cuda", "gpu", 1))
+        )
+        loading_options = (
+            {} if options["dtype"] is None else {"dtype": options["dtype"]}
+        )
+        with scope:
+            self.model = tf.saved_model.load(str(directory), **loading_options)
         self.signature = self.model.signatures[options["signature"]]
         positional, keywords = self.signature.structured_input_signature
         if positional or len(keywords) != 1:
@@ -87,17 +103,19 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
         name, spec = next(iter(keywords.items()))
         if spec.dtype != tf.uint8 or spec.shape.rank != 4 or spec.shape[-1] != 3:
             raise ValueError("SavedModel signature must accept NHWC uint8 RGB images")
-        names = (
-            options["names"] if options["names"] is not None else COCO_CATEGORY_NAMES
-        )
-        self.names = {int(cid): str(label) for cid, label in names.items()}
+        self.names = dict(COCO_CATEGORY_NAMES)
         processor = None
         height, width = spec.shape[1:3]
         if height is not None and width is not None:
-            processor = tf.keras.Sequential([
-                tf.keras.layers.Resizing(height, width, data_format="channels_last"),
-                tf.keras.layers.Lambda(tf.keras.ops.round),
-            ])
+            processor = tf.keras.Sequential(
+                [
+                    tf.keras.layers.Resizing(
+                        height, width, data_format="channels_last"
+                    ),
+                    tf.keras.layers.Lambda(tf.keras.ops.round),
+                ]
+            )
+
         # Round resized pixels before uint8 packing; the graph owns normalization.
         self.transform_hook = TFDetectionTransform(processor=processor)
         self.input_hook = TFDetectionInput(spec=spec, input_name=name)
@@ -109,8 +127,16 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
         """Call the exported signature without altering its native output dictionary."""
         kwargs.pop("verbose", None)
         self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
-        inputs = self.input_hook(self.transform_hook(images))
-        predictions = self.signature(**inputs, **kwargs)
+        scope = (
+            nullcontext()
+            if self.metadata["model"]["device"] is None
+            else tf.device(
+                str(self.metadata["model"]["device"]).replace("cuda", "gpu", 1)
+            )
+        )
+        with scope:
+            inputs = self.input_hook(self.transform_hook(images))
+            predictions = self.signature(**inputs, **kwargs)
 
         return self.output_hook(
             images,

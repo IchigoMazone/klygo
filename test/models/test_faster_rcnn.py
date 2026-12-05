@@ -43,7 +43,7 @@ class TestFasterRCNN(unittest.TestCase):
             return_value=native,
         ) as constructor:
             detector = models.load(
-                "torchvision/fasterrcnn_mobilenet_v3_large_fpn",
+                "torchvision/faster-rcnn-mobilenet-v3-large-fpn",
                 device="cpu",
                 model_weights=None,
                 threshold=0.5,
@@ -58,13 +58,13 @@ class TestFasterRCNN(unittest.TestCase):
         self.assertIsInstance(result, outputs.Detections)
         self.assertEqual(result[0].labels, ["person", "bicycle"])
         self.assertEqual(result[0].class_ids, [1, 2])
-        self.assertEqual(str(detector.device), "cpu")
+        self.assertEqual(str(next(detector.model.parameters()).device), "cpu")
 
     def test_short_and_provider_names_resolve_to_the_same_model(self):
         from klygo.models.load import _resolve
 
-        short = _resolve("fasterrcnn_mobilenet_v3_large_fpn")
-        qualified = _resolve("torchvision/fasterrcnn_mobilenet_v3_large_fpn")
+        short = _resolve('torchvision/faster-rcnn-mobilenet-v3-large-fpn')
+        qualified = _resolve("torchvision/faster-rcnn-mobilenet-v3-large-fpn")
         self.assertEqual(short["model_id"], "fasterrcnn_mobilenet_v3_large_fpn")
         self.assertEqual(qualified, short)
 

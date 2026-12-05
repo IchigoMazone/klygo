@@ -1,0 +1,173 @@
+"""Live display, bounded backend output and progress before worker completion."""
+
+from contextlib import redirect_stdout
+import io
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+from klygo import files, models
+from klygo.models._benchmark import _Store
+from klygo.models._benchmark_logging import _Progress, _capture, _event_sink
+from test.models import test_benchmark as fixtures
+
+orchestrator = fixtures.orchestrator
+
+
+class TestProgress(unittest.TestCase):
+    def test_more_than_5000_lines_update_one_notebook_display(self):
+        handle = Mock()
+        with (
+            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.display.DisplayHandle", return_value=handle),
+        ):
+            progress = _Progress(True)
+            try:
+                for i in range(6001):
+                    progress.update(f"backend line {i} <unsafe>")
+                self.assertEqual(len(progress.lines), 50)
+            finally:
+                progress.close()
+        handle.display.assert_called_once()
+        self.assertLessEqual(handle.update.call_count, 4)
+        rendered = handle.update.call_args.args[0].data
+        self.assertIn("backend line 6000 &lt;unsafe&gt;", rendered)
+        self.assertNotIn("backend line 0 ", rendered)
+
+    def test_heartbeat_occurs_before_case_finishes(self):
+        handle = Mock()
+        tick = threading.Event()
+        handle.update.side_effect = lambda value: tick.set()
+        with (
+            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.display.DisplayHandle", return_value=handle),
+        ):
+            progress = _Progress(True)
+            try:
+                progress.update("RUNNING long case")
+                tick.clear()
+                self.assertTrue(
+                    tick.wait(2.5), "No timed refresh while the case was running"
+                )
+            finally:
+                progress.close()
+
+    def test_terminal_does_not_append_per_event_and_quiet_is_silent(self):
+        output = io.StringIO()
+        with redirect_stdout(output), patch("IPython.get_ipython", return_value=None):
+            progress = _Progress(True)
+            for i in range(6001):
+                progress.update(f"event {i}")
+            progress.close()
+            self.assertEqual(output.getvalue().count("\n"), 1)
+            output.seek(0)
+            output.truncate()
+            quiet = _Progress(False)
+            quiet.update("invisible")
+            quiet.close()
+        self.assertEqual(output.getvalue(), "")
+
+    def test_worker_sink_receives_events_with_local_display_disabled(self):
+        messages = []
+        with _event_sink(messages.append):
+            progress = _Progress(False)
+            with _capture(progress):
+                print("backend output")
+                print("last fragment", end="")
+            progress.update("PASS case")
+            progress.close()
+        self.assertEqual(messages, ["backend output", "last fragment", "PASS case"])
+
+    def test_large_backend_write_stays_bounded(self):
+        with (
+            patch("IPython.get_ipython", return_value=None),
+            redirect_stdout(io.StringIO()),
+        ):
+            progress = _Progress(True)
+            try:
+                with _capture(progress):
+                    print("x" * 200000, end="")
+                self.assertLessEqual(len(progress.lines), 50)
+                self.assertTrue(all(len(line) <= 2048 for line in progress.lines))
+            finally:
+                progress.close()
+
+    def test_disk_log_only_marks_completed_runs(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = _Store(root, {}, False, False)
+            store.case("sample", lambda: print("private backend output"))
+            store.report["complete"] = True
+            store.close()
+            log = files.load(files.path(root) / "completion.log", verbose=False)
+            self.assertEqual(len(log.splitlines()), 1)
+            self.assertIn("COMPLETED", log)
+            self.assertNotIn("private backend output", log)
+            self.assertFalse(files.exists(files.path(root) / "events.log"))
+            self.assertFalse(files.exists(files.path(root) / "worker.log"))
+        with tempfile.TemporaryDirectory() as root:
+            store = _Store(root, {}, False, False)
+            store.close()
+            self.assertFalse(files.exists(files.path(root) / "completion.log"))
+
+
+class TestWorkerProgress(unittest.TestCase):
+    setUp = fixtures.TestBenchmark.setUp
+
+    # Reuse media fixtures, not the parent's test methods.
+    def test_worker_emits_case_before_final_result(self):
+        metadata = self.model._metadata.to_dict()
+        metadata["class"] = "test.models.test_benchmark.BenchmarkDetector"
+        metadata["details"] = {
+            "name": "Fixture",
+            "task": "Object-Detection",
+            "backend": "Custom",
+            "library": "test",
+        }
+        with tempfile.TemporaryDirectory() as root:
+            config = files.path(root) / "model.json"
+            files.save(config, metadata, verbose=False)
+            events = []
+            progress = Mock()
+            progress.update.side_effect = lambda text: events.append(
+                (time.monotonic(), text)
+            )
+            report = orchestrator._isolated(
+                str(config),
+                {},
+                {
+                    "source": self.images,
+                    "video_source": self.video,
+                    "preset": "compatibility",
+                    "modules": ["modes"],
+                    "verbose": False,
+                },
+                False,
+                30,
+                progress,
+            )
+            finished = time.monotonic()
+            self.assertEqual(report["status"], "PASS", report)
+            self.assertTrue(any("LOADING" in text for _, text in events), events)
+            self.assertTrue(any("RUNNING modes/" in text for _, text in events), events)
+            self.assertTrue(any("PASS" in text for _, text in events), events)
+            self.assertTrue(all(timestamp < finished for timestamp, _ in events))
+
+    def test_borrowed_model_is_not_closed_or_reconfigured(self):
+        with patch("gc.collect"), patch("klygo.models.load", return_value=self.model):
+            result = models.benchmark(
+                [self.model],
+                source=self.images,
+                video_source=self.video,
+                modules=["modes"],
+                verbose=False,
+            )
+        self.assertTrue(result["passed"])
+        self.assertIsNotNone(self.model.predict(self.images[0], verbose=False))
+
+    def test_real_inputs_are_required(self):
+        with self.assertRaisesRegex(ValueError, "16 supplied real images"):
+            self.model.benchmark(preset="compatibility", verbose=False)
+        with self.assertRaisesRegex(ValueError, "real video"):
+            self.model.benchmark(self.images, preset="compatibility", verbose=False)

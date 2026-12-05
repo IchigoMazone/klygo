@@ -188,6 +188,7 @@ Install only the frameworks and capabilities your workflow needs:
 | **Native Keras** (`Tiny YOLOv2`) | `pip install "klygo[keras]"` | `uv add "klygo[keras]"` | `uv pip install "klygo[keras]"` |
 | **Florence-2** | `pip install "klygo[florence2]"` | `uv add "klygo[florence2]"` | `uv pip install "klygo[florence2]"` |
 | **Locate Anything** (pinned dependencies) | `pip install "klygo[locate-anything]"` | `uv add "klygo[locate-anything]"` | `uv pip install "klygo[locate-anything]"` |
+| **RF-DETR** (Roboflow detection variants) | `pip install "klygo[rfdetr]"` | `uv add "klygo[rfdetr]"` | `uv pip install "klygo[rfdetr]"` |
 | **CuPy CUDA Acceleration (Metrics / Outputs)** | `pip install "klygo[gpu-outputs]"` | `uv add "klygo[gpu-outputs]"` | `uv pip install "klygo[gpu-outputs]"` |
 | **7z Archive Support** | `pip install "klygo[py7zr]"` | `uv add "klygo[py7zr]"` | `uv pip install "klygo[py7zr]"` |
 | **RAR Archive Support** | `pip install "klygo[rarfile]"` | `uv add "klygo[rarfile]"` | `uv pip install "klygo[rarfile]"` |
@@ -195,8 +196,9 @@ Install only the frameworks and capabilities your workflow needs:
 `klygo[models]` does not include every optional backend. Detectron2, MMDetection,
 TensorFlow and PaddleDetection need their upstream runtimes; follow the
 [backend installation guide](docs/models/execution/additional-backends.md).
-For Keras, set `os.environ["KERAS_BACKEND"]` to `"torch"`, `"tensorflow"` or `"jax"`
-before importing Keras, and install the selected engine.
+For built-in Keras detectors, set `os.environ["KERAS_BACKEND"]` to `"torch"`
+or `"tensorflow"` before importing Keras. Install TensorFlow separately when
+selecting that backend; the Keras extras include Torch.
 
 ---
 
@@ -220,7 +222,7 @@ transform = preprocessing.compose(
 processed = transform(img)
 
 # 3. Run multi-backend detector (automatically restores coordinates via affine trace)
-detector = models.load("yolo11n.pt", threshold=0.35)
+detector = models.load("ultralytics/yolo11n", threshold=0.35)
 detections = detector.predict(processed)
 
 # 4. Apply backend-neutral postprocessing pipeline
@@ -244,19 +246,19 @@ Use the same managed prediction interface across the registered model families:
 from klygo import models
 
 # Ultralytics YOLOv8 / YOLO11 (supports streaming video)
-yolo = models.load("yolo11n.pt")
+yolo = models.load("ultralytics/yolo11n")
 stream_preds = yolo.predict("traffic.mp4", stream=True)
 
 # Open-Vocabulary YOLO-World v2 (dynamic text prompting)
-yolo_world = models.load("yolov8s-worldv2.pt")
+yolo_world = models.load("ultralytics/yolov8s-worldv2")
 world_preds = yolo_world.predict("crowd.jpg", prompt=["helmet", "safety vest", "backpack"])
 
 # Hugging Face Grounding DINO (zero-shot text-guided detection)
-dino = models.load("grounding-dino-tiny")
+dino = models.load("huggingface/grounding-dino-tiny")
 dino_preds = dino.predict("kitchen.jpg", prompt=["ceramic mug", "wooden cutting board"])
 
 # Torchvision Faster R-CNN (two-stage detector)
-rcnn = models.load("fasterrcnn_mobilenet_v3_large_fpn")
+rcnn = models.load("torchvision/faster-rcnn-mobilenet-v3-large-fpn")
 rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 ```
 
@@ -264,21 +266,23 @@ rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 
 | Family | Representative `models.load()` name |
 | --- | --- |
-| Ultralytics YOLO | `yolo11n.pt` (also YOLOv8 and YOLO26 variants) |
-| Ultralytics YOLO-World | `yolov8s-worldv2.pt` |
-| Hugging Face Grounding DINO | `grounding-dino-tiny` |
-| Hugging Face Locate Anything | `locate-anything` |
-| Hugging Face Florence-2 | `florence-2-base` |
-| Torchvision Faster R-CNN | `fasterrcnn_mobilenet_v3_large_fpn` |
-| Detectron2 Faster R-CNN | `detectron2-faster-rcnn-r50-fpn` |
-| MMDetection RTMDet | `mmdet-rtmdet-tiny` |
-| TensorFlow SSD MobileNet V2 | `tf-ssd-mobilenet-v2-320-coco` |
-| PaddleDetection PP-YOLOE+ | `paddle-ppyoloe-plus-s-coco` |
-| KerasHub D-FINE | `dfine_nano_coco` |
-| KerasHub RetinaNet | `retinanet_resnet50_fpn_coco` |
-| KerasCV YOLOv8 | `yolo_v8_m_pascalvoc` |
-| Native PyTorch Tiny YOLOv2 | `torch-tiny-yolov2-voc` |
-| Native Keras Tiny YOLOv2 | `keras-tiny-yolov2-voc` |
+| Ultralytics YOLO | `ultralytics/yolo11n` (also YOLOv8 and YOLO26 variants) |
+| Ultralytics YOLO-World | `ultralytics/yolov8s-worldv2` |
+| Hugging Face Grounding DINO | `huggingface/grounding-dino-tiny` |
+| Hugging Face Locate Anything | `huggingface/locate-anything-3b` |
+| Hugging Face Florence-2 | `huggingface/florence-2-base` |
+| Torchvision Faster R-CNN | `torchvision/faster-rcnn-mobilenet-v3-large-fpn` |
+| Detectron2 Faster R-CNN | `detectron2/faster-rcnn-r50-fpn` |
+| MMDetection RTMDet | `mmdet/rtmdet-tiny` |
+| TensorFlow SSD MobileNet V2 | `tensorflow/ssd-mobilenet-v2-320-coco` |
+| PaddleDetection PP-YOLOE+ | `paddledetection/ppyoloe-plus-s-coco` |
+| KerasHub D-FINE | `keras-hub/dfine-nano-coco` |
+| KerasHub RetinaNet | `keras-hub/retinanet-resnet50-fpn-coco` |
+| KerasCV YOLOv8 | `keras-cv/yolo-v8-m-pascalvoc` |
+| SuperGradients YOLO-NAS | `super-gradients/yolo-nas-s` (also `-m`, `-l`) |
+| Roboflow RF-DETR | `rfdetr/nano` (also `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`) |
+| Native PyTorch Tiny YOLOv2 | `torch/tiny-yolov2-voc` |
+| Native Keras Tiny YOLOv2 | `keras/tiny-yolov2-voc` |
 
 The native Tiny YOLOv2 entries build random weights by default and require
 compatible trained checkpoints for useful predictions. Locate Anything requires
@@ -291,7 +295,7 @@ CUDA and its pinned dependency extra. See the [additional backend setup](docs/mo
 ```python
 from klygo import models
 
-yolo = models.load("yolo11n.pt")
+yolo = models.load("ultralytics/yolo11n")
 results = yolo.predict("street.jpg", prompt=" CAR . TRAFFIC LIGHT . ")
 assert yolo.names == {2: "car", 9: "traffic light"}
 # yolo.original_names retains the complete native class vocabulary.
@@ -299,7 +303,7 @@ selected = results.copy().keep(["car"])
 
 raw = yolo.predict("street.jpg", native=True)  # Original upstream return object.
 
-dino = models.load("grounding-dino-tiny")
+dino = models.load("huggingface/grounding-dino-tiny")
 results = dino.predict("street.jpg", prompt=[" CAT . ", "cat", "DOG"])
 assert dino.names == {0: "cat", 1: "dog"}
 ```

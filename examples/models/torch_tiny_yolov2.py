@@ -16,7 +16,7 @@ def main():
         "--weights", required=True, help="Compatible trained checkpoint"
     )
     args = parser.parse_args()
-    detector = models.load("torch-tiny-yolov2-voc", weights=args.weights)
+    detector = models.load("torch/tiny-yolov2-voc", weights=args.weights)
     result = detector.predict(args.source, verbose=False)
     print(detector.model_id, len(result), result.total_objects)
 

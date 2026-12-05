@@ -13,38 +13,119 @@ class DemoDetector(models.Detector):
     """Exercise benchmark contracts without downloading a checkpoint."""
 
     def __init__(self, name="demo"):
-        super().__init__(metadata={
-            "model_id": name, "flags": {"model": False, "post": True},
-            "priority": {"post": ["threshold"]},
-            "model": {}, "post": {"threshold": .25},
-        }, backend="Custom")
+        super().__init__(
+            metadata={
+                "model_id": name,
+                "flags": {"model": False, "post": True},
+                "priority": {"post": ["threshold"]},
+                "model": {},
+                "post": {"threshold": 0.25},
+            },
+            backend="Custom",
+        )
 
     def forward(self, images, prompt=None, native=False, **kwargs):
-        records = [{"boxes": [], "scores": [], "labels": [], "class_ids": []}
-                   for _ in images]
+        records = [
+            {"boxes": [], "scores": [], "labels": [], "class_ids": []} for _ in images
+        ]
         return records if native else outputs.build_detections(images, records)
 
 
-def main():
+def main(
+    source="artifacts/benchmark_inputs/images_16",
+    video_source="artifacts/benchmark_inputs/video_32f.mp4",
+):
+    # Optional real-backend level 2: installation and checkpoint download required.
+    run_representative = False
+    if run_representative:
+        report = models.benchmark(
+            ["ultralytics/yolov8n"],
+            preset="representative",
+            source=None,
+            device=["cpu"],
+            dtype=["float32"],
+            device_map=[None],
+            batch=[1, 4],
+            workers=[0, 1],
+            prefetch=[0, 1],
+            stream=[False, True],
+            seed=[42, 123],
+            save="artifacts/benchmarks/representative-example",
+            max_log_lines=30,
+            log_interval=0.5,
+        )
+        print("Representative coverage:", report["coverage"])
     detector = DemoDetector()
     latency = detector.benchmark(iterations=2, warmup=0)
     print("Prepared-input images/second:", latency["fps"])
+    if not files.exists(source) or not files.exists(video_source):
+        print("Supply 16 real images and a real 32-frame video to run compatibility.")
+        print("Usage: python examples/models/benchmark.py <images_16> <video_32f>")
+        return
     with tempfile.TemporaryDirectory() as workspace:
         root = files.path(workspace)
-        single = detector.benchmark(preset="compatibility", save=root / "single", verbose=False)
+        single = detector.benchmark(
+            source=source,
+            video_source=video_source,
+            preset="compatibility",
+            save=root / "single",
+            save_outputs=False,  # Enable to retain annotated image/video results.
+            verbose=True,
+        )
         print("Single-model cases:", single["counts"])
         suite = models.benchmark(
-            [detector, DemoDetector("second")], preset="compatibility",
-            modules=["modes", "outputs", "cleanup"], save=root / "suite", verbose=False,
+            [detector, DemoDetector("second")],
+            source=source,
+            video_source=video_source,
+            preset="compatibility",
+            modules=["modes", "outputs", "cleanup"],
+            save=root / "suite",
+            verbose=True,
+            max_log_lines=30,
+            log_interval=0.5,
         )
         print("Multi-model outcomes:", suite["counts"])
         resumed = models.benchmark(
-            [detector, DemoDetector("second")], preset="compatibility",
-            modules=["modes", "outputs", "cleanup"], save=root / "suite",
-            resume=True, verbose=False,
+            [detector, DemoDetector("second")],
+            source=source,
+            video_source=video_source,
+            preset="compatibility",
+            modules=["modes", "outputs", "cleanup"],
+            save=root / "suite",
+            resume=True,
+            verbose=True,
         )
         print("Resumed coverage:", resumed["coverage"])
 
+        # Enable after installing the real backends and checking available hardware.
+        run_runtime_sweep = False
+        if run_runtime_sweep:
+            grid = models.benchmark(
+                ["ultralytics/yolov8n", "huggingface/grounding-dino-tiny"],
+                source=source,
+                video_source=video_source,
+                device=["cpu", "cuda:0"],
+                dtype=["float32", "float16"],
+                device_map=[None, "auto"],
+                seed=[42, 123],
+                max_log_lines=30,
+                log_interval=0.5,
+                save=root / "runtime-grid",
+            )
+            for case in grid["cases"]:
+                print(case["model_id"], case["runtime"], case["status"])
+            loaded = models.load("ultralytics/yolov8n", device="cpu", dtype="float32")
+            instance_grid = loaded.benchmark(
+                source=source,
+                video_source=video_source,
+                preset="compatibility",
+                device=["cpu", "cuda:0"],
+                dtype=["float32", "float16"],
+                device_map=[None],
+                save=root / "instance-grid",
+            )
+            print("Instance runtime outcomes:", instance_grid["counts"])
+
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:])

@@ -7,7 +7,11 @@ import PIL.Image
 
 try:
     import torch
-    from transformers import AutoConfig, AutoModelForZeroShotObjectDetection, AutoProcessor
+    from transformers import (
+        AutoConfig,
+        AutoModelForZeroShotObjectDetection,
+        AutoProcessor,
+    )
 except ImportError as exc:
     raise ImportError(
         "Grounding DINO requires the Hugging Face model extra. "
@@ -16,38 +20,49 @@ except ImportError as exc:
 
 from klygo import utils
 from klygo.models.detection.base import Detector
-from klygo.models.detection.hooks import HuggingFaceTensorInput, GroundingPrompt, GroundedDetectionOutput
+from klygo.models.detection.hooks import (
+    HuggingFaceTensorInput,
+    GroundingPrompt,
+    GroundedDetectionOutput,
+)
 from klygo.models.detection.results import Detection
 
 
 class GroundingDinoDetect(Detector):
     """Zero-shot Object Detection — Grounding DINO."""
 
+    _supports_device_map = True
+
     def __init__(self, metadata: Dict[str, Any], **kwargs) -> None:
         kwargs.setdefault("backend", "Hugging Face")
         super().__init__(metadata=metadata, **kwargs)
 
-        model_config = dict(self.metadata["model"])
-        processor_config = dict(self.metadata["processor"])
-        weights = model_config.pop("weights", None)
-
-        with self.suppress_warnings():
-            self.processor = AutoProcessor.from_pretrained(self.model_id, **processor_config)
-            model_architecture = None
-            if weights:
-                loading_keys = ("cache_dir", "revision", "local_files_only", "trust_remote_code", "token")
-                model_architecture = AutoConfig.from_pretrained(
-                    self.model_id,
-                    **{k: model_config[k] for k in loading_keys if k in model_config},
-                )
-            self.model = AutoModelForZeroShotObjectDetection.from_pretrained(
-                weights or self.model_id,
-                config=model_architecture,
-                **model_config,
+        options = self.metadata["model"]
+        self.processor = AutoProcessor.from_pretrained(
+            self.model_id, **self.metadata["processor"]
+        )
+        architecture = None
+        if options["weights"]:
+            loading_keys = (
+                "cache_dir",
+                "revision",
+                "local_files_only",
+                "trust_remote_code",
+                "token",
+                "use_auth_token",
             )
-            if "device_map" not in model_config:
-                self.model.to("cpu")
-            self.model.eval()
+            architecture = AutoConfig.from_pretrained(
+                self.model_id,
+                **{key: options[key] for key in loading_keys if key in options},
+            )
+        self.model = AutoModelForZeroShotObjectDetection.from_pretrained(
+            options["weights"] or self.model_id,
+            config=architecture,
+            **utils.exclude_keys(options, ["weights", "device"]),
+        )
+        if options["device_map"] is None:
+            self.model.to(options["device"])
+        self.model.eval()
 
         self.prompt_hook = GroundingPrompt()
         self.input_hook = HuggingFaceTensorInput()
@@ -64,7 +79,6 @@ class GroundingDinoDetect(Detector):
         self.names, text_str = self.prompt_hook.prepare(prompt)
         prompt_list = list(self.names.values())
 
-        model_config = dict(self.metadata["model"])
         proc_opts = {**self.metadata["processor"], **kwargs}
         post_opts = {**self.metadata["post"], **kwargs}
 
@@ -78,10 +92,20 @@ class GroundingDinoDetect(Detector):
         inputs = self.input_hook(inputs, device=dev, dtype=dtype)
 
         loading_keys = [
-            "device_map", "torch_dtype", "dtype", "low_cpu_mem_usage", "cache_dir",
-            "revision", "local_files_only", "trust_remote_code", "token", "weights",
+            "device",
+            "device_map",
+            "torch_dtype",
+            "dtype",
+            "low_cpu_mem_usage",
+            "cache_dir",
+            "revision",
+            "local_files_only",
+            "trust_remote_code",
+            "token",
+            "use_auth_token",
+            "weights",
         ]
-        model_options = utils.exclude_keys(model_config, loading_keys)
+        model_options = utils.exclude_keys(self.metadata["model"], loading_keys)
         with self.input_hook.inference_context(dev, dtype):
             raw = self.model(**inputs, **model_options)
         if native:
@@ -89,27 +113,35 @@ class GroundingDinoDetect(Detector):
 
         thresh = float(post_opts.get("threshold", 0.25))
         text_thresh = float(post_opts.get("text_threshold", 0.3))
-        target_dev = raw.logits.device if hasattr(raw, "logits") and isinstance(raw.logits, torch.Tensor) else dev
+        target_dev = (
+            raw.logits.device
+            if hasattr(raw, "logits") and isinstance(raw.logits, torch.Tensor)
+            else dev
+        )
         raw_input_ids = inputs.get("input_ids") if isinstance(inputs, Mapping) else None
         input_ids = self.input_hook.sync(raw_input_ids, target_dev)
 
-        with self.suppress_warnings():
-            predictions = self.processor.post_process_grounded_object_detection(
-                outputs=raw,
-                input_ids=input_ids,
-                threshold=thresh,
-                text_threshold=text_thresh,
-                target_sizes=[img.size[::-1] for img in images],
-                **utils.exclude_keys(post_opts, ["threshold", "text_threshold", "target_sizes"]),
-            )
+        predictions = self.processor.post_process_grounded_object_detection(
+            outputs=raw,
+            input_ids=input_ids,
+            threshold=thresh,
+            text_threshold=text_thresh,
+            target_sizes=[img.size[::-1] for img in images],
+            **utils.exclude_keys(
+                post_opts, ["threshold", "text_threshold", "target_sizes"]
+            ),
+        )
 
-        results = self.output_hook(
+        return self.output_hook(
             images,
             predictions,
             names=self.names,
-            metadata={"prompt": prompt_list, "threshold": thresh, "text_threshold": text_thresh},
+            metadata={
+                "prompt": prompt_list,
+                "threshold": thresh,
+                "text_threshold": text_thresh,
+            },
         )
-        return results
 
 
 __all__ = ["GroundingDinoDetect"]

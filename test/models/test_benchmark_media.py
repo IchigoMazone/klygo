@@ -1,0 +1,254 @@
+"""No retained input copies; optional annotated outputs use public result saves."""
+
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import cv2
+import numpy as np
+from PIL import Image
+from klygo import files, models
+from klygo.models.detection.results import Detections
+from test.models import test_benchmark as fixtures
+
+
+class NativeFPSOptionDetector(fixtures.BenchmarkDetector):
+    def __init__(self, metadata):
+        super().__init__(metadata=metadata)
+        self.seen = []
+
+    def forward(self, images, **kwargs):
+        self.seen.append(self.metadata["predict"]["video_fps"])
+        return super().forward(images, **kwargs)
+
+
+class TestBenchmarkMedia(unittest.TestCase):
+    setUp = fixtures.TestBenchmark.setUp
+
+    def bench(self, root, **kwargs):
+        return self.model.benchmark(
+            source=self.images,
+            video_source=self.video,
+            preset="compatibility",
+            save=root,
+            verbose=False,
+            **kwargs,
+        )
+
+    def assert_no_media(self, root):
+        paths = files.find(root)
+        self.assertFalse(
+            any(
+                files.extension(path).lower() in {".png", ".jpg", ".mp4", ".avi"}
+                for path in paths
+            ),
+            paths,
+        )
+
+    def test_default_does_not_write_pixels_outside_source_contracts(self):
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(
+                Image.Image, "save", side_effect=AssertionError("unexpected image copy")
+            ):
+                report = self.bench(root, modules=["modes", "outputs"])
+            self.assertTrue(report["passed"], report)
+            self.assert_no_media(root)
+            self.assertFalse(files.exists(files.path(root) / "inputs"))
+
+    def test_source_contracts_use_disposable_files_for_memory_inputs(self):
+        saved = []
+        original = Image.Image.save
+
+        def saving(image, path, *args, **kwargs):
+            saved.append(files.path(path))
+            return original(image, path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as root:
+            with patch.object(Image.Image, "save", autospec=True, side_effect=saving):
+                report = self.bench(root, modules=["sources"])
+            self.assertTrue(report["passed"], report)
+            self.assertEqual(len(saved), 16)
+            self.assertTrue(all(not files.is_within(path, root) for path in saved))
+            self.assertTrue(all(not files.exists(path) for path in saved))
+            self.assert_no_media(root)
+
+    def test_source_directory_is_reused_without_saving_copies(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = files.path(root) / "originals"
+            files.mkdir(folder)
+            for i, image in enumerate(self.images):
+                image.save(folder / f"{i:04}.png")
+            before = {str(path): files.hash(path) for path in files.find(folder)}
+            target = files.path(root) / "benchmark"
+            with patch.object(
+                Image.Image, "save", side_effect=AssertionError("unexpected input copy")
+            ):
+                report = self.model.benchmark(
+                    source=folder,
+                    video_source=self.video,
+                    preset="compatibility",
+                    modules=["sources"],
+                    save=target,
+                    verbose=False,
+                )
+            self.assertTrue(report["passed"], report)
+            self.assert_no_media(target)
+            self.assertEqual(
+                before, {str(path): files.hash(path) for path in files.find(folder)}
+            )
+
+    def test_flag_saves_annotated_images_and_full_video_without_changing_inputs(self):
+        original = np.asarray(self.images[0]).copy()
+        video_hash = files.hash(self.video)
+        with tempfile.TemporaryDirectory() as root:
+            report = self.bench(root, modules=["outputs"], save_outputs=True)
+            self.assertTrue(report["passed"], report)
+            folder = files.path(root) / "outputs" / "images"
+            images = files.find(folder)
+            self.assertEqual(len(images), 16)
+            with Image.open(images[0]) as annotated:
+                self.assertFalse(np.array_equal(np.asarray(annotated), original))
+            np.testing.assert_array_equal(np.asarray(self.images[0]), original)
+            target = files.path(root) / "outputs" / "video.mp4"
+            capture = cv2.VideoCapture(str(target))
+            frames = 0
+            try:
+                self.assertTrue(capture.isOpened())
+                self.assertAlmostEqual(capture.get(cv2.CAP_PROP_FPS), 8, places=2)
+                while capture.read()[0]:
+                    frames += 1
+            finally:
+                capture.release()
+            self.assertEqual(frames, 32)
+            self.assertEqual(files.hash(self.video), video_hash)
+            self.assertFalse(files.exists(files.path(root) / "inputs"))
+            cases = {case["id"]: case for case in report["cases"]}
+            self.assertEqual(
+                cases["outputs/images_16"]["details"]["artifact"], "outputs/images"
+            )
+            self.assertEqual(
+                cases["outputs/video_32"]["details"]["artifact"], "outputs/video.mp4"
+            )
+
+    def test_multiseed_defaults_keep_only_reports(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = models.benchmark(
+                [self.model],
+                source=self.images,
+                video_source=self.video,
+                seed=[42, 123],
+                modules=["outputs"],
+                save=root,
+                verbose=False,
+            )
+            self.assertTrue(report["passed"], report)
+            self.assertEqual(len(report["cases"]), 2)
+            self.assert_no_media(root)
+
+    def test_instance_worker_forwards_output_flag(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = self.bench(
+                root, modules=["outputs"], save_outputs=True, seed=[42], timeout=30
+            )
+            self.assertTrue(report["passed"], report)
+            folders = list((files.path(root) / "models").iterdir())
+            self.assertEqual(len(folders), 1)
+            self.assertEqual(len(files.find(folders[0] / "outputs" / "images")), 16)
+            self.assertTrue(files.is_file(folders[0] / "outputs" / "video.mp4"))
+            self.assertFalse(files.exists(folders[0] / "inputs"))
+
+    def test_resume_reuses_completed_exports(self):
+        with tempfile.TemporaryDirectory() as root:
+            first = self.bench(root, modules=["outputs"], save_outputs=True)
+            before = {
+                str(path): files.hash(path)
+                for path in files.find(files.path(root) / "outputs")
+            }
+            with (
+                patch.object(
+                    Detections,
+                    "save_images",
+                    side_effect=AssertionError("export repeated"),
+                ),
+                patch.object(
+                    Detections,
+                    "save_video",
+                    side_effect=AssertionError("export repeated"),
+                ),
+            ):
+                resumed = self.bench(
+                    root, modules=["outputs"], save_outputs=True, resume=True
+                )
+            self.assertTrue(first["passed"], first)
+            self.assertEqual(first["cases"], resumed["cases"])
+            self.assertEqual(
+                before,
+                {
+                    str(path): files.hash(path)
+                    for path in files.find(files.path(root) / "outputs")
+                },
+            )
+
+    def test_export_flag_validation_precedes_loading(self):
+        for config in (
+            {"save_outputs": "yes"},
+            {"save_outputs": True, "preset": None},
+            {"save_outputs": True, "modules": ["modes"]},
+            {"save_outputs": True},
+        ):
+            with self.subTest(config=config):
+                options = dict(
+                    source=self.images, video_source=self.video, verbose=False
+                )
+                options.update(config)
+                with self.assertRaises((TypeError, ValueError)):
+                    models.benchmark("candidate", **options)
+                options.setdefault("preset", "compatibility")
+                with self.assertRaises((TypeError, ValueError)):
+                    self.model.benchmark(**options)
+
+    def test_temporary_inputs_are_removed_on_interruption(self):
+        saved = []
+        original = Image.Image.save
+
+        def saving(image, path, *args, **kwargs):
+            saved.append(files.path(path))
+            return original(image, path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as root:
+            with (
+                patch.object(Image.Image, "save", autospec=True, side_effect=saving),
+                patch.object(self.model, "forward", side_effect=KeyboardInterrupt),
+            ):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.bench(root, modules=["sources"])
+            self.assertEqual(len(saved), 16)
+            self.assertTrue(all(not files.exists(path) for path in saved))
+            self.assert_no_media(root)
+
+    def test_native_fps_option_is_preserved_without_exporting_media(self):
+        metadata = self.model._metadata.to_dict()
+        metadata["flags"]["predict"] = True
+        metadata["predict"] = {"video_fps": None}
+        metadata["priority"]["predict"] = ["video_fps"]
+        model = NativeFPSOptionDetector(metadata)
+        with tempfile.TemporaryDirectory() as root:
+            native_option = 25.0
+            with patch.object(
+                Detections,
+                "save_images",
+                side_effect=AssertionError("unexpected export"),
+            ):
+                report = model.benchmark(
+                    self.images,
+                    video_source=self.video,
+                    preset="compatibility",
+                    modules=["outputs"],
+                    save=files.path(root) / "reports",
+                    video_fps=native_option,
+                    verbose=False,
+                )
+            self.assertTrue(report["passed"], report)
+            self.assertTrue(model.seen)
+            self.assertTrue(all(value == native_option for value in model.seen))
+            self.assert_no_media(root)

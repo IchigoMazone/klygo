@@ -203,6 +203,19 @@ class TestKerasImageInputContext(unittest.TestCase):
         self.assertEqual(entered, ["cpu"])
 
 
+    def test_tensorflow_context_uses_native_variable_device(self):
+        entered = []
+        @contextmanager
+        def device_scope(device):
+            entered.append(device)
+            yield
+        model = SimpleNamespace(variables=[SimpleNamespace(value=SimpleNamespace(device="/GPU:1"))])
+        keras = SimpleNamespace(backend=SimpleNamespace(backend=lambda: "tensorflow"), device=device_scope)
+        with patch.dict("sys.modules", {"keras": keras}):
+            with KerasImageInput().inference_context(model):
+                self.assertEqual(entered, ["/GPU:1"])
+
+
 class TestTransformHooks(unittest.TestCase):
     def test_processor_preserves_native_signature_result_and_errors(self):
         from unittest.mock import Mock

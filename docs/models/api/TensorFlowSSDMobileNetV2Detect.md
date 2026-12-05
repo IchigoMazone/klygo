@@ -3,7 +3,7 @@
 ```python
 from klygo import models
 
-detector = models.load("tf-ssd-mobilenet-v2-320-coco")
+detector = models.load("tensorflow/ssd-mobilenet-v2-320-coco")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 

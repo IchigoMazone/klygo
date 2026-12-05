@@ -5,7 +5,7 @@
 ```python
 from klygo import models, postprocessing as post
 
-model = models.load("yolov8n.pt")
+model = models.load("ultralytics/yolov8n")
 results = model.predict("images/", stream=False)
 results.restore()  # Safe no-op when predict already restored the coordinates.
 results.astype(32)

@@ -3,6 +3,7 @@
 from typing import Any, Dict
 
 try:
+    import torch
     from ultralytics import YOLOWorld
 except ImportError as exc:
     raise ImportError(
@@ -23,8 +24,21 @@ class YOLOWorldDetect(Detector):
 
     def __init__(self, metadata: Dict[str, Any], **kwargs) -> None:
         super().__init__(metadata=metadata, **kwargs)
-        weights = self.metadata.get("model", {}).get("weights")
+
+        options = self.metadata["model"]
+        weights = options.get("weights")
+
         self.model = YOLOWorld(weights or self.model_id)
+        if options["device"] is not None or options["dtype"] is not None:
+            self.model.to(
+                device=options["device"],
+                dtype=(
+                    getattr(torch, options["dtype"].removeprefix("torch."))
+                    if isinstance(options["dtype"], str)
+                    else options["dtype"]
+                ),
+            )
+
         self.original_names = dict(self.model.names)
         self.names = dict(self.original_names)
         self.prompt_hook = TextPrompt(allow_none=True)
@@ -32,18 +46,22 @@ class YOLOWorldDetect(Detector):
 
     def forward(self, images, prompt=None, native: bool = False, **kwargs):
         """Run YOLO-World and delegate output formatting/native passthrough to ``output_hook``."""
-        model_config = dict(self.metadata.get("model", {}))
-        model_config.pop("weights", None)
+        model_options = self.metadata["model"]
         post_config = dict(self.metadata.get("post", {}))
 
-        self.names, classes = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.names, classes = self.prompt_hook.prepare(
+            prompt, names=self.original_names
+        )
         if list(self.model.names.values()) != classes:
             self.model.set_classes(classes)
 
         threshold = float(post_config.get("threshold", 0.25))
         iou = float(post_config.get("iou", 0.7))
+
         options = {
-            **model_config,
+            **utils.exclude_keys(
+                model_options, ["weights", "device", "dtype", "device_map", "classes"]
+            ),
             **utils.exclude_keys(post_config, ["threshold", "iou", "conf"]),
             "conf": threshold,
             "iou": iou,
@@ -57,7 +75,11 @@ class YOLOWorldDetect(Detector):
             predictions,
             native=native,
             names=self.names,
-            metadata={"prompt": list(self.names.values()), "threshold": threshold, "iou": iou},
+            metadata={
+                "prompt": list(self.names.values()),
+                "threshold": threshold,
+                "iou": iou,
+            },
         )
 
 

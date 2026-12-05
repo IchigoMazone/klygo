@@ -5,9 +5,9 @@ class imports remain `from klygo.models.detection import ...`.
 
 | Registry ID | Class | Native implementation |
 | --- | --- | --- |
-| `torch-tiny-yolov2-voc` | `TorchTinyYOLOV2Detect` | torch.nn architecture, Torchvision transforms |
-| `keras-tiny-yolov2-voc` | `KerasTinyYOLOV2Detect` | keras.layers, without KerasHub/CV |
-| `florence-2-base` | `Florence2Detect` | Transformers Florence2ForConditionalGeneration |
+| `torch/tiny-yolov2-voc` | `TorchTinyYOLOV2Detect` | torch.nn architecture, Torchvision transforms |
+| `keras/tiny-yolov2-voc` | `KerasTinyYOLOV2Detect` | keras.layers, without KerasHub/CV |
+| `huggingface/florence-2-base` | `Florence2Detect` | Transformers Florence2ForConditionalGeneration |
 
 ## Tiny YOLOv2
 
@@ -21,7 +21,7 @@ included. Architectures are built with random parameters unless weights are supp
 ```python
 from klygo import models
 
-detector = models.load("torch-tiny-yolov2-voc", weights="trained.pt", device="cpu")
+detector = models.load("torch/tiny-yolov2-voc", weights="trained.pt", device="cpu")
 results = detector.predict("image.jpg")
 results.keep(["person"])
 raw_dense = detector.predict("image.jpg", native=True)
@@ -34,11 +34,11 @@ weights and arbitrary Ultralytics checkpoints are not interchangeable with these
 
 ```python
 import os
-os.environ["KERAS_BACKEND"] = "torch"  # alternatively tensorflow or jax
+os.environ["KERAS_BACKEND"] = "torch"
 
 from klygo import models
 
-detector = models.load("keras-tiny-yolov2-voc", weights="trained.weights.h5")
+detector = models.load("keras/tiny-yolov2-voc", weights="trained.weights.h5")
 results = detector.predict("image.jpg")
 ```
 
@@ -46,9 +46,8 @@ Image processors are configured explicitly in each wrapper. Torch uses native
 `torchvision.transforms.v2.Compose` with `ToImage`,
 `ToDtype(torch.float32, scale=True)` and `Resize`; Keras uses
 `keras.Sequential([keras.layers.Resizing(...), keras.layers.Rescaling(1 / 255)])`.
-The selected Keras engine may be Torch, TensorFlow or JAX. The Keras batch hook
-also accepts an externally built `tf.keras.Sequential` pipeline when using the
-TensorFlow engine. The architecture remains self-built; Torchvision supplies preprocessing only.
+Built-in Keras detectors support Torch and TensorFlow. Torch uses native
+`.to(device)`; TensorFlow builds variables in a `keras.device()` scope. The architecture remains self-built; Torchvision supplies preprocessing only.
 Install `klygo[torch]` to include both Torch and Torchvision.
 
 `TorchImageBatchTransform` and `KerasImageBatchTransform` preserve native tensors,
@@ -102,7 +101,7 @@ have no threshold/NMS, so every valid candidate/class pair is returned.
 ```python
 from klygo import models, postprocessing as post
 
-model = models.load("torch-tiny-yolov2-voc", weights="trained.pt")
+model = models.load("torch/tiny-yolov2-voc", weights="trained.pt")
 results = model.predict("image.jpg")
 results.transform(post.threshold(0.4), post.nms(0.5), post.clip(), post.top(50))
 results.keep(["person"])
@@ -122,7 +121,7 @@ and uses the converted `florence-community/Florence-2-base` checkpoint.
 ```python
 from klygo import models
 
-detector = models.load("florence-2-base", device="cpu")
+detector = models.load("huggingface/florence-2-base", device="cpu")
 results = detector.predict("image.jpg")  # <OD>
 grounded = detector.predict(
     "image.jpg",
@@ -142,8 +141,10 @@ and returns the original generate result before batch_decode/post_process_genera
 The native processor handles resizing and tokenization directly. Generation
 defaults live in models.json, and per-call generation options are passed through.
 Configure model loading with `model_device_map="auto"` (or `device_map="auto"`);
-install Accelerate separately if required by that placement strategy. A device_map
-prevents a subsequent manual `.to(device)` from overriding sharding.
+install Accelerate separately if required by that placement strategy. Florence-2 calls
+`.to(options["device"])` only when `device_map` is None, and then calls `.eval()`
+in either placement mode. None leaves an ordinary Torch model unchanged;
+dispatched models keep their native device-map placement.
 
 ## Verification
 
@@ -152,8 +153,8 @@ the same weights between the native architectures, compare dense outputs, reload
 native checkpoint formats and verify managed/native behavior. They also check
 analytic anchor geometry, conversion without filtering, explicit detection
 postprocessing and unchanged native identity.
-The local native smoke runs cover Keras with TensorFlow and Torch engines; JAX
-is not installed in this environment. Florence-2's built-in class and checkpoint
+Native smoke tests cover Torch and TensorFlow in separate processes, including
+Keras dtype policies, device placement and benchmark runtime selection. Florence-2's built-in class and checkpoint
 configuration are verified against the actual Hub config. Its loader, native
 identity, mixed source sizes, task parsing and device_map
 are checked with deterministic doubles; this does not validate pretrained accuracy.

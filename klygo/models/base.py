@@ -113,8 +113,6 @@ class BaseModel(ABC):
             "settings": self.settings,
         }
         if hasattr(type(self), "predict_config"):
-            result["device"] = str(self.device)
-            result["dtype"] = str(self.dtype)
             result["predict_config"] = self.predict_config
         if self.params:
             result["params"] = dict(self.params)
@@ -231,6 +229,12 @@ class BaseModel(ABC):
 
     @abstractmethod
     def benchmark(self, *args, **kwargs) -> Dict[str, Any]:
+        """Measure completed inference using the already loaded native model.
+
+        Implementations own their timing and native synchronization. Temporary
+        inference overrides must not alter remembered prediction settings or
+        reload/move the model; device, dtype and device_map belong to load().
+        """
         raise NotImplementedError
 
     @abstractmethod

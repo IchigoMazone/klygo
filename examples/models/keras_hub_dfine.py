@@ -17,10 +17,10 @@ def main():
     parser.add_argument("--threshold", type=float, default=0.25)
     parser.add_argument("--output", default="artifacts/dfine/detections.json")
     args = parser.parse_args()
-    detector = models.load("dfine_nano_coco", device=args.device, threshold=args.threshold)
+    detector = models.load("keras-hub/dfine-nano-coco", device=args.device, threshold=args.threshold)
     results = detector.predict(args.source, verbose=False)
     files.save(args.output, results.to_dict(), overwrite=True, verbose=False)
-    print(detector.model_id, detector.device, len(results), results.total_objects)
+    print(detector.model_id, detector.metadata["model"].get("device"), len(results), results.total_objects)
 
 
 if __name__ == "__main__":

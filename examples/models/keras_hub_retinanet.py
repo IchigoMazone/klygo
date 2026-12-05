@@ -1,4 +1,4 @@
-"""Run the pretrained retinanet_resnet50_fpn_coco model through Klygo."""
+"""Run the pretrained keras-hub/retinanet-resnet50-fpn-coco model through Klygo."""
 
 import argparse
 import sys
@@ -18,7 +18,7 @@ def main():
     parser.add_argument("source", help="Input image or video")
     parser.add_argument("--threshold", type=float, default=0.25)
     args = parser.parse_args()
-    detector = models.load("retinanet_resnet50_fpn_coco")
+    detector = models.load("keras-hub/retinanet-resnet50-fpn-coco")
     results = detector.predict(args.source, threshold=args.threshold, verbose=False)
     print(detector.model_id, len(results), results.total_objects)
 

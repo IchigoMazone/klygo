@@ -14,7 +14,6 @@ except ImportError as exc:
         "Detectron2 detection requires PyTorch and Detectron2 installed from its official repository."
     ) from exc
 
-from klygo import files
 from ..base import Detector
 from ..hooks import ClassPrompt, Detectron2Input, Detectron2Output, Detectron2Transform
 
@@ -27,8 +26,8 @@ class Detectron2FasterRCNNDetect(Detector):
     Parameters
     ----------
     metadata : dict
-        Model config, checkpoint, device and optional class names. Config may be
-        a local path or model-zoo config name. ``weights=None`` uses zoo weights.
+        Model-zoo config ID, checkpoint, device and floating dtype.
+        ``weights=None`` uses the matching model-zoo checkpoint.
     **kwargs : object
         Additional Detector initialization options.
     """
@@ -36,38 +35,41 @@ class Detectron2FasterRCNNDetect(Detector):
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="Detectron2", **kwargs)
 
-        options = dict(self.metadata["model"])
-        config = options["config"]
+        options = self.metadata["model"]
         cfg = get_cfg()
-        cfg.merge_from_file(
-            str(config) if files.is_file(config) else model_zoo.get_config_file(config)
+        cfg.merge_from_file(model_zoo.get_config_file(self.model_id))
+        cfg.MODEL.DEVICE = str(options["device"] or cfg.MODEL.DEVICE)
+
+        self.model = build_model(cfg)
+        DetectionCheckpointer(self.model).load(
+            model_zoo.get_checkpoint_url(self.model_id)
+            if options["weights"] is None
+            else options["weights"]
         )
-        cfg.MODEL.DEVICE = options["device"]
-        weights = options.get("weights")
-        if weights is None:
-            weights = (
-                cfg.MODEL.WEIGHTS
-                if files.is_file(config)
-                else model_zoo.get_checkpoint_url(config)
-            )
-        self.model = build_model(cfg).eval()
-        DetectionCheckpointer(self.model).load(weights)
-        names = options.get("names")
-        if names is None:
-            names = (
-                MetadataCatalog.get(cfg.DATASETS.TEST[0]).thing_classes
-                if cfg.DATASETS.TEST
-                else []
-            )
-        self.names = dict(names) if isinstance(names, dict) else dict(enumerate(names))
+
+        self.model.to(
+            device=options["device"],
+            dtype=(
+                getattr(torch, options["dtype"].removeprefix("torch."))
+                if isinstance(options["dtype"], str)
+                else options["dtype"]
+            ),
+        ).eval()
+
+        self.names = dict(
+            enumerate(MetadataCatalog.get(cfg.DATASETS.TEST[0]).thing_classes)
+        )
+        self.original_names = dict(self.names)
+
         augmentation = transforms.ResizeShortestEdge(
             cfg.INPUT.MIN_SIZE_TEST, cfg.INPUT.MAX_SIZE_TEST
         )
+
         self.transform_hook = Detectron2Transform(
             processor=augmentation, input_format=cfg.INPUT.FORMAT
         )
+
         self.input_hook = Detectron2Input()
-        self.original_names = dict(self.names)
         self.prompt_hook = ClassPrompt()
         self.output_hook = Detectron2Output()
 

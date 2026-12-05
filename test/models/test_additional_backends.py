@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 import torch
 
-from klygo import models
+from klygo import files, models
 from klygo.models.detection.results import Detections
 
 
@@ -99,7 +99,7 @@ class TestAdditionalBackends(unittest.TestCase):
             "detectron2.config": SimpleNamespace(get_cfg=lambda: cfg),
             "detectron2.data": SimpleNamespace(
                 MetadataCatalog=SimpleNamespace(
-                    get=lambda key: SimpleNamespace(thing_classes=["cat", "dog"])
+                    get=Mock(return_value=SimpleNamespace(thing_classes=["cat", "dog"]))
                 ),
                 transforms=SimpleNamespace(
                     ResizeShortestEdge=lambda *args: augmentation
@@ -108,10 +108,56 @@ class TestAdditionalBackends(unittest.TestCase):
             "detectron2.modeling": SimpleNamespace(build_model=lambda cfg: backend),
         }
         with patch.dict("sys.modules", dependencies):
-            detector = models.load("detectron2-faster-rcnn-r50-fpn")
-            self.check_modes(detector, backend)
-        checkpointer.load.assert_called_once_with("weights.pkl")
-        self.assertEqual(backend.seen[0]["image"][:, 0, 0].tolist(), [30, 20, 10])
+            for device, requested, expected in (
+                (None, None, torch.float32),
+                ("cpu", None, torch.float32),
+                ("cpu", "float16", torch.float16),
+                ("cpu", "float64", torch.float64),
+                ("cpu", torch.float32, torch.float32),
+            ):
+                with self.subTest(device=device, dtype=requested):
+                    # Simulate a native config targeting unavailable CUDA;
+                    # the explicit CPU request must reach the builder first.
+                    cfg.MODEL.DEVICE = "cpu" if device is None else "cuda"
+                    backend.float()
+                    with patch.object(backend, "to", wraps=backend.to) as move:
+                        detector = models.load(
+                            "detectron2/faster-rcnn-r50-fpn",
+                            device=device,
+                            dtype=requested,
+                        )
+                        move.assert_called_once_with(device=device, dtype=requested if requested is None else expected)
+                        self.assertEqual(cfg.MODEL.DEVICE, "cpu")
+                        self.assertEqual(next(backend.parameters()).dtype, expected)
+                        self.assertEqual(detector.metadata.model.dtype, requested)
+                        self.assertFalse(backend.training)
+                        self.assertEqual(detector.original_names, {0: "cat", 1: "dog"})
+                        self.check_modes(detector, backend)
+                        self.assertEqual(backend.seen[0]["image"].dtype, expected)
+                        self.assertEqual(backend.seen[0]["image"][:, 0, 0].tolist(), [30, 20, 10])
+            checkpoint_lookups = zoo.get_checkpoint_url.call_count
+            custom = models.load(
+                "detectron2/faster-rcnn-r50-fpn", device="cpu", weights="custom.pth"
+            )
+            self.assertEqual(zoo.get_checkpoint_url.call_count, checkpoint_lookups)
+            checkpointer.load.assert_called_with("custom.pth")
+            self.check_modes(custom, backend)
+            with self.assertRaises(AttributeError):
+                models.load("detectron2/faster-rcnn-r50-fpn", device="cpu", dtype="not-a-dtype")
+            with self.assertRaises(ValueError):
+                models.load("detectron2/faster-rcnn-r50-fpn", device_map="auto")
+        self.assertEqual(
+            {call.args for call in checkpointer.load.call_args_list},
+            {("weights.pkl",), ("custom.pth",)},
+        )
+        catalog = dependencies["detectron2.data"].MetadataCatalog.get
+        self.assertTrue(catalog.called)
+        self.assertTrue(all(call.args == ("coco",) for call in catalog.call_args_list))
+        cfg.merge_from_file.assert_called_with("config.yaml")
+        self.assertTrue(all(
+            call.args == ("COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml",)
+            for call in zoo.get_config_file.call_args_list
+        ))
 
     def test_mmdetection_uses_test_step_and_does_not_mutate_config(self):
         backend = TorchDetector("mm")
@@ -130,13 +176,14 @@ class TestAdditionalBackends(unittest.TestCase):
             "mmdet.apis": SimpleNamespace(DetInferencer=loader),
             "mmdet.utils": SimpleNamespace(get_test_pipeline_cfg=lambda cfg: config),
         }
-        with patch.dict("sys.modules", dependencies):
-            detector = models.load(
-                "mmdet-rtmdet-tiny", config="model.py", weights="weights.pth"
-            )
+        with patch.dict("sys.modules", dependencies), tempfile.TemporaryDirectory() as directory:
+            path = files.join(directory, "model.json")
+            models.export("mmdet/rtmdet-tiny", path)
+            definition = models.configure("model.py", metadata=files.load(path, verbose=False))
+            detector = models.load(definition, weights="weights.pth")
             self.check_modes(detector, backend)
         loader.assert_called_once_with(
-            model="model.py", weights="weights.pth", device="cpu", show_progress=False
+            model="model.py", weights="weights.pth", device=None, show_progress=False
         )
         self.assertEqual(config[0]["type"], "LoadImageFromFile")
         self.assertEqual(pipelines[0][0]["type"], "mmdet.LoadImageFromNDArray")
@@ -160,7 +207,7 @@ class TestAdditionalBackends(unittest.TestCase):
             "mmdet.utils": SimpleNamespace(get_test_pipeline_cfg=Mock()),
         }
         with patch.dict("sys.modules", dependencies):
-            detector = models.load("mmdet-rtmdet-tiny", model_pipeline=processor)
+            detector = models.load('mmdet/rtmdet-tiny', model_pipeline=processor)
             self.check_modes(detector, backend)
         compose.assert_not_called()
         self.assertIs(detector.transform_hook.processor, processor)
@@ -172,6 +219,10 @@ class TestAdditionalBackends(unittest.TestCase):
         class Backend:
             last_output = None
             seen = None
+
+            def to(self, *, dtype=None):
+                self.dtype = dtype
+                return self
 
             def eval(self):
                 return self
@@ -226,7 +277,7 @@ class TestAdditionalBackends(unittest.TestCase):
             "ppdet.utils.checkpoint": SimpleNamespace(load_weight=Mock()),
         }
         with patch.dict("sys.modules", dependencies):
-            detector = models.load("paddle-ppyoloe-plus-s-coco")
+            detector = models.load('paddledetection/ppyoloe-plus-s-coco')
             self.check_modes(detector, backend, label="person")
         zoo.get_model.assert_called_once_with(
             "ppyoloe/ppyoloe_plus_crn_s_80e_coco", pretrained=True
@@ -267,12 +318,12 @@ class TestAdditionalBackends(unittest.TestCase):
                 local, directory, signatures={"serving_default": local.serve}
             )
             detector = models.load(
-                "tf-ssd-mobilenet-v2-320-coco", directory=directory, names={1: "cat"}
+                'tensorflow/ssd-mobilenet-v2-320-coco', directory=directory
             )
             managed = detector.predict(
-                self.images, batch=2, prompt="cat", verbose=False
+                self.images, batch=2, prompt="person", verbose=False
             )
-            self.assertEqual(managed[0].labels, ["cat"])
+            self.assertEqual(managed[0].labels, ["person"])
             np.testing.assert_allclose(managed[0].boxes, [[4, 1, 18, 8]], atol=1e-5)
             self.assertIsNone(detector.transform_hook.processor)
             signature = detector.signature
@@ -299,7 +350,7 @@ class TestAdditionalBackends(unittest.TestCase):
                 patch("klygo.models.detection.detectors.tensorflow_ssd_mobilenet_v2.archive.extract"),
                 self.assertRaisesRegex(ValueError, "expected SSD SavedModel"),
             ):
-                models.load("tf-ssd-mobilenet-v2-320-coco", cache_dir=cache)
+                models.load('tensorflow/ssd-mobilenet-v2-320-coco', cache_dir=cache)
 
     def test_fixed_shape_tensorflow_signature_uses_real_keras_resize(self):
         if importlib.util.find_spec("tensorflow") is None:
@@ -326,7 +377,7 @@ class TestAdditionalBackends(unittest.TestCase):
             native = LocalModel()
             tf.saved_model.save(native, directory, signatures={"serving_default": native.serve})
             detector = models.load(
-                "tf-ssd-mobilenet-v2-320-coco", directory=directory, names={1: "cat"},
+                'tensorflow/ssd-mobilenet-v2-320-coco', directory=directory,
             )
             self.assertIsInstance(detector.transform_hook.processor, tf.keras.Sequential)
             images = [Image.new("RGB", (5, 9), "white"), Image.new("L", (17, 7), 255)]
@@ -357,8 +408,8 @@ class TestAdditionalBackends(unittest.TestCase):
         sequential = Mock(side_effect=compose)
 
         for registry, library, architecture, count in (
-            ("retinanet_resnet50_fpn_coco", "keras_hub", "RetinaNetObjectDetector", 80),
-            ("yolo_v8_m_pascalvoc", "keras_cv", "YOLOV8Detector", 20),
+            ("keras-hub/retinanet-resnet50-fpn-coco", "keras_hub", "RetinaNetObjectDetector", 91),
+            ("keras-cv/yolo-v8-m-pascalvoc", "keras_cv", "YOLOV8Detector", 20),
         ):
             with self.subTest(registry=registry):
                 backend = NativeDFine()
@@ -389,6 +440,9 @@ class TestAdditionalBackends(unittest.TestCase):
                     managed = detector.predict(self.images, batch=2, verbose=False)
                     self.assertEqual(len(managed), 2)
                     self.assertEqual(managed[0].image_size, (20, 10))
+                    if library == "keras_hub":
+                        self.assertEqual(detector.original_names[1], "person")
+                        self.assertEqual(detector.original_names[90], "toothbrush")
                     if library == "keras_cv":
                         resizing.assert_called_once_with(640, 640, data_format="channels_last")
                         sequential.assert_called_once()
@@ -399,7 +453,7 @@ class TestAdditionalBackends(unittest.TestCase):
                     ):
                         raw = detector.predict(self.images, native=True, verbose=False)
                     self.assertIs(raw, backend.last_output)
-                self.assertEqual(loader.call_args.args[0], registry)
+                self.assertEqual(loader.call_args.args[0], detector.model_id)
                 self.assertTrue(loader.call_args.kwargs["load_weights"])
 
 

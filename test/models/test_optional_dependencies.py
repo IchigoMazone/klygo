@@ -21,6 +21,8 @@ class TestOptionalModelDependencies(unittest.TestCase):
         self.assertNotIn("ultralytics", dependencies)
         self.assertNotIn("torchvision", dependencies)
         self.assertNotIn("keras-hub", dependencies)
+        self.assertNotIn("super-gradients", dependencies)
+        self.assertNotIn("rfdetr", dependencies)
 
     def test_each_model_stack_has_an_install_extra(self):
         with open(REPOSITORY / "pyproject.toml", "r", encoding="utf-8") as project_file:
@@ -32,8 +34,10 @@ class TestOptionalModelDependencies(unittest.TestCase):
             ["torch>=2.7,<3.0", "transformers>=4.50,<6.0"],
         )
         self.assertEqual(optional["ultralytics"], ["ultralytics"])
+        self.assertNotIn("super-gradients", optional)  # Upstream NumPy pin conflicts with core.
+        self.assertEqual(optional["rfdetr"], ["rfdetr>=1.13,<1.14"])
         self.assertEqual(optional["torchvision"], ["torch>=2.7,<3.0", "torchvision>=0.22,<1.0"])
-        self.assertEqual(optional["keras-hub"], ["keras-hub"])
+        self.assertEqual(optional["keras-hub"], ["torch>=2.7,<3.0", "keras-hub"])
         self.assertEqual(
             set(optional["models"]),
             {"torch>=2.7,<3.0", "transformers>=4.50,<6.0", "ultralytics", "torchvision>=0.22,<1.0", "keras-hub"},
@@ -46,7 +50,7 @@ import sys
 
 blocked_roots = {
     "jax", "keras", "keras_hub", "tensorflow", "torch", "torchvision", "transformers", "ultralytics",
-    "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv"
+    "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv", "super_gradients", "rfdetr", "supervision"
 }
 real_import = builtins.__import__
 
@@ -76,7 +80,7 @@ import sys
 import klygo.models
 
 frameworks = {"jax", "keras", "tensorflow", "torch", "torchvision", "transformers", "ultralytics",
-              "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv"}
+              "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv", "super_gradients", "rfdetr", "supervision"}
 assert not frameworks.intersection(sys.modules), frameworks.intersection(sys.modules)
 '''
         completed = subprocess.run(
@@ -94,7 +98,7 @@ import builtins
 import importlib
 
 blocked_roots = {"keras", "keras_hub", "tensorflow", "torch", "torchvision", "transformers", "ultralytics",
-                 "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv"}
+                 "detectron2", "mmcv", "mmengine", "mmdet", "paddle", "ppdet", "deploy", "keras_cv", "super_gradients", "rfdetr", "supervision"}
 real_import = builtins.__import__
 
 def block_optional(name, globals=None, locals=None, fromlist=(), level=0):
@@ -117,6 +121,8 @@ for module_name, extra in (
     ("klygo.models.detection.detectors.paddle_ppyoloe", "PaddleDetection"),
     ("klygo.models.detection.detectors.keras_hub_retinanet", "keras-hub"),
     ("klygo.models.detection.detectors.keras_cv_yolov8", "keras-cv"),
+    ("klygo.models.detection.detectors.super_gradients_yolo_nas", "SuperGradients"),
+    ("klygo.models.detection.detectors.roboflow_rf_detr", "klygo[rfdetr]"),
 ):
     try:
         importlib.import_module(module_name)
@@ -136,7 +142,7 @@ for module_name, extra in (
 
     def test_readme_documents_pip_and_uv_for_model_extras(self):
         readme = (REPOSITORY / "README.md").read_text(encoding="utf-8")
-        for extra in ("transformers", "ultralytics", "torchvision", "keras-hub", "models"):
+        for extra in ("transformers", "ultralytics", "torchvision", "keras-hub", "models", "rfdetr"):
             with self.subTest(extra=extra):
                 self.assertIn(f'pip install "klygo[{extra}]"', readme)
                 self.assertIn(f'uv add "klygo[{extra}]"', readme)

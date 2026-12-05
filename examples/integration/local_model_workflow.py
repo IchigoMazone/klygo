@@ -27,7 +27,7 @@ class RealLocalDetector(Detector):
 
     def __init__(
         self,
-        model_id: str = "grounding-dino-tiny",
+        model_id: str = "huggingface/grounding-dino-tiny",
         target_classes: tuple[str, ...] = ("person", "car", "knife", "umbrella", "handbag"),
         confidence: float = 0.25,
         device: str | None = None,
@@ -91,7 +91,7 @@ def evaluate_local_detector(
     # 3. Instantiate real Detector class with automatic device selection
     device = "cuda" if torch.cuda.is_available() else "cpu"
     detector = RealLocalDetector(
-        model_id="grounding-dino-tiny",
+        model_id="huggingface/grounding-dino-tiny",
         target_classes=target_classes,
         confidence=0.25,
         device=device,

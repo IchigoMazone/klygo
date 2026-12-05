@@ -40,8 +40,10 @@ class PaddlePPYOLOEDetect(Detector):
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="PaddleDetection", **kwargs)
 
-        options = dict(self.metadata["model"])
-        paddle.set_device(options["device"])
+        options = self.metadata["model"]
+        if options["device"] is not None:
+            paddle.set_device(str(options["device"]).replace("cuda", "gpu", 1))
+
         config = load_config(model_zoo.get_config_file(self.model_id))
         self.model = model_zoo.get_model(
             self.model_id,
@@ -49,7 +51,8 @@ class PaddlePPYOLOEDetect(Detector):
         )
         if options["weights"] is not None:
             load_weight(self.model, options["weights"])
-        self.model.eval()
+
+        self.model.to(dtype=options["dtype"]).eval()
 
         self.names = dict(enumerate(COCO))
         reader = config["TestReader"]

@@ -16,6 +16,10 @@ from .detection.base import Detector
 __all__ = ["load", "export", "configure", "get_backend"]
 
 CLASS_MAPPING = {
+    "SuperGradientsYOLONASDetect": "klygo.models.detection.detectors.super_gradients_yolo_nas.SuperGradientsYOLONASDetect",
+    "klygo.models.detection.SuperGradientsYOLONASDetect": "klygo.models.detection.detectors.super_gradients_yolo_nas.SuperGradientsYOLONASDetect",
+    "RFDETRDetect": "klygo.models.detection.detectors.roboflow_rf_detr.RFDETRDetect",
+    "klygo.models.detection.RFDETRDetect": "klygo.models.detection.detectors.roboflow_rf_detr.RFDETRDetect",
     "TorchTinyYOLOV2Detect": "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect",
     "klygo.models.detection.TorchTinyYOLOV2Detect": "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect",
     "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect": "klygo.models.detection.detectors.torch_tiny_yolov2.TorchTinyYOLOV2Detect",
@@ -106,21 +110,12 @@ def _resolve_class(class_path: str) -> Any:
 
 
 def _normalize_model_name(name: Any) -> Any:
-    """Map equivalent public model names to the registry lookup form."""
+    """Normalize whitespace and path separators without removing backend namespaces."""
     if isinstance(name, os.PathLike):
         name = str(name)
     if not isinstance(name, str):
         return name
-    clean = name.strip().replace("\\", "/")
-    if clean in ("locate-anything", "nvidia/LocateAnything-3B"):
-        return "locate-anything"
-    if clean.startswith("IDEA-Research/"):
-        return clean[len("IDEA-Research/"):]
-    if clean.startswith("ultralytics/"):
-        return clean[len("ultralytics/"):]
-    if clean.startswith("torchvision/"):
-        return clean[len("torchvision/"):]
-    return clean
+    return name.strip().replace("\\", "/")
 
 
 @lru_cache(maxsize=128)
@@ -131,7 +126,7 @@ def _resolve(name: Any) -> Optional[Dict[str, Any]]:
     normalized = _normalize_model_name(name) if isinstance(name, (str, os.PathLike)) else name
     registry = _get_registry()
     entry = registry.get(normalized) or registry.get(name)
-    if entry and "*" not in str(normalized):
+    if entry and "option" not in entry:
         return dict(entry)
 
     lookup_names = [normalized] if normalized == name else [normalized, name]
@@ -141,7 +136,7 @@ def _resolve(name: Any) -> Optional[Dict[str, Any]]:
                 entry = dict(base_entry)
                 option = entry.pop("option", {})
                 for key, override_cfg in option.items():
-                    if key in str(lookup) or key in str(name):
+                    if key == str(lookup):
                         override = dict(override_cfg)
                         if "details" in override:
                             merged_details = dict(entry.get("details", {}))
@@ -149,6 +144,9 @@ def _resolve(name: Any) -> Optional[Dict[str, Any]]:
                             entry["details"] = merged_details
                         entry.update(override)
                         break
+
+                if option and lookup not in option:
+                    continue
 
                 num_params = entry.get(
                     "num_params",
@@ -175,7 +173,7 @@ def _resolve(name: Any) -> Optional[Dict[str, Any]]:
                 "task": "Object-Detection",
             },
             "flags": {"model": False, "post": True},
-            "model": {"weights": name_str},
+            "model": {"weights": name_str, "device": None, "dtype": None},
             "model_id": name_str,
             "post": {"iou": 0.7, "threshold": 0.25},
             "priority": {
@@ -183,7 +181,7 @@ def _resolve(name: Any) -> Optional[Dict[str, Any]]:
                     "weights",
                     "device",
                     "imgsz",
-                    "half",
+                    "dtype",
                     "classes",
                     "max_det",
                     "nms",
@@ -214,7 +212,7 @@ def _instantiate(
         return cls(metadata=configured)
 
 
-def load(model: Union[str, Any], **kwargs) -> BaseModel:
+def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **kwargs) -> BaseModel:
     """Load a model from metadata or a model source.
 
     ``model`` may be an existing :class:`BaseModel`, a metadata mapping, a
@@ -248,8 +246,16 @@ def load(model: Union[str, Any], **kwargs) -> BaseModel:
         If the source cannot be resolved, its class is missing, or an override
         does not map to a declared parameter group.
     """
+    for name, value in (("device", device), ("dtype", dtype), ("device_map", device_map)):
+        if value is not None:
+            if name in kwargs.get("model", {}) or f"model_{name}" in kwargs:
+                raise ValueError(f"Specify {name} only once")
+            kwargs[name] = value
+
     # 0. Return an existing BaseModel wrapper directly
     if isinstance(model, BaseModel):
+        if any(value is not None for value in (device, dtype, device_map)):
+            raise ValueError("Use the native model API to change an existing wrapper")
         return model
 
     # 0.1. Accept a Box, Config object, or metadata mapping directly
@@ -302,6 +308,16 @@ def load(model: Union[str, Any], **kwargs) -> BaseModel:
             "priority": {},
         }
         inst = Detector(metadata=final_metadata)
+        if device_map is not None:
+            raise ValueError("In-memory modules do not support device_map")
+        move = {}
+        if device is not None:
+            move["device"] = device
+        if dtype is not None:
+            import torch
+            move["dtype"] = getattr(torch, dtype.removeprefix("torch.")) if isinstance(dtype, str) else dtype
+        if move:
+            model.to(**move)
         inst.model = model
         inst.state = "READY"
         return inst

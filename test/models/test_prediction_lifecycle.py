@@ -9,7 +9,7 @@ import importlib.util
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from PIL import Image
 import numpy as np
@@ -219,6 +219,88 @@ class TestPredictionLifecycle(unittest.TestCase):
         self.assertEqual(self.model.predict_config, before)
         self.assertEqual(self.model.names, names)
 
+    def test_benchmark_waits_for_warmup_and_pending_inference(self):
+        clock = [0.0]
+        pending = [0.0]
+        events = []
+        def infer(*args):
+            events.append("infer")
+            pending[0] += 0.004
+        def synchronize():
+            events.append("sync")
+            clock[0] += pending[0]
+            pending[0] = 0.0
+        with patch.object(self.model, "_infer_batch", side_effect=infer), patch(
+            "klygo.models.utils._benchmark_runtime", return_value=("custom", synchronize)
+        ), patch("klygo.models.detection.base.time.perf_counter", side_effect=lambda: clock[0]):
+            report = self.model.benchmark(self.image, iterations=2, warmup=1)
+        self.assertEqual(events, ["sync", "infer", "sync"] * 3)
+        self.assertEqual(report["latency_avg_ms"], 4.0)
+        self.assertEqual(report["latency_p95_ms"], 4.0)
+        self.assertEqual(report["fps"], 250.0)
+        self.assertEqual(report["load_options"], {"device": None, "dtype": None, "device_map": None})
+
+    def test_benchmark_synchronizes_after_failure_and_keeps_configuration(self):
+        before = deepcopy(self.model.predict_config)
+        with patch.object(self.model, "_infer_batch", side_effect=RuntimeError("inference failed")), patch(
+            "klygo.models.utils._benchmark_runtime", return_value=("custom", Mock())
+        ) as runtime, self.assertRaisesRegex(RuntimeError, "inference failed"):
+            self.model.benchmark(self.image, iterations=1, warmup=0, threshold=.8)
+        self.assertEqual(runtime.return_value[1].call_count, 2)
+        self.assertEqual(self.model.predict_config, before)
+
+    def test_benchmark_native_fences_use_actual_types_even_with_both_engines_loaded(self):
+        from klygo.models import utils
+        class TorchModel: pass
+        class KerasModel(TorchModel): pass
+        class TFModel: pass
+        place = SimpleNamespace(is_cpu_place=lambda: False)
+        class PaddleModel:
+            def parameters(self):
+                return [SimpleNamespace(place=place)]
+        cuda = SimpleNamespace(is_initialized=Mock(return_value=True), device_count=lambda: 2, synchronize=Mock())
+        torch = SimpleNamespace(nn=SimpleNamespace(Module=TorchModel), cuda=cuda, backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)))
+        tf_sync, paddle_sync = Mock(), Mock()
+        tensorflow = SimpleNamespace(Module=TFModel, test=SimpleNamespace(experimental=SimpleNamespace(sync_devices=tf_sync)))
+        paddle = SimpleNamespace(nn=SimpleNamespace(Layer=PaddleModel), device=SimpleNamespace(synchronize=paddle_sync))
+        engine = Mock(return_value="tensorflow")
+        keras = SimpleNamespace(Model=KerasModel, backend=SimpleNamespace(backend=engine))
+        with patch.dict("sys.modules", {"torch": torch, "keras": keras, "tensorflow": tensorflow, "paddle": paddle}):
+            kind, sync = utils._benchmark_runtime(TorchModel())
+            self.assertEqual(kind, "torch")
+            sync()
+            self.assertEqual(cuda.synchronize.call_args_list, [call(0), call(1)])
+            kind, sync = utils._benchmark_runtime(KerasModel())
+            self.assertEqual(kind, "keras-tensorflow")
+            sync()
+            self.assertEqual(cuda.synchronize.call_count, 2)
+            engine.return_value = "torch"
+            kind, sync = utils._benchmark_runtime(KerasModel())
+            self.assertEqual(kind, "keras-torch")
+            sync()
+            kind, sync = utils._benchmark_runtime(TFModel())
+            self.assertEqual(kind, "tensorflow")
+            sync()
+            kind, sync = utils._benchmark_runtime(PaddleModel())
+            self.assertEqual(kind, "paddle")
+            sync()
+        self.assertEqual(tf_sync.call_count, 2)
+        paddle_sync.assert_called_once_with(place)
+
+    def test_benchmark_recognizes_nested_torch_and_handles_cycles(self):
+        import torch
+        from klygo.models import utils
+        native = torch.nn.Linear(1, 1)
+        facade = SimpleNamespace(_native_model=SimpleNamespace(model=SimpleNamespace(model=None, inference_model=native)))
+        self.assertEqual(utils._benchmark_runtime(facade)[0], "torch")
+        facade.model = facade
+        self.assertEqual(utils._benchmark_runtime(facade)[0], "torch")
+        cycle = SimpleNamespace()
+        cycle.model = cycle
+        kind, sync = utils._benchmark_runtime(cycle)
+        self.assertEqual(kind, "custom")
+        sync()
+
     def test_benchmark_rejects_invalid_counts_and_stream_controls(self):
         for kwargs in ({"iterations": 0}, {"iterations": True}, {"warmup": -1},
                        {"warmup": 1.5}, {"stream": True}, {"workers": 2},
@@ -226,33 +308,46 @@ class TestPredictionLifecycle(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises((ValueError, TypeError)):
                 self.model.benchmark(self.image, **kwargs)
 
-    def test_info_device_dtype_read_only(self):
-        self.assertEqual(self.model.device, "cpu")
-        self.assertEqual(self.model.dtype, "float32")
-        for attribute in ("device", "dtype", "predict_config"):
-            with self.assertRaises(AttributeError):
-                setattr(self.model, attribute, None)
+    def test_benchmark_runtime_choices_delegate_without_changing_instance(self):
+        before = deepcopy(self.model.predict_config)
+        for choice in ({"device": "cpu"}, {"dtype": "float16"}, {"device_map": "auto"}):
+            with self.subTest(choice=choice), patch(
+                "klygo.models.benchmark.benchmark", return_value={"cases": []}
+            ) as run:
+                report = self.model.benchmark(self.image, verbose=False, **choice)
+                self.assertEqual(report, {"cases": []})
+                for key, value in choice.items():
+                    self.assertEqual(run.call_args.kwargs[key], value)
+        self.assertEqual(self.model.predict_config, before)
+        self.assertEqual(self.model.calls, [])
+
+    def test_runtime_requests_are_private_and_metadata_is_available(self):
+        self.assertIsNone(self.model.metadata.get("model", {}).get("device"))
+        self.assertIsNone(self.model.metadata.get("model", {}).get("dtype"))
+        self.assertIsNone(self.model.metadata.get("model", {}).get("device_map"))
+        self.assertFalse(hasattr(self.model, "device"))
+        self.assertFalse(hasattr(self.model, "dtype"))
         info = self.model.info()
-        self.assertIsInstance(info, dict)
         self.assertIn("predict_config", info)
+        self.assertNotIn("device", info)
+        self.assertNotIn("dtype", info)
 
     def test_forward_count_validation(self):
         with patch.object(self.model, "forward", return_value=[]), self.assertRaisesRegex(ValueError, "exactly one"):
             self.model(self.image, prompt="dog")
         self.assertIsNone(self.model.predict_config["prompt"])
 
-    def test_device_dtype_follow_model_changes_in_info_and_benchmark(self):
+    def test_native_changes_do_not_update_load_requests(self):
         import torch
 
         self.model.model = torch.nn.Linear(2, 2)
         self.model.model.to(dtype=torch.float64)
-        self.assertEqual(self.model.dtype, "float64")
-        self.assertEqual(self.model.info()["dtype"], "float64")
-        report = self.model.benchmark(self.image, iterations=1, warmup=0)
-        self.assertEqual(report["dtype"], "float64")
+        self.assertIsNone(self.model.metadata.get("model", {}).get("dtype"))
+        self.assertEqual(next(self.model.model.parameters()).dtype, torch.float64)
+        self.assertNotIn("dtype", self.model.benchmark(self.image, iterations=1, warmup=0))
         self.model.model.to(device="meta", dtype=torch.float16)
-        self.assertEqual(self.model.device, "meta")
-        self.assertEqual(self.model.dtype, "float16")
+        self.assertIsNone(self.model.metadata.get("model", {}).get("device"))
+        self.assertIsNone(self.model.metadata.get("model", {}).get("dtype"))
 
     def test_stride_preserves_source_positions_with_batches_and_streams(self):
         for stream in (False, True):
@@ -290,7 +385,9 @@ class TestWrapperLifecycle(unittest.TestCase):
             else "klygo.models.detection.detectors.ultralytics_yolo.YOLO"
         )
         with patch(target, FakeYOLO):
-            return cls(definition("Ultralytics"))
+            metadata = definition("Ultralytics")
+            metadata["model"] = {"device": None, "dtype": None}
+            return cls(metadata)
 
     def test_fixed_vocabulary_filter_reuse_clear_and_unknown_label(self):
         model = self.wrapper(YOLODetect)

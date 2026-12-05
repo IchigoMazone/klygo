@@ -3,7 +3,7 @@
 ```python
 from klygo import models
 
-detector = models.load("mmdet-rtmdet-tiny")
+detector = models.load("mmdet/rtmdet-tiny")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
@@ -14,8 +14,8 @@ before imports and the selected engine to be installed.
 
 ## Contract
 
-`MMDetRTMDetDetect(metadata, **kwargs)` accepts the resolved model schema. Config and
-checkpoint overrides must match the chosen architecture. `forward(images,
+`MMDetRTMDetDetect(metadata, **kwargs)` accepts the resolved model schema. The native `model_id` selects the model-zoo entry or local config path;
+checkpoint overrides must match that architecture. `forward(images,
 prompt=None, native=False, **kwargs)` returns original model forward output
 in native mode and managed Detection frames otherwise. `predict()` owns media
 loading, batching, streaming and result collection. Class-name prompts are validated against the class map; conversion does not
@@ -33,3 +33,6 @@ Framework loading and inference exceptions propagate.
 - [Runnable example](../../../examples/models/mmdet_rtmdet.py)
 - [Regression tests](../../../test/models/test_additional_backends.py)
 - [Setup and complete usage](../execution/additional-backends.md)
+
+Architecture configuration is selected by `model_id`, without a separate
+`model.config` field. Class names come directly from native `dataset_meta`.

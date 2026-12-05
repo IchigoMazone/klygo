@@ -17,7 +17,8 @@ See [execution responsibilities and prediction sessions](../README.md),
 
 ## Engine configuration
 
-Configure `os.environ["KERAS_BACKEND"]` (for example `"torch"`, `"jax"`, or `"tensorflow"`) before importing Keras or loading a Keras model:
+Built-in Keras detectors support Torch and TensorFlow. Configure
+`os.environ["KERAS_BACKEND"]` before importing Keras or loading a Keras model:
 
 ```python
 import os
@@ -35,7 +36,7 @@ os.environ["KERAS_BACKEND"] = "torch"
 
 from klygo import models
 
-detector = models.load("dfine_nano_coco", device="cuda:0", threshold=0.25, iou=0.5)
+detector = models.load("keras-hub/dfine-nano-coco", device="cuda:0", threshold=0.25, iou=0.5)
 results = detector.predict("image.jpg", prompt=["person", "car"], verbose=False)
 # results is outputs.Detections; results[0] is outputs.Detection.
 ```
@@ -43,9 +44,12 @@ results = detector.predict("image.jpg", prompt=["person", "car"], verbose=False)
 Install `klygo[keras-hub]` and the intended compute engine. `DFineDetect` is lazily
 available under `klygo.models.detection`; importing Klygo does not load KerasHub.
 The first preset load may download weights. `weights` optionally selects a local
-KerasHub COCO preset directory. Non-80-class presets are rejected. Device
-selection at load time requires the Torch engine; without a device override,
-other engines use native placement and require their own runtime validation.
+KerasHub COCO preset directory. The wrapper uses its registered COCO vocabulary. Device
+selection uses native `.to(device)` on Torch and `keras.device()` during
+construction on TensorFlow. Input placement follows the current model variables.
+The dtype string is passed
+to the Keras constructor to configure both variables and compute policy. `None`
+preserves native defaults.
 
 The wrapper executes public `preprocess_samples`, forward with `training=False`,
 and `decode_predictions` once each. It does not use the generic adapter's silent
@@ -70,3 +74,15 @@ subsequently use `.cuda()` and the GPU metrics APIs.
 [Runnable example](../../../../examples/models/keras_hub_dfine.py) ·
 [Regression tests](../../../../test/models/test_dfine.py) ·
 [Official D-FINE API](https://keras.io/keras_hub/api/models/d_fine/d_fine_object_detector/)
+
+Native output bypasses the prediction decoder, including reading or changing its
+confidence and IoU thresholds. Managed output temporarily configures the decoder
+and restores it even if preprocessing, inference or decoding fails. Public
+`predict()` validates thresholds once through the shared Detector contract.
+
+For Keras-TensorFlow, start a fresh Python process with
+`os.environ["KERAS_BACKEND"] = "tensorflow"` before importing Keras. A model's
+backend is fixed at import time; benchmark never switches it. `runtime_backend`
+reports `keras-torch` or `keras-tensorflow`, independently of the wrapper's
+`backend="Keras"` metadata. Device and dtype are configured through `models.load()`;
+benchmark does not convert, clone, unload or reload the borrowed model.

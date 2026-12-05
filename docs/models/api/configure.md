@@ -73,7 +73,7 @@ schema = models.metadata(
 )
 
 configured = models.configure(
-    "fasterrcnn_mobilenet_v3_large_fpn",
+    "torchvision/faster-rcnn-mobilenet-v3-large-fpn",
     metadata=schema,
     implementation=models.Detector,
     model_device="cpu",

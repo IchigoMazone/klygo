@@ -195,7 +195,7 @@ class TestNativeTorch(unittest.TestCase):
     def test_real_forward_checkpoint_and_raw_identity(self):
         import torch
 
-        detector = models.load("torch-tiny-yolov2-voc", image_size=32)
+        detector = models.load('torch/tiny-yolov2-voc', image_size=32)
         self.assertIsInstance(detector.model, torch.nn.Module)
         self.assertEqual(
             sum(
@@ -222,13 +222,13 @@ class TestNativeTorch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = files.path(directory) / "model.pt"
             torch.save(detector.model.state_dict(), path)
-            loaded = models.load("torch-tiny-yolov2-voc", weights=path, image_size=32)
+            loaded = models.load('torch/tiny-yolov2-voc', weights=path, image_size=32)
             torch.testing.assert_close(
                 loaded.predict(image, native=True, verbose=False), raw
             )
         for size in (0, 16, 33, True):
             with self.subTest(size=size), self.assertRaises(ValueError):
-                models.load("torch-tiny-yolov2-voc", image_size=size)
+                models.load('torch/tiny-yolov2-voc', image_size=size)
 
 
 @unittest.skipUnless(
@@ -258,8 +258,9 @@ class TestNativeKeras(unittest.TestCase):
         import keras
         import torch
 
-        native = models.load("torch-tiny-yolov2-voc", image_size=32)
-        detector = models.load("keras-tiny-yolov2-voc", image_size=32)
+
+        native = models.load('torch/tiny-yolov2-voc', image_size=32)
+        detector = models.load('keras/tiny-yolov2-voc', image_size=32)
         self.assertIsInstance(detector.model, keras.Model)
         convolutions = [
             layer
@@ -309,7 +310,7 @@ class TestNativeKeras(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = files.path(directory) / "model.weights.h5"
             detector.model.save_weights(path)
-            loaded = models.load("keras-tiny-yolov2-voc", weights=path, image_size=32)
+            loaded = models.load('keras/tiny-yolov2-voc', weights=path, image_size=32)
             np.testing.assert_allclose(
                 keras.ops.convert_to_numpy(
                     loaded.predict(image, native=True, verbose=False)
@@ -383,7 +384,8 @@ class TestFlorence2(unittest.TestCase):
         }
         images = [Image.new("RGB", (40, 20)), Image.new("RGB", (20, 40))]
         with patch.dict("sys.modules", dependencies):
-            detector = models.load("florence-2-base", device_map="auto")
+            detector = models.load("huggingface/florence-2-base", dtype="float16", device_map="auto")
+            native.to.assert_not_called()
             raw = detector.predict(images, native=True, verbose=False)
             self.assertIs(raw, native.generate.return_value)
             processor.batch_decode.assert_not_called()
@@ -443,5 +445,5 @@ class TestFlorence2(unittest.TestCase):
                     images, prompt="<CAPTION_TO_PHRASE_GROUNDING>", verbose=False
                 )
         loader.assert_called_once_with(
-            "florence-community/Florence-2-base", device_map="auto"
+            "florence-community/Florence-2-base", dtype="float16", device_map="auto"
         )

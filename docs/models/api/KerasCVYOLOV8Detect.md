@@ -3,14 +3,15 @@
 ```python
 from klygo import models
 
-detector = models.load("yolo_v8_m_pascalvoc")
+detector = models.load("keras-cv/yolo-v8-m-pascalvoc")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
-load official pretrained weights. Keras models require KERAS_BACKEND to be set
-before imports and the selected engine to be installed.
+load official pretrained weights. Built-in Keras models support `KERAS_BACKEND=torch` and `KERAS_BACKEND=tensorflow`,
+selected before imports. They use native Torch placement or a TensorFlow device
+scope, and pass dtype to the Keras constructor.
 
 ## Contract
 
@@ -25,7 +26,7 @@ payload and its object identity.
 ## Errors
 
 Optional dependency failures raise ImportError. Unsupported device overrides,
-class layouts, pipeline configurations or input shapes raise ValueError.
+pipeline configurations or input shapes raise ValueError.
 Framework loading and inference exceptions propagate.
 
 ## Example and tests

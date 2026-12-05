@@ -6,12 +6,14 @@ hooks and preserve the backend forward output when `native=True`.
 
 | Model ID for models.load | Wrapper | Actual model |
 | --- | --- | --- |
-| `detectron2-faster-rcnn-r50-fpn` | `Detectron2FasterRCNNDetect` | Detectron2 Faster R-CNN R50-FPN 3x COCO |
-| `mmdet-rtmdet-tiny` | `MMDetRTMDetDetect` | MMDetection RTMDet Tiny 8xb32 300e COCO |
-| `tf-ssd-mobilenet-v2-320-coco` | `TensorFlowSSDMobileNetV2Detect` | TensorFlow SSD MobileNet V2 320x320 COCO17 |
-| `paddle-ppyoloe-plus-s-coco` | `PaddlePPYOLOEDetect` | PaddleDetection PP-YOLOE+ CSPResNet-S 80e COCO |
-| `retinanet_resnet50_fpn_coco` | `KerasHubRetinaNetDetect` | KerasHub RetinaNet ResNet50-FPN COCO |
-| `yolo_v8_m_pascalvoc` | `KerasCVYOLOV8Detect` | KerasCV YOLOv8-M Pascal VOC |
+| `detectron2/faster-rcnn-r50-fpn` | `Detectron2FasterRCNNDetect` | Detectron2 Faster R-CNN R50-FPN 3x COCO |
+| `mmdet/rtmdet-tiny` | `MMDetRTMDetDetect` | MMDetection RTMDet Tiny 8xb32 300e COCO |
+| `tensorflow/ssd-mobilenet-v2-320-coco` | `TensorFlowSSDMobileNetV2Detect` | TensorFlow SSD MobileNet V2 320x320 COCO17 |
+| `paddledetection/ppyoloe-plus-s-coco` | `PaddlePPYOLOEDetect` | PaddleDetection PP-YOLOE+ CSPResNet-S 80e COCO |
+| `keras-hub/retinanet-resnet50-fpn-coco` | `KerasHubRetinaNetDetect` | KerasHub RetinaNet ResNet50-FPN COCO |
+| `super-gradients/yolo-nas-s` | `SuperGradientsYOLONASDetect` | SuperGradients YOLO-NAS S COCO |
+| `rfdetr/nano` | `RFDETRDetect` | Roboflow RF-DETR Nano COCO |
+| `keras-cv/yolo-v8-m-pascalvoc` | `KerasCVYOLOV8Detect` | KerasCV YOLOv8-M Pascal VOC |
 
 The KerasCV YOLOv8 wrapper is distinct from Ultralytics YOLO. Detectron2 Faster
 R-CNN is distinct from the existing Torchvision Faster R-CNN wrapper.
@@ -23,13 +25,14 @@ Install PyTorch and Detectron2 from its official installation guide.
 ```python
 from klygo import models
 
-detector = models.load("detectron2-faster-rcnn-r50-fpn", device="cuda:0")
+detector = models.load("detectron2/faster-rcnn-r50-fpn", device="cuda:0")
 results = detector.predict("image.jpg", prompt=["person"], threshold=0.4)
 ```
 
 The default config is `COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml` and the
-checkpoint comes from the Detectron2 model zoo. Optional `config` and `weights`
-overrides select local compatible assets. The wrapper configures ResizeShortestEdge
+checkpoint comes from the Detectron2 model zoo. The config path is already
+the native `model_id`; it is not duplicated under `model.config`. A `weights`
+override selects a compatible checkpoint. The wrapper configures ResizeShortestEdge
 then passes it to `Detectron2Transform(processor=..., input_format=...)`.
 The transform retains source dimensions; `Detectron2Input` only creates tensors
 on the current model device/dtype. Native output is the original `list[dict]` containing
@@ -45,7 +48,7 @@ Install MMDetection 3.x with compatible PyTorch, MMCV and MMEngine versions.
 ```python
 from klygo import models
 
-detector = models.load("mmdet-rtmdet-tiny", device="cuda:0")
+detector = models.load("mmdet/rtmdet-tiny", device="cuda:0")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
@@ -58,7 +61,8 @@ wrapper builds `Compose` and supplies it to `MMDetectionTransform(processor=...)
 or Compose can also be passed as `model_pipeline`, without composing it again.
 Native returns the actual `list[DetDataSample]` from `test_step()`.
 
-`config` and `weights` can override the architecture-compatible local assets.
+For local architecture configs, set the exported metadata `model_id` to the
+config path and pass compatible `weights`; no separate `model.config` is needed.
 A nonstandard test loader requires an explicit ndarray-compatible
 `model_pipeline` including `PackDetInputs`.
 
@@ -74,7 +78,7 @@ Install TensorFlow. The first load downloads the official SSD MobileNet V2
 ```python
 from klygo import models
 
-detector = models.load("tf-ssd-mobilenet-v2-320-coco")
+detector = models.load("tensorflow/ssd-mobilenet-v2-320-coco")
 results = detector.predict("image.jpg", prompt=["person"], threshold=0.4)
 ```
 
@@ -126,7 +130,7 @@ Paddle Layer and load the official pretrained checkpoint.
 ```python
 from klygo import models
 
-detector = models.load("paddle-ppyoloe-plus-s-coco", device="gpu:0")
+detector = models.load("paddledetection/ppyoloe-plus-s-coco", device="gpu:0")
 results = detector.predict("image.jpg", batch=4, threshold=0.4)
 ```
 
@@ -149,8 +153,9 @@ concatenated detection output hook. `weights` accepts a compatible checkpoint;
 
 ## KerasHub RetinaNet and KerasCV YOLOv8
 
-Select the Keras engine before importing Keras or Klygo. Install the selected
-engine and `klygo[keras-hub]` or `klygo[keras-cv]` respectively. KerasHub's installed
+Select `KERAS_BACKEND=torch` or `KERAS_BACKEND=tensorflow` before importing Keras
+or Klygo. Install
+`klygo[keras-hub]` or `klygo[keras-cv]` respectively. KerasHub's installed
 preprocessing stack may additionally require TensorFlow and tensorflow-text,
 including when the compute engine is Torch. Use a platform supported by that
 preprocessing stack.
@@ -164,20 +169,21 @@ os.environ["KERAS_BACKEND"] = "torch"
 
 from klygo import models
 
-retinanet = models.load("retinanet_resnet50_fpn_coco", device="cpu")
+retinanet = models.load("keras-hub/retinanet-resnet50-fpn-coco", device="cpu")
 retina_results = retinanet.predict("image.jpg", threshold=0.4)
 
-yolo = models.load("yolo_v8_m_pascalvoc", device="cpu")
+yolo = models.load("keras-cv/yolo-v8-m-pascalvoc", device="cpu")
 yolo_results = yolo.predict("image.jpg", prompt=["person"], threshold=0.4)
 ```
 
-Use `KERAS_BACKEND="tensorflow"` or `"jax"` and omit `device` for those engines.
+Built-in Keras wrappers use `.to(device)` with Torch or a native construction
+device scope with TensorFlow. Dtype is configured in the Keras constructor.
+Install TensorFlow separately when selecting that backend.
 RetinaNet uses `keras_hub.models.RetinaNetObjectDetector.from_preset()` and its
 model-owned image converter. The COCO preset has 91 class slots and preserves
-sparse COCO category IDs. An 80-class custom preset can also use the contiguous
-COCO class map; other layouts require explicit `model_names`.
+sparse COCO category IDs. The wrapper assigns that preset vocabulary directly.
 
-KerasCV uses `keras_cv.models.YOLOV8Detector.from_preset("yolo_v8_m_pascalvoc")`,
+KerasCV uses `keras_cv.models.YOLOV8Detector.from_preset("keras-cv/yolo-v8-m-pascalvoc")`,
 a real pretrained 20-class detector. `KerasImageInput` creates the tensor,
 then an externally composed `keras.Sequential([keras.layers.Resizing(...)])`
 stretches it to 640x640. The wrapper passes that pipeline into
@@ -283,3 +289,92 @@ retains the selected Keras engine's tensors, including TensorFlow. See
 explicitly pass their existing `model.preprocess_samples` into `ProcessorTransform`.
 The TensorFlow SSD signature already includes preprocessing in its graph, so its
 wrapper only packs the signature inputs and does not add a second resize/scale.
+
+## SuperGradients YOLO-NAS
+
+SuperGradients 3.7.1 pins NumPy <=1.23, while Klygo requires NumPy >=2.
+There is no resolver-compatible extra: the adapter is experimental until upstream
+updates its dependencies. A manual research environment can install SuperGradients
+first on Python 3.10, then install Klygo with `pip install --no-deps klygo` and
+supply Klygo's remaining dependencies separately. This bypasses declared NumPy
+requirements, is unsupported by the resolver, and has not been runtime-validated
+here. Do not use this procedure in an existing application environment.
+Upstream SuperGradients 3.7.1 pins NumPy <=1.23, ONNX 1.15 and ONNX Runtime 1.15;
+installing it into a modern TensorFlow/RF-DETR environment may not resolve.
+The wrapper builds the real `super_gradients.training.models.get("yolo_nas_s",
+pretrained_weights="coco")`; `-m` and `-l` registry variants select their own architectures.
+
+```python
+from klygo import models
+
+detector = models.load("super-gradients/yolo-nas-s", device="cpu")
+results = detector.predict("image.jpg", threshold=0.3, iou=0.6, post_fp16=False)
+raw = detector.predict("image.jpg", native=True)
+```
+
+Native returns the original ImagesDetectionPrediction. `threshold` maps to `conf`;
+IoU/NMS and confidence remain in SuperGradients' predictor. Its native processor
+owns resize/normalization, so no second input transform is inserted. `weights`
+selects checkpoint_path and disables the default COCO download. `model_processing`
+is forwarded to set_dataset_processing_params for checkpoints lacking processor
+metadata. Class names come from the native model processing metadata.
+`SuperGradientsDetectionOutput` only converts each public image prediction's
+bboxes_xyxy, confidence and labels through the standard detection builder.
+
+## Roboflow RF-DETR
+
+Install `pip install "klygo[rfdetr]"` for RF-DETR 1.13.x. Supported IDs are
+`rfdetr/nano`, `rfdetr/small`, `rfdetr/medium` and `rfdetr/large`.
+
+```python
+from klygo import models
+
+detector = models.load("rfdetr/nano", device="cpu")
+results = detector.predict("image.jpg", threshold=0.5, post_antialias=False)
+raw = detector.predict("image.jpg", native=True)
+```
+
+The wrapper instantiates the named native RFDETR class. Native mode preserves
+single-image supervision.Detections versus batch lists, and passes the original
+source to the native predictor. Managed mode uses Klygo batching and media loading.
+RF-DETR owns its preprocessing/postprocessing. `SupervisionDetectionOutput`
+converts xyxy/confidence/class_id and optional class_name data; it also works
+with other detection backends producing the same public representation.
+
+COCO native IDs are preserved rather than enumerating the compact class_names
+list: dog remains ID 18 and toothbrush ID 90. Class names come from the native
+model. The predictor's result data is never changed. `weights` maps
+to pretrain_weights; `pretrain_weights=None` explicitly builds random weights.
+Requested runtime values remain in `detector.metadata["model"]`. Inspect the native
+model or precision predictor for its current state. An explicit RF-DETR `dtype`
+is passed unchanged to `model.inference(compile=False, dtype=...)`.
+
+Class prompts in both adapters select/validate `model.names`; they do not add a
+second class filter. Use `results.copy().keep(...)` for explicit result selection.
+
+- [SuperGradients API](../api/SuperGradientsYOLONASDetect.md)
+- [RF-DETR API](../api/RFDETRDetect.md)
+- [SuperGradients source](https://github.com/Deci-AI/super-gradients/blob/master/YOLONAS.md)
+- [RF-DETR source](https://rfdetr.roboflow.com/learn/run/detection/)
+
+## Minimal model configuration
+
+Registry entries do not include `config` or `names` placeholders. Native
+`model_id` selects the architecture/preset/config, and wrappers obtain class
+names from upstream metadata or their known pretrained vocabulary. Class names
+are not accepted as model configuration. Detectron2 reads its dataset catalog;
+MMDetection reads the checkpoint dataset metadata.
+
+```python
+from klygo import files, models
+
+models.export("mmdet/rtmdet-tiny", "artifacts/rtmdet.json")
+definition = models.configure(
+    "path/to/custom_config.py",
+    metadata=files.load("artifacts/rtmdet.json", verbose=False),
+)
+detector = models.load(
+    definition,
+    weights="path/to/custom_checkpoint.pth",
+)
+```

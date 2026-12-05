@@ -17,7 +17,7 @@ Public class imports and registry IDs are unchanged:
 from klygo import models
 from klygo.models.detection import YOLODetect, DFineDetect
 
-model = models.load("yolov8n.pt")
+model = models.load("ultralytics/yolov8n")
 ```
 
 Direct implementation imports use `klygo.models.detection.detectors.<module>`.

@@ -7,6 +7,8 @@ try:
 except ImportError as exc:
     raise ImportError('Florence-2 requires pip install "klygo[florence2]".') from exc
 
+from klygo import utils
+
 from ..base import Detector
 from ..functional import source_size
 from ..hooks import HuggingFaceTensorInput, TaskPrompt, ScorelessDetectionOutput
@@ -22,29 +24,24 @@ class Florence2Detect(Detector):
     """
 
     stream_state_isolation = False
+    _supports_device_map = True
 
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="Hugging Face", **kwargs)
 
-        options = dict(self.metadata["model"])
-        weights = options.pop("weights")
-        device = options.pop("device")
-        processor_options = dict(self.metadata["processor"])
-
+        options = self.metadata["model"]
         self.processor = AutoProcessor.from_pretrained(
-            self.model_id, **processor_options
+            self.model_id, **self.metadata["processor"]
         )
-
         self.model = Florence2ForConditionalGeneration.from_pretrained(
-            weights or self.model_id, **options
+            options["weights"] or self.model_id,
+            **utils.exclude_keys(options, ["weights", "device"]),
         )
 
-        if options.get("device_map") is None:
-            self.model.to(device)
+        if options["device_map"] is None:
+            self.model.to(options["device"])
 
         self.model.eval()
-        self.names = {}
-
         self.input_hook = HuggingFaceTensorInput()
         self.prompt_hook = TaskPrompt()
         self.output_hook = ScorelessDetectionOutput()
@@ -54,7 +51,6 @@ class Florence2Detect(Detector):
         kwargs.pop("verbose", None)
 
         task, text = self.prompt_hook(prompt)
-
         if not native and task not in {
             "<OD>",
             "<DENSE_REGION_CAPTION>",

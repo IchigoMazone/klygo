@@ -4,7 +4,7 @@ import argparse
 import sys
 import os
 
-os.environ.setdefault("KERAS_BACKEND", "torch")
+os.environ["KERAS_BACKEND"] = "torch"
 
 # Prevent adjacent metadata.py from shadowing Python modules.
 sys.path.pop(0)
@@ -19,7 +19,7 @@ def main():
         "--weights", required=True, help="Compatible trained checkpoint"
     )
     args = parser.parse_args()
-    detector = models.load("keras-tiny-yolov2-voc", weights=args.weights)
+    detector = models.load("keras/tiny-yolov2-voc", weights=args.weights)
     result = detector.predict(args.source, verbose=False)
     print(detector.model_id, len(result), result.total_objects)
 

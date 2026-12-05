@@ -122,7 +122,7 @@ class TestClassRegistryBackends(unittest.TestCase):
             },
             "flags": {"model": False, "post": True},
             "priority": {},
-            "model": {"imgsz": 320, "weights": "trained-world.pt"},
+            "model": {"imgsz": 320, "weights": "trained-world.pt", "device": None, "dtype": None},
             "post": {
                 "threshold": 0.25,
                 "iou": 0.7,
@@ -163,7 +163,7 @@ class TestClassRegistryBackends(unittest.TestCase):
             },
             "flags": {"model": False, "post": True},
             "priority": {},
-            "model": {"imgsz": 320, "weights": "trained-yolo.pt"},
+            "model": {"imgsz": 320, "weights": "trained-yolo.pt", "device": None, "dtype": None},
             "post": {
                 "threshold": 0.25,
                 "iou": 0.7,

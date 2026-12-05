@@ -1,5 +1,5 @@
 {
-  "yolov8*-world*.pt": {
+  "ultralytics/yolov8*-world*": {
     "class": "klygo.models.detection.YOLOWorldDetect",
     "details": {
       "name": "YOLO-World",
@@ -14,10 +14,10 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
+        "dtype",
+        "weights",
         "imgsz",
-        "half",
         "max_det"
       ],
       "post": [
@@ -26,40 +26,42 @@
       ]
     },
     "model": {
-      "weights": null
+      "weights": null,
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.7
     },
     "option": {
-      "yolov8s-world.pt": {
+      "ultralytics/yolov8s-world": {
         "model_id": "yolov8s-world.pt"
       },
-      "yolov8s-worldv2.pt": {
+      "ultralytics/yolov8s-worldv2": {
         "model_id": "yolov8s-worldv2.pt"
       },
-      "yolov8m-world.pt": {
+      "ultralytics/yolov8m-world": {
         "model_id": "yolov8m-world.pt"
       },
-      "yolov8m-worldv2.pt": {
+      "ultralytics/yolov8m-worldv2": {
         "model_id": "yolov8m-worldv2.pt"
       },
-      "yolov8l-world.pt": {
+      "ultralytics/yolov8l-world": {
         "model_id": "yolov8l-world.pt"
       },
-      "yolov8l-worldv2.pt": {
+      "ultralytics/yolov8l-worldv2": {
         "model_id": "yolov8l-worldv2.pt"
       },
-      "yolov8x-world.pt": {
+      "ultralytics/yolov8x-world": {
         "model_id": "yolov8x-world.pt"
       },
-      "yolov8x-worldv2.pt": {
+      "ultralytics/yolov8x-worldv2": {
         "model_id": "yolov8x-worldv2.pt"
       }
     }
   },
-  "yolov8?.pt": {
+  "ultralytics/yolov8?": {
     "class": "klygo.models.detection.YOLODetect",
     "details": {
       "name": "YOLO",
@@ -74,10 +76,10 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
+        "dtype",
+        "weights",
         "imgsz",
-        "half",
         "classes",
         "max_det",
         "nms",
@@ -89,38 +91,40 @@
       ]
     },
     "model": {
-      "weights": null
+      "weights": null,
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.7
     },
     "option": {
-      "yolov8n.pt": {
+      "ultralytics/yolov8n": {
         "details": {
           "num_params": "3.2M"
         },
         "model_id": "yolov8n.pt"
       },
-      "yolov8s.pt": {
+      "ultralytics/yolov8s": {
         "details": {
           "num_params": "11.2M"
         },
         "model_id": "yolov8s.pt"
       },
-      "yolov8m.pt": {
+      "ultralytics/yolov8m": {
         "details": {
           "num_params": "25.9M"
         },
         "model_id": "yolov8m.pt"
       },
-      "yolov8l.pt": {
+      "ultralytics/yolov8l": {
         "details": {
           "num_params": "43.7M"
         },
         "model_id": "yolov8l.pt"
       },
-      "yolov8x.pt": {
+      "ultralytics/yolov8x": {
         "details": {
           "num_params": "68.2M"
         },
@@ -128,7 +132,7 @@
       }
     }
   },
-  "yolo11?.pt": {
+  "ultralytics/yolo11?": {
     "class": "klygo.models.detection.YOLODetect",
     "details": {
       "name": "YOLO",
@@ -143,10 +147,10 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
+        "dtype",
+        "weights",
         "imgsz",
-        "half",
         "classes",
         "max_det",
         "nms",
@@ -158,38 +162,40 @@
       ]
     },
     "model": {
-      "weights": null
+      "weights": null,
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.7
     },
     "option": {
-      "yolo11n.pt": {
+      "ultralytics/yolo11n": {
         "details": {
           "num_params": "2.6M"
         },
         "model_id": "yolo11n.pt"
       },
-      "yolo11s.pt": {
+      "ultralytics/yolo11s": {
         "details": {
           "num_params": "9.4M"
         },
         "model_id": "yolo11s.pt"
       },
-      "yolo11m.pt": {
+      "ultralytics/yolo11m": {
         "details": {
           "num_params": "20.1M"
         },
         "model_id": "yolo11m.pt"
       },
-      "yolo11l.pt": {
+      "ultralytics/yolo11l": {
         "details": {
           "num_params": "25.3M"
         },
         "model_id": "yolo11l.pt"
       },
-      "yolo11x.pt": {
+      "ultralytics/yolo11x": {
         "details": {
           "num_params": "56.9M"
         },
@@ -197,7 +203,7 @@
       }
     }
   },
-  "yolo26?.pt": {
+  "ultralytics/yolo26?": {
     "class": "klygo.models.detection.YOLODetect",
     "details": {
       "name": "YOLO",
@@ -212,10 +218,10 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
+        "dtype",
+        "weights",
         "imgsz",
-        "half",
         "classes",
         "max_det",
         "nms",
@@ -227,38 +233,40 @@
       ]
     },
     "model": {
-      "weights": null
+      "weights": null,
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.7
     },
     "option": {
-      "yolo26n.pt": {
+      "ultralytics/yolo26n": {
         "details": {
           "num_params": "2.4M"
         },
         "model_id": "yolo26n.pt"
       },
-      "yolo26s.pt": {
+      "ultralytics/yolo26s": {
         "details": {
           "num_params": "9.5M"
         },
         "model_id": "yolo26s.pt"
       },
-      "yolo26m.pt": {
+      "ultralytics/yolo26m": {
         "details": {
           "num_params": "20.4M"
         },
         "model_id": "yolo26m.pt"
       },
-      "yolo26l.pt": {
+      "ultralytics/yolo26l": {
         "details": {
           "num_params": "24.8M"
         },
         "model_id": "yolo26l.pt"
       },
-      "yolo26x.pt": {
+      "ultralytics/yolo26x": {
         "details": {
           "num_params": "55.7M"
         },
@@ -266,7 +274,7 @@
       }
     }
   },
-  "locate-anything": {
+  "huggingface/locate-anything-3b": {
     "class": "klygo.models.detection.LocateAnythingDetect",
     "model_id": "nvidia/LocateAnything-3B",
     "details": {
@@ -282,8 +290,10 @@
     },
     "priority": {
       "model": [
-        "weights",
-        "device_map"
+        "device",
+        "dtype",
+        "device_map",
+        "weights"
       ],
       "generation": [
         "generation_mode",
@@ -296,9 +306,11 @@
     },
     "model": {
       "weights": null,
-      "device_map": null,
       "trust_remote_code": false,
-      "revision": "c32291ca5e996f5a7a485845b4f57a233936bba0"
+      "revision": "c32291ca5e996f5a7a485845b4f57a233936bba0",
+      "device": null,
+      "dtype": null,
+      "device_map": null
     },
     "generation": {
       "generation_mode": "hybrid",
@@ -309,7 +321,7 @@
       "do_sample": false
     }
   },
-  "fasterrcnn_mobilenet_v3_large_fpn": {
+  "torchvision/faster-rcnn-mobilenet-v3-large-fpn": {
     "class": "klygo.models.detection.FasterRCNNDetect",
     "model_id": "fasterrcnn_mobilenet_v3_large_fpn",
     "details": {
@@ -325,21 +337,23 @@
     },
     "priority": {
       "model": [
-        "device"
+        "device",
+        "dtype"
       ],
       "post": [
         "threshold"
       ]
     },
     "model": {
+      "weights": "DEFAULT",
       "device": null,
-      "weights": "DEFAULT"
+      "dtype": null
     },
     "post": {
       "threshold": 0.5
     }
   },
-  "grounding-dino-*": {
+  "huggingface/grounding-dino-*": {
     "class": "klygo.models.detection.GroundingDinoDetect",
     "details": {
       "name": "Grounding DINO",
@@ -355,9 +369,10 @@
     },
     "priority": {
       "model": [
-        "weights",
+        "device",
+        "dtype",
         "device_map",
-        "torch_dtype",
+        "weights",
         "low_cpu_mem_usage"
       ],
       "processor": [
@@ -369,7 +384,10 @@
       ]
     },
     "model": {
-      "weights": null
+      "weights": null,
+      "device": null,
+      "dtype": null,
+      "device_map": null
     },
     "processor": {},
     "post": {
@@ -377,13 +395,13 @@
       "text_threshold": 0.3
     },
     "option": {
-      "base": {
+      "huggingface/grounding-dino-base": {
         "details": {
           "num_params": "232M"
         },
         "model_id": "IDEA-Research/grounding-dino-base"
       },
-      "tiny": {
+      "huggingface/grounding-dino-tiny": {
         "details": {
           "num_params": "172M"
         },
@@ -391,7 +409,7 @@
       }
     }
   },
-  "dfine_nano_coco": {
+  "keras-hub/dfine-nano-coco": {
     "class": "klygo.models.detection.DFineDetect",
     "model_id": "dfine_nano_coco",
     "details": {
@@ -407,6 +425,7 @@
     "priority": {
       "model": [
         "device",
+        "dtype",
         "weights"
       ],
       "post": [
@@ -415,15 +434,16 @@
       ]
     },
     "model": {
+      "weights": null,
       "device": null,
-      "weights": null
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.5
     }
   },
-  "detectron2-faster-rcnn-r50-fpn": {
+  "detectron2/faster-rcnn-r50-fpn": {
     "class": "klygo.models.detection.Detectron2FasterRCNNDetect",
     "model_id": "COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml",
     "details": {
@@ -438,26 +458,24 @@
     },
     "priority": {
       "model": [
-        "config",
-        "weights",
         "device",
-        "names"
+        "dtype",
+        "weights"
       ],
       "post": [
         "threshold"
       ]
     },
     "model": {
-      "config": "COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml",
       "weights": null,
-      "device": "cpu",
-      "names": null
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25
     }
   },
-  "mmdet-rtmdet-tiny": {
+  "mmdet/rtmdet-tiny": {
     "class": "klygo.models.detection.MMDetRTMDetDetect",
     "model_id": "rtmdet_tiny_8xb32-300e_coco",
     "details": {
@@ -472,10 +490,9 @@
     },
     "priority": {
       "model": [
-        "config",
-        "weights",
         "device",
-        "names",
+        "dtype",
+        "weights",
         "pipeline"
       ],
       "post": [
@@ -483,17 +500,16 @@
       ]
     },
     "model": {
-      "config": null,
       "weights": null,
-      "device": "cpu",
-      "names": null,
-      "pipeline": null
+      "pipeline": null,
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25
     }
   },
-  "tf-ssd-mobilenet-v2-320-coco": {
+  "tensorflow/ssd-mobilenet-v2-320-coco": {
     "class": "klygo.models.detection.TensorFlowSSDMobileNetV2Detect",
     "model_id": "ssd_mobilenet_v2_320x320_coco17_tpu-8",
     "details": {
@@ -508,9 +524,10 @@
     },
     "priority": {
       "model": [
+        "device",
+        "dtype",
         "directory",
         "signature",
-        "names",
         "label_offset",
         "cache_dir",
         "archive_url"
@@ -522,16 +539,17 @@
     "model": {
       "directory": null,
       "signature": "serving_default",
-      "names": null,
       "label_offset": 0,
       "cache_dir": "artifacts/models/tensorflow",
-      "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v2_320x320_coco17_tpu-8.tar.gz"
+      "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v2_320x320_coco17_tpu-8.tar.gz",
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25
     }
   },
-  "paddle-ppyoloe-plus-s-coco": {
+  "paddledetection/ppyoloe-plus-s-coco": {
     "class": "klygo.models.detection.PaddlePPYOLOEDetect",
     "model_id": "ppyoloe/ppyoloe_plus_crn_s_80e_coco",
     "details": {
@@ -547,6 +565,7 @@
     "priority": {
       "model": [
         "device",
+        "dtype",
         "weights",
         "load_weights"
       ],
@@ -555,15 +574,16 @@
       ]
     },
     "model": {
-      "device": "cpu",
       "weights": null,
-      "load_weights": true
+      "load_weights": true,
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25
     }
   },
-  "retinanet_resnet50_fpn_coco": {
+  "keras-hub/retinanet-resnet50-fpn-coco": {
     "class": "klygo.models.detection.KerasHubRetinaNetDetect",
     "model_id": "retinanet_resnet50_fpn_coco",
     "details": {
@@ -579,9 +599,9 @@
     "priority": {
       "model": [
         "device",
+        "dtype",
         "weights",
-        "load_weights",
-        "names"
+        "load_weights"
       ],
       "post": [
         "threshold",
@@ -589,17 +609,17 @@
       ]
     },
     "model": {
-      "device": null,
       "weights": null,
       "load_weights": true,
-      "names": null
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.5
     }
   },
-  "yolo_v8_m_pascalvoc": {
+  "keras-cv/yolo-v8-m-pascalvoc": {
     "class": "klygo.models.detection.KerasCVYOLOV8Detect",
     "model_id": "yolo_v8_m_pascalvoc",
     "details": {
@@ -615,6 +635,7 @@
     "priority": {
       "model": [
         "device",
+        "dtype",
         "weights",
         "load_weights",
         "image_size"
@@ -625,20 +646,21 @@
       ]
     },
     "model": {
-      "device": null,
       "weights": null,
       "load_weights": true,
       "image_size": [
         640,
         640
-      ]
+      ],
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
       "iou": 0.5
     }
   },
-  "torch-tiny-yolov2-voc": {
+  "torch/tiny-yolov2-voc": {
     "class": "klygo.models.detection.TorchTinyYOLOV2Detect",
     "model_id": "torch-tiny-yolov2-voc",
     "details": {
@@ -653,8 +675,9 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
+        "dtype",
+        "weights",
         "image_size",
         "anchors"
       ],
@@ -666,7 +689,6 @@
     },
     "model": {
       "weights": null,
-      "device": "cpu",
       "image_size": 416,
       "anchors": [
         [
@@ -689,7 +711,9 @@
           16.62,
           10.52
         ]
-      ]
+      ],
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
@@ -697,7 +721,7 @@
       "max_detections": 100
     }
   },
-  "keras-tiny-yolov2-voc": {
+  "keras/tiny-yolov2-voc": {
     "class": "klygo.models.detection.KerasTinyYOLOV2Detect",
     "model_id": "keras-tiny-yolov2-voc",
     "details": {
@@ -712,8 +736,9 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
+        "dtype",
+        "weights",
         "image_size",
         "anchors"
       ],
@@ -725,7 +750,6 @@
     },
     "model": {
       "weights": null,
-      "device": null,
       "image_size": 416,
       "anchors": [
         [
@@ -748,7 +772,9 @@
           16.62,
           10.52
         ]
-      ]
+      ],
+      "device": null,
+      "dtype": null
     },
     "post": {
       "threshold": 0.25,
@@ -756,7 +782,7 @@
       "max_detections": 100
     }
   },
-  "florence-2-base": {
+  "huggingface/florence-2-base": {
     "class": "klygo.models.detection.Florence2Detect",
     "model_id": "florence-community/Florence-2-base",
     "details": {
@@ -773,9 +799,10 @@
     },
     "priority": {
       "model": [
-        "weights",
         "device",
-        "device_map"
+        "dtype",
+        "device_map",
+        "weights"
       ],
       "generation": [
         "max_new_tokens",
@@ -785,7 +812,8 @@
     },
     "model": {
       "weights": null,
-      "device": "cpu",
+      "device": null,
+      "dtype": null,
       "device_map": null
     },
     "processor": {},
@@ -793,6 +821,261 @@
       "max_new_tokens": 1024,
       "num_beams": 3,
       "do_sample": false
+    }
+  },
+  "super-gradients/yolo-nas-s": {
+    "class": "klygo.models.detection.SuperGradientsYOLONASDetect",
+    "model_id": "yolo_nas_s",
+    "details": {
+      "name": "SuperGradients YOLO-NAS S COCO",
+      "task": "Object-Detection",
+      "backend": "SuperGradients",
+      "library": "super_gradients"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrained_weights",
+        "num_classes",
+        "processing"
+      ],
+      "post": [
+        "threshold",
+        "iou"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "pretrained_weights": "coco",
+      "num_classes": null,
+      "processing": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.7,
+      "fp16": false
+    }
+  },
+  "super-gradients/yolo-nas-m": {
+    "class": "klygo.models.detection.SuperGradientsYOLONASDetect",
+    "model_id": "yolo_nas_m",
+    "details": {
+      "name": "SuperGradients YOLO-NAS M COCO",
+      "task": "Object-Detection",
+      "backend": "SuperGradients",
+      "library": "super_gradients"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrained_weights",
+        "num_classes",
+        "processing"
+      ],
+      "post": [
+        "threshold",
+        "iou"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "pretrained_weights": "coco",
+      "num_classes": null,
+      "processing": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.7,
+      "fp16": false
+    }
+  },
+  "super-gradients/yolo-nas-l": {
+    "class": "klygo.models.detection.SuperGradientsYOLONASDetect",
+    "model_id": "yolo_nas_l",
+    "details": {
+      "name": "SuperGradients YOLO-NAS L COCO",
+      "task": "Object-Detection",
+      "backend": "SuperGradients",
+      "library": "super_gradients"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrained_weights",
+        "num_classes",
+        "processing"
+      ],
+      "post": [
+        "threshold",
+        "iou"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "pretrained_weights": "coco",
+      "num_classes": null,
+      "processing": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.7,
+      "fp16": false
+    }
+  },
+  "rfdetr/nano": {
+    "class": "klygo.models.detection.RFDETRDetect",
+    "model_id": "RFDETRNano",
+    "details": {
+      "name": "Roboflow RF-DETR Nano COCO",
+      "task": "Object-Detection",
+      "backend": "RF-DETR",
+      "library": "rfdetr"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrain_weights"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.5
+    }
+  },
+  "rfdetr/small": {
+    "class": "klygo.models.detection.RFDETRDetect",
+    "model_id": "RFDETRSmall",
+    "details": {
+      "name": "Roboflow RF-DETR Small COCO",
+      "task": "Object-Detection",
+      "backend": "RF-DETR",
+      "library": "rfdetr"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrain_weights"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.5
+    }
+  },
+  "rfdetr/medium": {
+    "class": "klygo.models.detection.RFDETRDetect",
+    "model_id": "RFDETRMedium",
+    "details": {
+      "name": "Roboflow RF-DETR Medium COCO",
+      "task": "Object-Detection",
+      "backend": "RF-DETR",
+      "library": "rfdetr"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrain_weights"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.5
+    }
+  },
+  "rfdetr/large": {
+    "class": "klygo.models.detection.RFDETRDetect",
+    "model_id": "RFDETRLarge",
+    "details": {
+      "name": "Roboflow RF-DETR Large COCO",
+      "task": "Object-Detection",
+      "backend": "RF-DETR",
+      "library": "rfdetr"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "pretrain_weights"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.5
     }
   }
 }

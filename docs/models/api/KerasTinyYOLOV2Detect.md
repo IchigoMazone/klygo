@@ -7,11 +7,11 @@ predictions. Original Darknet binary `.weights` files are not accepted.
 
 ```python
 import os
-os.environ["KERAS_BACKEND"] = "torch"  # or tensorflow / jax
+os.environ["KERAS_BACKEND"] = "torch"
 
 from klygo import models
 
-detector = models.load("keras-tiny-yolov2-voc", weights="trained.weights.h5")
+detector = models.load("keras/tiny-yolov2-voc", weights="trained.weights.h5")
 results = detector.predict("image.jpg", verbose=False)
 ```
 
@@ -24,12 +24,13 @@ output layout. `DenseDetectionOutput()` only performs source-size scaling and bu
 frames. Score/class filtering, NMS, clipping and output limiting require explicit
 operations on the returned detections.
 Input image_size must be a positive multiple of 32 (default 416).
-Select the Keras backend before imports. Torch device overrides use `.model.to()`.
-TensorFlow/JAX device placement is owned by the selected engine.
+Set `KERAS_BACKEND=torch` or `KERAS_BACKEND=tensorflow` before imports. The wrapper
+uses native Torch `.to(device)` or TensorFlow construction scopes, and configures
+dtype in the Keras constructor for its compute policy.
 
 ## Setup and verification
 
-Install `klygo[keras]` and the selected Keras engine.
+Install `klygo[keras]`, which includes Torch.
 Optional dependency errors raise ImportError; invalid sizes, anchors or tasks
 raise ValueError. Checkpoint and native framework errors propagate.
 
