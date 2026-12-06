@@ -245,10 +245,10 @@ class TestWorkerProgress(unittest.TestCase):
             self.assertTrue(any(" LOAD " in l and "ultralytics/yolov8n" in l for l in lines))
             self.assertEqual(sum(1 for l in lines if " JOB " in l and "1/2" in l), 1)
             self.assertTrue(any(" WARN " in l for l in lines))
-            self.assertTrue(any(" PASS   0.04s  state/latency_isolation" in l for l in lines))
-            self.assertTrue(any(" DONE     1/2  ultralytics/yolov8n" in l for l in lines))
-            self.assertTrue(any(" DONE       -  PASS=1" in l for l in lines))
-            self.assertTrue(any(" COMP       -  PASS=1" in l for l in lines))
+            self.assertTrue(any(" PASS    0.04s  state/latency_isolation" in l for l in lines))
+            self.assertTrue(any(" DONE      1/2  ultralytics/yolov8n" in l for l in lines))
+            self.assertTrue(any(" DONE        -  PASS=1" in l for l in lines))
+            self.assertTrue(any(" COMP        -  PASS=1" in l for l in lines))
             self.assertTrue(any(" SUM " in l and "Total=1" in l for l in lines))
 
     def test_aligned_counter_and_ansi_free_file_log(self):
@@ -292,3 +292,9 @@ class TestWorkerProgress(unittest.TestCase):
         self.assertNotIn("\x1b", handle_plain.update.call_args.args[0].data)
         with self.assertRaises(TypeError):
             _Progress(False, log_color="yes")
+
+    def test_time_column_width_scales_with_timeout(self):
+        self.assertEqual(_Progress(False, timeout=5).time_width, 5)
+        self.assertEqual(_Progress(False, timeout=10).time_width, 6)
+        self.assertEqual(_Progress(False, timeout=300).time_width, 7)
+        self.assertEqual(_Progress(False, timeout=1000).time_width, 8)

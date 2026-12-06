@@ -1,5 +1,6 @@
 """TensorFlow SSD MobileNet V2 320x320 COCO17 detector."""
 
+from collections import defaultdict
 from contextlib import nullcontext
 
 from typing import Any
@@ -135,15 +136,47 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
                 str(self.metadata["model"]["device"]).replace("cuda", "gpu", 1)
             )
         )
-        with scope:
-            inputs = self.input_hook(self.transform_hook(images))
-            predictions = self.signature(**inputs, **kwargs)
+        if self.transform_hook.processor is not None or len(images) <= 1:
+            with scope:
+                inputs = self.input_hook(self.transform_hook(images))
+                predictions = self.signature(**inputs, **kwargs)
+            return self.output_hook(
+                images,
+                predictions,
+                native=native,
+                names=self.names,
+                image_sizes=[source_size(image) for image in images],
+                metadata=self.metadata["post"],
+            )
 
-        return self.output_hook(
-            images,
-            predictions,
-            native=native,
-            names=self.names,
-            image_sizes=[source_size(image) for image in images],
-            metadata=self.metadata["post"],
-        )
+        batches = defaultdict(list)
+        for index, image in enumerate(images):
+            batches[source_size(image)].append((index, image))
+        frames = [None] * len(images)
+        native_batches = []
+        with scope:
+            for size, batch in batches.items():
+                indices, batch_images = zip(*batch)
+                inputs = self.input_hook(self.transform_hook(batch_images))
+                predictions = self.signature(**inputs, **kwargs)
+                if native:
+                    native_batches.append(
+                        self.output_hook(batch_images, predictions, native=True)
+                    )
+                    continue
+                output = self.output_hook(
+                    batch_images,
+                    predictions,
+                    native=False,
+                    names=self.names,
+                    image_sizes=[size] * len(batch),
+                    metadata=self.metadata["post"],
+                )
+                for index, image, frame in zip(indices, batch_images, output, strict=True):
+                    if getattr(image, "frame_index", None) is None:
+                        frame._frame_index = index
+                        frame._identity = (frame.source_id, index)
+                    frames[index] = frame
+        if native:
+            return native_batches[0] if len(native_batches) == 1 else native_batches
+        return frames

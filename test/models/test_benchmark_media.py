@@ -317,3 +317,66 @@ class TestBenchmarkMedia(unittest.TestCase):
                 "stream is unavailable in native mode; use native=False",
             )
             self.assertEqual(cases["modes/n1s1p1"]["status"], "EXPECTED_ERROR")
+
+    def test_compatibility_uses_default_inputs_when_source_and_video_omitted(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = files.path(root) / "images_16"
+            files.mkdir(folder)
+            for i in range(4):
+                self.images[i].save(folder / f"{i:04d}.png")
+            with patch(
+                "klygo.models._benchmark._default_compatibility_inputs",
+                return_value=(folder, self.video),
+            ) as loader:
+                report = self.model.benchmark(
+                    preset="compatibility",
+                    modules=["loading"],
+                    save=files.path(root) / "default_inputs",
+                    verbose=False,
+                )
+            loader.assert_called_once_with(cache=True, cache_dir=None)
+            self.assertTrue(report["passed"], report)
+
+    def test_compatibility_cache_redownloads_when_corrupted_or_disabled(self):
+        from klygo.models import _benchmark as bm
+
+        with tempfile.TemporaryDirectory() as root:
+            cache_root = files.path(root)
+
+            def fake_download_folder(*, url, output, quiet=True, use_cookies=False):
+                out_imgs = files.path(output) / "images_16"
+                files.mkdir(out_imgs)
+                for i in range(4):
+                    self.images[i].save(out_imgs / f"{i:04d}.png")
+                files.copy(self.video, files.path(output) / "video_32f.mp4", overwrite=True)
+
+            fake_gdown = type("FakeGdown", (), {"download_folder": staticmethod(fake_download_folder)})
+            with (
+                patch.dict("sys.modules", {"gdown": fake_gdown}),
+                patch.object(fake_gdown, "download_folder", wraps=fake_download_folder) as dl,
+            ):
+                # 1st call downloads into a new UUIDv4 folder and records cache pointer
+                imgs1, vid1 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
+                self.assertEqual(dl.call_count, 1)
+                # 2nd call reuses the exact cached folder without downloading
+                imgs2, vid2 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
+                self.assertEqual(dl.call_count, 1)
+                self.assertEqual((imgs1, vid1), (imgs2, vid2))
+                # Corrupted video triggers a fresh UUIDv4 download
+                files.save(vid1, "corrupted-bytes", overwrite=True, verbose=False)
+                imgs3, vid3 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
+                self.assertEqual(dl.call_count, 2)
+                self.assertNotEqual(imgs3.parent, imgs1.parent)
+                # cache=False with cache_dir raises ValueError
+                with self.assertRaisesRegex(ValueError, "cache_dir"):
+                    bm._default_compatibility_inputs(cache=False, cache_dir=cache_root)
+                # custom source & video_source with cache_dir raises ValueError
+                with self.assertRaisesRegex(ValueError, "cache_dir"):
+                    bm._resolve_compatibility_inputs(
+                        imgs1, vid1, cache=True, cache_dir=cache_root
+                    )
+                # cache=False (without cache_dir) forces another distinct UUIDv4 folder
+                with patch.object(bm, "_COMPAT_DATA_CACHE", str(cache_root)):
+                    imgs4, vid4 = bm._default_compatibility_inputs(cache=False)
+                self.assertEqual(dl.call_count, 3)
+                self.assertNotEqual(imgs4.parent, imgs3.parent)

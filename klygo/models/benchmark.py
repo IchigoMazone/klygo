@@ -22,6 +22,7 @@ from ._benchmark import (
     _validate_output_saving,
     _weights,
     _images,
+    _resolve_compatibility_inputs,
     _video,
 )
 
@@ -264,6 +265,7 @@ def _isolated(model_source, loading, options, allow_remote_code, timeout, progre
                 return {
                     "status": "TIMEOUT",
                     "reason": f"Model job exceeded {timeout} seconds",
+                    "seconds": time.monotonic() - started,
                 }
             if receiver.poll(min(1, max(0.01, timeout - (time.monotonic() - started)))):
                 try:
@@ -276,16 +278,19 @@ def _isolated(model_source, loading, options, allow_remote_code, timeout, progre
                     return {
                         "status": "FAIL",
                         "reason": "Benchmark worker exited without a result",
+                        "seconds": time.monotonic() - started,
                     }
             if time.monotonic() - started >= timeout:
                 return {
                     "status": "TIMEOUT",
                     "reason": f"Model job exceeded {timeout} seconds",
+                    "seconds": time.monotonic() - started,
                 }
             if not process.is_alive():
                 return {
                     "status": "FAIL",
                     "reason": f"Benchmark worker exited with code {process.exitcode}",
+                    "seconds": time.monotonic() - started,
                 }
     finally:
         if process.is_alive():
@@ -321,6 +326,8 @@ def benchmark(
     save_logs=True,
     log_timezone=None,
     log_color=False,
+    cache=True,
+    cache_dir=None,
     **kwargs,
 ):
     """Run each model/runtime configuration sequentially in an isolated worker.
@@ -337,7 +344,9 @@ def benchmark(
         Compatibility contracts, representative performance/mAP, or legacy latency.
         Representative source=None loads the shared real COCO128 dataset.
     video_source : path-like, optional
-        Exactly 32 video frames for compatibility.
+        Real video (at least 5 frames) for compatibility. When omitted alongside
+        ``source=None``, downloads and caches the default compatibility inputs
+        under ``artifacts/<uuid>``.
     modules : sequence of str, optional
         Compatibility modules forwarded unchanged.
     seed : int or list of int, default=42
@@ -371,6 +380,10 @@ def benchmark(
         UTC hour offset (e.g. ``7`` for UTC+7), ``tzinfo``, or ``None`` for local system time.
     log_color : bool, default=False
         Enable ANSI colorized status tags in interactive notebook and TTY logs.
+    cache : bool, default=True
+        Reuse cached default compatibility inputs when valid; re-download if missing, corrupted, or ``False``.
+    cache_dir : path-like, optional
+        Directory storing ``.benchmark_cache.json`` and downloaded UUIDv4 dataset folders (defaults to ``"artifacts"`` when ``cache=True``). Disallowed when ``cache=False`` or when both ``source`` and ``video_source`` are provided.
     **kwargs : object
         Instance arguments, including iterations, warmup and prompt. Representative
         also accepts target, batch, workers, prefetch, stream and paths. Scheduling
@@ -408,6 +421,7 @@ def benchmark(
         ("verbose", verbose),
         ("allow_remote_code", allow_remote_code),
         ("save_logs", save_logs),
+        ("cache", cache),
     ):
         validators.validate_type(value, bool, name)
     if resume and save is None:
@@ -492,6 +506,15 @@ def benchmark(
     if hasattr(source, "__next__") or getattr(source, "is_stream", False):
         raise ValueError("Multi-model benchmark requires a reusable finite source")
     if preset == "compatibility":
+        source, video_source = _resolve_compatibility_inputs(
+            source, video_source, cache=cache, cache_dir=cache_dir
+        )
+        options.update(
+            source=source,
+            video_source=video_source,
+            cache=cache,
+            cache_dir=None,
+        )
         # Reject invalid workloads before allocating any model or accelerator.
         _images(source)
         _video(video_source)
@@ -541,6 +564,7 @@ def benchmark(
             save_logs=bool(save_logs and save is not None),
             log_timezone=log_timezone,
             log_color=log_color,
+            timeout=timeout,
         )
         summary_lines = []
         try:

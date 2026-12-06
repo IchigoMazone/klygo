@@ -152,6 +152,7 @@ class _Progress:
         log_path=None,
         log_timezone=None,
         log_color=False,
+        timeout=600,
     ):
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         self.enabled, self.log_interval, self.log_color = (
@@ -159,6 +160,7 @@ class _Progress:
             log_interval,
             log_color,
         )
+        self.time_width = max(5, len(f"{float(timeout):.2f}s"))
         self.tz = _resolve_timezone(log_timezone)
         self.lines = deque(maxlen=max_log_lines)
         self.started = time.monotonic()
@@ -279,6 +281,8 @@ class _Progress:
             self.step_started = time.monotonic()
 
     def _aligned(self, line):
+        w = self.time_width
+        dash = f"{'-':>{w}}"
         counter = re.match(r"^\[(\d+)/(\d+)\]\s*", line)
         job_num = f"{int(counter[1]):>2}/{int(counter[2]):<2}".strip() if counter else ""
         if counter:
@@ -291,7 +295,7 @@ class _Progress:
                         f"{_STATUS_SHORT.get(k, k)}={v}" for k, v in counts.items()
                     )
                     tag = "DONE" if counter else "COMP"
-                    return f"{tag:<5}      -  {summary}".rstrip()
+                    return f"{tag:<5} {dash}  {summary}".rstrip()
             except (SyntaxError, ValueError):
                 pass
         parts = line.split(maxsplit=2)
@@ -309,22 +313,22 @@ class _Progress:
                         else f"device={rt.get('device')!r}"
                     )
                     dt_part = f"dtype={rt.get('dtype')!r}"
-                    return f"JOB   {job_num:>6}  {subject} | {dev_part} | {dt_part} | seed={m[1]}"
+                    return f"JOB   {job_num:>{w}}  {subject} | {dev_part} | {dt_part} | seed={m[1]}"
                 except (SyntaxError, ValueError):
                     pass
-            return f"LOAD       -  {subject} {rest}".rstrip()
+            return f"LOAD  {dash}  {subject} {rest}".rstrip()
         if status == "LOADING":
-            return f"LOAD       -  {subject} {rest}".rstrip()
+            return f"LOAD  {dash}  {subject} {rest}".rstrip()
         if status == "LOADED":
             dur = re.match(r"^\(([^)]+)\)\s*(.*)$", rest)
             if dur:
-                return f"LOAD  {dur[1]:>6}  {subject} {dur[2]}".rstrip()
-            return f"LOAD       -  {subject} {rest}".rstrip()
+                return f"LOAD  {dur[1]:>{w}}  {subject} {dur[2]}".rstrip()
+            return f"LOAD  {dash}  {subject} {rest}".rstrip()
         if status == "RUNNING":
             desc = _describe_case(subject)
             full = f"{subject} {rest}".strip()
             return (
-                f"RUN        -  {full} - {desc}" if desc and not rest else f"RUN        -  {full}"
+                f"RUN   {dash}  {full} - {desc}" if desc and not rest else f"RUN   {dash}  {full}"
             )
         if status == "PROGRESS":
             elapsed_s = f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
@@ -332,12 +336,12 @@ class _Progress:
             if self.current_case:
                 desc = _describe_case(self.current_case)
                 suffix = f" ({desc})" if desc else ""
-                return f"PROG  {elapsed_s:>6}  {self.current_case} - {prog_text}{suffix}"
-            return f"PROG  {elapsed_s:>6}  {prog_text}"
+                return f"PROG  {elapsed_s:>{w}}  {self.current_case} - {prog_text}{suffix}"
+            return f"PROG  {elapsed_s:>{w}}  {prog_text}"
         if status == "COMPLETED":
-            return f"COMP       -  {subject} {rest}".rstrip()
+            return f"COMP  {dash}  {subject} {rest}".rstrip()
         if status == "SUM":
-            return f"SUM        -  {subject} {rest}".strip()
+            return f"SUM   {dash}  {subject} {rest}".strip()
         if status in _ALL_OUTCOMES:
             tag = _STATUS_SHORT.get(status, status)
             dur = re.match(r"^\(([^)]+)\)\s*(.*)$", rest)
@@ -355,15 +359,15 @@ class _Progress:
             if counter and re.match(r"^seed=\S+\s+\{", reason):
                 tag = "DONE" if status == "PASS" else tag
                 reason = re.sub(r"^seed=\S+\s+\{[^}]*\}\s*", "", reason).strip()
-                base = f"{tag:<5} {job_num:>6}  {subject}".rstrip()
+                base = f"{tag:<5} {job_num:>{w}}  {subject}".rstrip()
                 return f"{base} - {reason}" if reason else base
             desc = _describe_case(subject) if not reason else ""
-            base = f"{tag:<5} {time_col:>6}  {subject}".rstrip()
+            base = f"{tag:<5} {time_col:>{w}}  {subject}".rstrip()
             tail = reason or desc
             return f"{base} - {tail}" if tail else base
         if line.startswith(("WARNING:", "WARNING ")):
-            return f"WARN       -  {line}"
-        return f"INFO       -  {line}"
+            return f"WARN  {dash}  {line}"
+        return f"INFO  {dash}  {line}"
 
     def _heartbeat(self):
         while not self.stop.wait(self.log_interval):
@@ -377,7 +381,7 @@ class _Progress:
                     desc = _describe_case(self.current_case)
                     suffix = f" ({desc})" if desc else ""
                     entry = (
-                        f"[{self._stamp()}] PROG  {elapsed_s:>6}  "
+                        f"[{self._stamp()}] PROG  {elapsed_s:>{self.time_width}}  "
                         f"{self.current_case} - still running{suffix}"
                     )[:2048]
                     bar_key = ("PROG", self.current_case)
@@ -424,7 +428,7 @@ class _Progress:
                         append_bar = False
                     if is_dl:
                         elapsed_s = f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
-                        formatted = f"DL    {elapsed_s:>6}  {clean_line}"
+                        formatted = f"DL    {elapsed_s:>{self.time_width}}  {clean_line}"
                     else:
                         formatted = self._aligned(line)
                     entry = f"[{self._stamp()}] {formatted}"[:2048]

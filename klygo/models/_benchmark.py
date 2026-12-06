@@ -13,6 +13,7 @@ import random
 import sys
 import tempfile
 import time
+import uuid
 
 import numpy as np
 from PIL import Image
@@ -37,6 +38,106 @@ MODULES = (
     "cleanup",
 )
 _REUSE = {"PASS", "EXPECTED_ERROR", "SKIP"}
+_COMPAT_DATA_URL = (
+    "https://drive.google.com/drive/folders/19vfKGI1bm1w_3q6gPcbd_UniFE4imIny"
+)
+_COMPAT_DATA_CACHE = "artifacts"
+_COMPAT_DATA_INDEX = "artifacts/.benchmark_cache.json"
+
+
+def _compatibility_cache_valid(images_dir, video_file):
+    if not files.is_dir(images_dir) or not files.is_file(video_file):
+        return False
+    try:
+        _images(images_dir)
+        _video(video_file)
+    except Exception:
+        return False
+    return True
+
+
+def _default_compatibility_inputs(*, cache=True, cache_dir=None):
+    """Ensure the default compatibility images and video exist and are readable."""
+    validators.validate_type(cache, bool, "cache")
+    if not cache and cache_dir is not None:
+        raise ValueError("cache_dir cannot be set when cache=False")
+    if cache_dir is not None and (
+        not isinstance(cache_dir, str) and not hasattr(cache_dir, "__fspath__")
+    ):
+        raise TypeError("cache_dir must be a path-like string, Path, or None")
+    cache_root = files.path(
+        _COMPAT_DATA_CACHE if cache_dir is None else cache_dir
+    ).resolve()
+    index_path = cache_root / ".benchmark_cache.json"
+    index = {}
+    if files.is_file(index_path):
+        try:
+            loaded = files.load(index_path, verbose=False)
+            if isinstance(loaded, dict):
+                index = loaded
+        except Exception:
+            index = {}
+    entry = index.get("compatibility")
+    if (
+        cache
+        and isinstance(entry, dict)
+        and entry.get("url") == _COMPAT_DATA_URL
+        and isinstance(entry.get("path"), str)
+        and entry["path"]
+    ):
+        cached_dir = files.path(entry["path"])
+        images_dir = cached_dir / "images_16"
+        video_file = cached_dir / "video_32f.mp4"
+        if _compatibility_cache_valid(images_dir, video_file):
+            return images_dir, video_file
+    try:
+        import gdown
+    except ImportError as exc:
+        raise ImportError(
+            'Default compatibility inputs require pip install "gdown", '
+            "or pass source and video_source explicitly."
+        ) from exc
+    target_dir = cache_root / str(uuid.uuid4())
+    images_dir = target_dir / "images_16"
+    video_file = target_dir / "video_32f.mp4"
+    files.mkdir(target_dir)
+    gdown.download_folder(
+        url=_COMPAT_DATA_URL,
+        output=str(target_dir),
+        quiet=True,
+        use_cookies=False,
+    )
+    if not _compatibility_cache_valid(images_dir, video_file):
+        files.remove(target_dir, missing_ok=True)
+        raise FileNotFoundError(
+            f"Default compatibility inputs missing or corrupted under {target_dir}"
+        )
+    files.mkdir(files.parent(index_path))
+    index["compatibility"] = {"url": _COMPAT_DATA_URL, "path": str(target_dir)}
+    files.save(index_path, index, overwrite=True, verbose=False)
+    return images_dir, video_file
+
+
+def _resolve_compatibility_inputs(
+    source, video_source, *, cache=True, cache_dir=None
+):
+    validators.validate_type(cache, bool, "cache")
+    if not cache and cache_dir is not None:
+        raise ValueError("cache_dir cannot be set when cache=False")
+    if source is not None and video_source is not None:
+        if cache_dir is not None:
+            raise ValueError(
+                "cache_dir cannot be used when both source and video_source are provided"
+            )
+        return source, video_source
+    default_images, default_video = _default_compatibility_inputs(
+        cache=cache, cache_dir=cache_dir
+    )
+    if source is None:
+        source = default_images
+    if video_source is None:
+        video_source = default_video
+    return source, video_source
 
 
 def _plain(value, *, content=False):
@@ -265,6 +366,7 @@ class _Store:
         save_logs=True,
         log_timezone=None,
         log_color=False,
+        timeout=600,
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -288,6 +390,7 @@ class _Store:
             log_path=log_path,
             log_timezone=log_timezone,
             log_color=log_color,
+            timeout=timeout,
         )
 
     def case(self, name, action, *, expected=None, skip=None):
@@ -865,14 +968,20 @@ def _cases(
         from ._benchmark_logging import _sink
 
         sink = _sink.get()
-        metadata = model._metadata.to_dict()
-        metadata["model"]["device_map"] = "auto"
-        metadata["model"]["device"] = None
+        reuse_loaded = model.metadata.get("model", {}).get("device_map") == "auto"
         mapped = None
         try:
-            if sink is not None:
-                sink("device_map/auto: loading model")
-            mapped = models.load(metadata)
+            if reuse_loaded:
+                if sink is not None:
+                    sink("device_map/auto: reusing loaded device_map='auto' model")
+                mapped = model
+            else:
+                metadata = model._metadata.to_dict()
+                metadata["model"]["device_map"] = "auto"
+                metadata["model"]["device"] = None
+                if sink is not None:
+                    sink("device_map/auto: loading model")
+                mapped = models.load(metadata)
             placement = getattr(mapped.model, "hf_device_map", None)
             if not placement:
                 raise AssertionError(
@@ -884,8 +993,9 @@ def _cases(
             outcome["hf_device_map"] = placement
             return outcome
         finally:
-            del mapped
-            gc.collect()
+            if mapped is not None and mapped is not model:
+                del mapped
+                gc.collect()
 
     yield (
         "device_map/auto",
@@ -973,6 +1083,8 @@ def compatibility(
     save_logs=True,
     log_timezone=None,
     log_color=False,
+    cache=True,
+    cache_dir=None,
 ):
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)
@@ -985,6 +1097,7 @@ def compatibility(
         ("resume", resume),
         ("verbose", verbose),
         ("save_logs", save_logs),
+        ("cache", cache),
     ):
         validators.validate_type(value, bool, name)
     if resume and save is None:
@@ -997,6 +1110,9 @@ def compatibility(
             options["prompt"] = ["person"]
         elif "Florence2" in model.class_name:
             options["prompt"] = "<OD>"
+    source, video_source = _resolve_compatibility_inputs(
+        source, video_source, cache=cache, cache_dir=cache_dir
+    )
     images = _images(source)
     with tempfile.TemporaryDirectory(prefix="klygo-benchmark-") as temporary:
         root = files.path(save if save is not None else temporary)
@@ -1039,6 +1155,7 @@ def compatibility(
             save_logs=bool(save_logs and save is not None),
             log_timezone=log_timezone,
             log_color=log_color,
+            timeout=timeout,
         )
         try:
             with model._prediction_lock, model._isolated_prediction_state():

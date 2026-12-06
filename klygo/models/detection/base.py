@@ -656,6 +656,8 @@ class Detector(BaseModel):
         save_logs: bool = True,
         log_timezone: Any = None,
         log_color: bool = False,
+        cache: bool = True,
+        cache_dir: Any = None,
         target: Any = None,
         batch: Any = None,
         workers: Any = None,
@@ -711,6 +713,10 @@ class Detector(BaseModel):
             UTC hour offset (e.g. ``7`` for UTC+7), ``tzinfo``, or ``None`` for local system time.
         log_color : bool, default=False
             Enable ANSI colorized status tags in interactive notebook and TTY logs.
+        cache : bool, default=True
+            Reuse cached default compatibility inputs when valid; re-download if missing, corrupted, or ``False``.
+        cache_dir : path-like, optional
+            Directory storing ``.benchmark_cache.json`` and downloaded UUIDv4 dataset folders (defaults to ``"artifacts"`` when ``cache=True``). Disallowed when ``cache=False`` or when both ``source`` and ``video_source`` are provided.
         target : Detections or path-like, optional
             Representative ground truth, aligned to source order and image sizes.
             Omit when source is a labeled collection/directory or None (COCO128).
@@ -742,6 +748,7 @@ class Detector(BaseModel):
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         _validate_output_saving(save_outputs, preset, modules, save)
         validators.validate_type(save_logs, bool, "save_logs")
+        validators.validate_type(cache, bool, "cache")
         _seeds(seed)
         performance_controls = (target, batch, workers, prefetch, stream, paths)
         if preset != "representative" and any(
@@ -784,6 +791,9 @@ class Detector(BaseModel):
                 save_outputs=save_outputs,
                 save_logs=save_logs,
                 log_timezone=log_timezone,
+                log_color=log_color,
+                cache=cache,
+                cache_dir=cache_dir,
                 device=device,
                 dtype=dtype,
                 device_map=device_map,
@@ -862,6 +872,8 @@ class Detector(BaseModel):
                 save_logs=save_logs,
                 log_timezone=log_timezone,
                 log_color=log_color,
+                cache=cache,
+                cache_dir=cache_dir,
             )
         if (
             video_source is not None
