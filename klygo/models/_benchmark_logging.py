@@ -50,7 +50,6 @@ _NOISY_PREFIXES = (
 
 _CASE_DESCRIPTIONS = {
     "loading/info": "verify model metadata, schema flags, and info() contract",
-    "modes/native_stream": "verify native backend streaming iterator when registered",
     "outputs/images_16": "predict image batch into standard Detections frames",
     "outputs/video_32": "stream video frames into ordered Detections frames",
     "outputs/packed_parity": "compare packed=True vs materialized Detections parity",

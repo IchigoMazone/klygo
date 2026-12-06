@@ -297,3 +297,23 @@ class TestBenchmarkMedia(unittest.TestCase):
             self.assertEqual(cases["sampling/stride_2"]["details"]["frames"], 5)
             self.assertNotIn("payload", cases["outputs/images_16"]["details"])
             self.assertIn("payload_sha256", cases["outputs/images_16"]["details"])
+
+    def test_modes_n1s1_substitutes_model_stream_only_when_supported(self):
+        with tempfile.TemporaryDirectory() as root:
+            report = self.model.benchmark(
+                source=self.images,
+                video_source=self.video,
+                preset="compatibility",
+                modules=["modes"],
+                save=files.path(root) / "no_native_stream",
+                verbose=False,
+            )
+            self.assertTrue(report["passed"], report)
+            cases = {c["id"]: c for c in report["cases"]}
+            self.assertNotIn("modes/native_stream", cases)
+            self.assertEqual(cases["modes/n1s1p0"]["status"], "EXPECTED_ERROR")
+            self.assertEqual(
+                cases["modes/n1s1p0"]["reason"],
+                "stream is unavailable in native mode; use native=False",
+            )
+            self.assertEqual(cases["modes/n1s1p1"]["status"], "EXPECTED_ERROR")

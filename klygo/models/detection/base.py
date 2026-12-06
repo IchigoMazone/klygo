@@ -383,10 +383,9 @@ class Detector(BaseModel):
 
         if native:
             if stream:
-                raise ValueError(
-                    "stream is unavailable in native mode; use native=False for Klygo managed stream, "
-                    "or model-specific parameters (such as model_stream) if supported by the backend"
-                )
+                has_native_stream = self.native_source and "stream" in self.metadata.get("model", {})
+                hint = "native=False or model_stream=True" if has_native_stream else "native=False"
+                raise ValueError(f"stream is unavailable in native mode; use {hint}")
             return self._predict_native(
                 source,
                 prompt=prompt,

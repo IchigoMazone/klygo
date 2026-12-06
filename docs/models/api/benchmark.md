@@ -428,10 +428,11 @@ failures are represented as job or case outcomes.
 ## Vocabulary and native stream coverage
 
 Compatibility preserves all eight native/stream/packed combinations, including
-expected rejection types/messages. `modes/native_stream` exercises the registered
-Ultralytics `model_stream=True` option separately from managed streaming, consumes
-its iterator once, and verifies its per-image result count. Other wrappers report
-SKIP with a reason; unexpected backend errors remain FAIL. Managed outputs validate
+expected rejection types/messages. When a wrapper registers native backend
+streaming (such as Ultralytics `model_stream=True`), `modes/n1s1p0` and
+`modes/n1s1p1` substitute `model_stream=True` for `stream=True` so `modes/n1s1p0`
+consumes the native iterator once and verifies its per-image result count; other
+wrappers verify the expected native-mode stream rejection. Managed outputs validate
 frame order, unique UIDs, geometry, class IDs against active frame names, empty input,
 and packed parity.
 

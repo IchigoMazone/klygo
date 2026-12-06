@@ -544,31 +544,31 @@ def _cases(
         return _consume(model, source, count, **{**options, **controls})
 
     yield "loading/info", lambda: model.info(), None, None
+    native_stream = model.native_source and "stream" in model.metadata.get("model", {})
     for native, stream, packed in itertools.product((False, True), repeat=3):
         expected = None
+        use_model_stream = native and stream and native_stream
         if packed and (native or stream):
             expected = (
                 ValueError,
                 "packed=True requires a materialized managed result",
             )
-        elif native and stream:
+        elif native and stream and not native_stream:
             expected = (ValueError, "stream is unavailable in native mode")
-        controls = dict(native=native, stream=stream, packed=packed)
+        if use_model_stream:
+            controls = dict(
+                native=True, stream=False, packed=packed, model_stream=True
+            )
+            sample = images[:2] if not packed else images[:1]
+        else:
+            controls = dict(native=native, stream=stream, packed=packed)
+            sample = images[:1]
         yield (
             f"modes/n{int(native)}s{int(stream)}p{int(packed)}",
-            lambda c=controls: predict(images[:1], 1, **c),
+            lambda c=controls, s=sample: predict(s, len(s), **c),
             expected,
             None,
         )
-
-    native_stream = model.native_source and "stream" in model.metadata.get("model", {})
-    yield "modes/native_stream", lambda: predict(
-        images[:2], 2, native=True, model_stream=True
-    ), None, (
-        None
-        if native_stream
-        else "Native backend streaming is not registered for this wrapper"
-    )
 
     image_count = len(images)
 
