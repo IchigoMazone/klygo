@@ -167,6 +167,7 @@ Supply its native image transform or Compose as `processor`.
 
 ```python
 import torch
+
 from klygo import models
 from klygo.models.detection.hooks import (
     ClassPrompt,
@@ -179,8 +180,10 @@ from klygo.models.detection.hooks import (
 class CustomDetector(models.Detector):
     def __init__(self, native_model, processor, names):
         super().__init__(backend="PyTorch", model_id="custom-detector")
+
         self.model = native_model.eval()
         self.names = dict(names)
+
         self.prompt_hook = ClassPrompt()
         self.transform_hook = TorchvisionTransform(processor=processor)
         self.input_hook = TorchvisionInput()
@@ -188,12 +191,20 @@ class CustomDetector(models.Detector):
 
     def forward(self, images, prompt=None, native=False, **kwargs):
         kwargs.pop("verbose", None)
+
         self.prompt_hook(prompt, names=self.names)
-        tensors = self.input_hook(self.transform_hook(images), model=self.model)
+
+        batch = self.transform_hook(images)
+        tensors = self.input_hook(batch, model=self.model)
+
         with torch.inference_mode():
             raw = self.model(tensors, **kwargs)
+
         return self.output_hook(
-            images, raw, native=native, names=self.names,
+            images,
+            raw,
+            native=native,
+            names=self.names,
             metadata={"prompt": prompt},
         )
 ```
