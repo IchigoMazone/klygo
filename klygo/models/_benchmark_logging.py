@@ -122,7 +122,7 @@ def _colorize_line(line):
     code = _TAG_ANSI.get(tag)
     if not code:
         return line
-    return f"{stamp} {code}{tag}{rest}\x1b[0m"
+    return f"{code}{line}\x1b[0m"
 
 
 def _describe_case(subject):
