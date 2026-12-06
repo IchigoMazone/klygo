@@ -210,10 +210,14 @@ class _Progress:
                     model_name, seed_val = m[1], m[2]
                     try:
                         rt = ast.literal_eval(m[3])
-                        dev = rt.get("device") or rt.get("device_map") or "auto"
-                        dt = rt.get("dtype") or "default"
+                        dev_part = (
+                            f"device_map={rt['device_map']!r}"
+                            if rt.get("device") is None and rt.get("device_map") is not None
+                            else f"device={rt.get('device')!r}"
+                        )
+                        dt_part = f"dtype={rt.get('dtype')!r}"
                         self.current_job = (
-                            f"JOB {idx}/{total}: {model_name} ({dev}, {dt}, seed={seed_val})"
+                            f"JOB {idx}/{total}: {model_name} ({dev_part}, {dt_part}, seed={seed_val})"
                         )
                     except (SyntaxError, ValueError):
                         self.current_job = f"JOB {idx}/{total}: {model_name}"
@@ -267,12 +271,16 @@ class _Progress:
             if m:
                 try:
                     rt = ast.literal_eval(m[2])
-                    dev = rt.get("device") or rt.get("device_map") or "auto"
-                    dt = rt.get("dtype") or "default"
-                    return f"JOB   {job_num:>6}  {subject} | {dev} | {dt} | seed={m[1]}"
+                    dev_part = (
+                        f"device_map={rt['device_map']!r}"
+                        if rt.get("device") is None and rt.get("device_map") is not None
+                        else f"device={rt.get('device')!r}"
+                    )
+                    dt_part = f"dtype={rt.get('dtype')!r}"
+                    return f"JOB   {job_num:>6}  {subject} | {dev_part} | {dt_part} | seed={m[1]}"
                 except (SyntaxError, ValueError):
                     pass
-            return f"JOB   {job_num:>6}  {subject}".rstrip()
+            return f"LOAD       -  {subject} {rest}".rstrip()
         if status == "LOADING":
             return f"LOAD       -  {subject} {rest}".rstrip()
         if status == "LOADED":

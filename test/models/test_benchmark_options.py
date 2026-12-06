@@ -227,7 +227,7 @@ class TestBenchmarkOptions(unittest.TestCase):
                 max_log_lines=3,
                 log_interval=0.05,
             )
-        self.assertRegex(output.getvalue(), r"latency\s+COMPLETED")
+        self.assertRegex(output.getvalue(), r"COMP\s+-\s+latency")
         self.assertLessEqual(output.getvalue().count("\n"), 4)
 
     def test_one_line_window_still_throttles_display_updates(self):

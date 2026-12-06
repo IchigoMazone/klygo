@@ -196,7 +196,7 @@ class TestWorkerProgress(unittest.TestCase):
             finally:
                 progress.close()
         self.assertEqual(len(progress.lines), 1)
-        self.assertRegex(progress.lines[0], r"^\[\d{2}:\d{2}:\d{2}\] 30%$")
+        self.assertRegex(progress.lines[0], r"^\[\d{2}:\d{2}:\d{2}\]\s+INFO\s+-\s+30%$")
         rendered = handle.update.call_args.args[0].data
         self.assertNotIn("<div", rendered)
         self.assertIn("Elapsed:", rendered)
@@ -218,6 +218,8 @@ class TestWorkerProgress(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             store = _Store(root, {}, False, False, save_logs=True, log_timezone=7)
             store.progress.update("[1/2] LOADING ultralytics/yolov8n seed=42 {'device': 'cuda:0', 'dtype': 'float32'}")
+            store.progress.update("[1/2] LOADING ultralytics/yolov8n")
+            store.progress.update("[2/2] LOADING ultralytics/yolo11n seed=42 {'device': None, 'dtype': None}")
             store.progress.update("Downloading https://example.com/yolov8n.pt: 16% ━ 1/6MB")
             store.progress.update("Downloading https://example.com/yolov8n.pt: 100% ━ 6/6MB")
             store.progress.update("RUNNING outputs/video_32")
@@ -236,7 +238,10 @@ class TestWorkerProgress(unittest.TestCase):
             self.assertIn("100%", dl_lines[0])
             self.assertEqual(len(prog_lines), 1)
             self.assertIn("outputs/video_32 - 32/32 frames", prog_lines[0])
-            self.assertTrue(any(" JOB " in l and "seed=42" in l for l in lines))
+            self.assertTrue(any(" JOB " in l and "device='cuda:0'" in l and "seed=42" in l for l in lines))
+            self.assertTrue(any(" JOB " in l and "device=None | dtype=None" in l for l in lines))
+            self.assertTrue(any(" LOAD " in l and "ultralytics/yolov8n" in l for l in lines))
+            self.assertEqual(sum(1 for l in lines if " JOB " in l and "1/2" in l), 1)
             self.assertTrue(any(" WARN " in l for l in lines))
             self.assertTrue(any("[  1/  2]" in l and " DONE " in l and "PASS=1" in l for l in lines))
             self.assertTrue(any("[  1/  2]" not in l and " COMP " in l and "PASS=1" in l for l in lines))
@@ -256,6 +261,5 @@ class TestWorkerProgress(unittest.TestCase):
             lines = text.splitlines()
             self.assertEqual(len(lines), 2)
             for line in lines:
-                self.assertRegex(line, r"^\[\d{2}:\d{2}:\d{2}\]  ?\[\s*1/\s*16\]")
-                self.assertIn("YOLO-World", line)
-            self.assertEqual(lines[0].index("RUNNING"), lines[1].index("PASS"))
+                self.assertRegex(line, r"^\[\d{2}:\d{2}:\d{2}\]\s+(RUN|PASS)\s+1/16\s+YOLO-World")
+            self.assertEqual(lines[0].index("1/16"), lines[1].index("1/16"))

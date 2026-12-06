@@ -19,7 +19,7 @@ from PIL import Image
 
 from klygo import files, media, preprocessing, validators
 from . import utils
-from ._benchmark_logging import _Progress, _capture
+from ._benchmark_logging import _Progress, _capture, _validate_logging
 from .detection.results import Detections
 
 MODULES = (
