@@ -101,15 +101,14 @@ _ALL_OUTCOMES = {
 
 
 _TAG_ANSI = {
-    "PASS": "\x1b[32m",
-    "DONE": "\x1b[1;32m",
-    "COMP": "\x1b[1;32m",
-    "SUM": "\x1b[1;32m",
+    "DONE": "\x1b[1m",
+    "COMP": "\x1b[1m",
+    "SUM": "\x1b[1m",
     "FAIL": "\x1b[1;31m",
     "OOM": "\x1b[1;31m",
     "TIME": "\x1b[1;31m",
     "INT": "\x1b[1;31m",
-    "WARN": "\x1b[35m",
+    "WARN": "\x1b[1;35m",
 }
 
 

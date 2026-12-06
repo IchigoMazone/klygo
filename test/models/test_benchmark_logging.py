@@ -279,6 +279,7 @@ class TestWorkerProgress(unittest.TestCase):
                 log_path = files.path(root) / "benchmark.log"
                 p_color = _Progress(True, log_path=log_path, log_color=True)
                 p_color.update("PASS (0.10s) outputs/images_16")
+                p_color.update("FAIL (0.10s) prompts/clear - broken")
                 p_color.close()
                 p_plain = _Progress(True)
                 p_plain.update("[1/2] EXPECTED_ERROR modes/n0s1p1")
@@ -287,7 +288,7 @@ class TestWorkerProgress(unittest.TestCase):
                 self.assertEqual(p_plain.job_counts["FAIL"], 0)
                 p_plain.close()
                 self.assertNotIn("\x1b", files.load(log_path, verbose=False))
-        self.assertIn("\x1b[32m", handle_color.update.call_args.args[0].data)
+        self.assertIn("\x1b[1;31m", handle_color.update.call_args.args[0].data)
         self.assertNotIn("\x1b", handle_plain.update.call_args.args[0].data)
         with self.assertRaises(TypeError):
             _Progress(False, log_color="yes")
