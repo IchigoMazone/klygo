@@ -26,6 +26,6 @@ jobs:
       - name: Install core package
         run: python -m pip install -e .
       - name: Run core unit tests (without optional ML stacks)
-        run: python -c "import unittest; L=unittest.TestLoader(); S=unittest.TestSuite([L.discover(f'test/{m}', top_level_dir='.') for m in ('files','archive','config','datasets','media','mining','outputs','postprocessing','preprocessing','utils','validators','visual')] + [L.loadTestsFromName('test.models.test_optional_dependencies')]); raise SystemExit(0 if unittest.TextTestRunner(verbosity=2).run(S).wasSuccessful() else 1)"
+        run: python -c "import unittest; L=unittest.TestLoader(); S=unittest.TestSuite([L.discover(f'test/{m}', top_level_dir='.') for m in ('files','archive','config','datasets','media','mining','outputs','postprocessing','preprocessing','utils','validators','graphics', 'metrics', 'reports')] + [L.loadTestsFromName('test.models.test_optional_dependencies')]); raise SystemExit(0 if unittest.TextTestRunner(verbosity=2).run(S).wasSuccessful() else 1)"
       - name: Audit public APIs, docs, examples, and tutorials
         run: python .agents/skills/klygo-module-guides/scripts/audit_public_api.py --all
