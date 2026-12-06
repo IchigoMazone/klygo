@@ -30,6 +30,27 @@ from ._benchmark_logging import _Progress, _capture, _event_sink, _validate_logg
 
 __all__ = ["benchmark"]
 
+_UNSET = object()
+_BENCHMARK_DEFAULTS = {
+    "preset": "compatibility",
+    "seed": 42,
+    "device": None,
+    "dtype": None,
+    "device_map": None,
+    "allow_remote_code": False,
+    "timeout": 600,
+    "verbose": True,
+    "max_log_lines": 25,
+    "log_interval": 1,
+    "save_outputs": False,
+    "save_logs": True,
+    "log_timezone": None,
+    "log_color": False,
+    "cache": True,
+    "cache_dir": None,
+}
+benchmark_config = {}
+
 
 def _candidates():
     from .load import _get_registry
@@ -307,27 +328,27 @@ def benchmark(
     model_ids=None,
     *,
     source=None,
-    preset="compatibility",
+    preset=_UNSET,
     video_source=None,
     modules=None,
-    seed=42,
+    seed=_UNSET,
     save=None,
     resume=False,
     load_options=None,
-    device=None,
-    dtype=None,
-    device_map=None,
-    allow_remote_code=False,
-    timeout=600,
-    verbose=True,
-    max_log_lines=25,
-    log_interval=1,
-    save_outputs=False,
-    save_logs=True,
-    log_timezone=None,
-    log_color=False,
-    cache=True,
-    cache_dir=None,
+    device=_UNSET,
+    dtype=_UNSET,
+    device_map=_UNSET,
+    allow_remote_code=_UNSET,
+    timeout=_UNSET,
+    verbose=_UNSET,
+    max_log_lines=_UNSET,
+    log_interval=_UNSET,
+    save_outputs=_UNSET,
+    save_logs=_UNSET,
+    log_timezone=_UNSET,
+    log_color=_UNSET,
+    cache=_UNSET,
+    cache_dir=_UNSET,
     **kwargs,
 ):
     """Run each model/runtime configuration sequentially in an isolated worker.
@@ -346,7 +367,7 @@ def benchmark(
     video_source : path-like, optional
         Real video (at least 5 frames) for compatibility. When omitted alongside
         ``source=None``, downloads and caches the default compatibility inputs
-        under ``artifacts/<uuid>``.
+        under ``cache_dir`` (or the current working directory).
     modules : sequence of str, optional
         Compatibility modules forwarded unchanged.
     seed : int or list of int, default=42
@@ -383,7 +404,7 @@ def benchmark(
     cache : bool, default=True
         Reuse cached default compatibility inputs when valid; re-download if missing, corrupted, or ``False``.
     cache_dir : path-like, optional
-        Directory storing ``.benchmark_cache.json`` and downloaded UUIDv4 dataset folders (defaults to ``"artifacts"`` when ``cache=True``). Disallowed when ``cache=False`` or when both ``source`` and ``video_source`` are provided.
+        Directory storing downloaded UUIDv4 dataset folders (defaults to the current directory ``"."`` when ``cache=True``). Disallowed when ``cache=False`` or when both ``source`` and ``video_source`` are provided.
     **kwargs : object
         Instance arguments, including iterations, warmup and prompt. Representative
         also accepts target, batch, workers, prefetch, stream and paths. Scheduling
@@ -408,6 +429,36 @@ def benchmark(
     Python script, call it under an if __name__ == "__main__" guard. The level-3
     application preset is reserved for future implementation.
     """
+    unknown_cfg = set(benchmark_config) - set(_BENCHMARK_DEFAULTS)
+    if unknown_cfg:
+        raise ValueError(
+            f"Unsupported keys in models.benchmark.config: {sorted(unknown_cfg)}"
+        )
+
+    def _cfg(name, value):
+        if value is not _UNSET:
+            return value
+        if name in benchmark_config:
+            return benchmark_config[name]
+        return _BENCHMARK_DEFAULTS[name]
+
+    preset = _cfg("preset", preset)
+    seed = _cfg("seed", seed)
+    device = _cfg("device", device)
+    dtype = _cfg("dtype", dtype)
+    device_map = _cfg("device_map", device_map)
+    allow_remote_code = _cfg("allow_remote_code", allow_remote_code)
+    timeout = _cfg("timeout", timeout)
+    verbose = _cfg("verbose", verbose)
+    max_log_lines = _cfg("max_log_lines", max_log_lines)
+    log_interval = _cfg("log_interval", log_interval)
+    save_outputs = _cfg("save_outputs", save_outputs)
+    save_logs = _cfg("save_logs", save_logs)
+    log_timezone = _cfg("log_timezone", log_timezone)
+    log_color = _cfg("log_color", log_color)
+    cache = _cfg("cache", cache)
+    cache_dir = _cfg("cache_dir", cache_dir)
+
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)
     seeds = _seeds(seed)
@@ -679,3 +730,6 @@ def benchmark(
             if verbose and len(store.report.get("cases", [])) + 2 > max_log_lines:
                 for line in summary_lines:
                     print(store.progress._aligned(line))
+
+
+benchmark.config = benchmark_config

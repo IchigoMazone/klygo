@@ -716,7 +716,7 @@ class Detector(BaseModel):
         cache : bool, default=True
             Reuse cached default compatibility inputs when valid; re-download if missing, corrupted, or ``False``.
         cache_dir : path-like, optional
-            Directory storing ``.benchmark_cache.json`` and downloaded UUIDv4 dataset folders (defaults to ``"artifacts"`` when ``cache=True``). Disallowed when ``cache=False`` or when both ``source`` and ``video_source`` are provided.
+            Directory storing downloaded UUIDv4 dataset folders (defaults to the current directory ``"."`` when ``cache=True``). Disallowed when ``cache=False`` or when both ``source`` and ``video_source`` are provided.
         target : Detections or path-like, optional
             Representative ground truth, aligned to source order and image sizes.
             Omit when source is a labeled collection/directory or None (COCO128).

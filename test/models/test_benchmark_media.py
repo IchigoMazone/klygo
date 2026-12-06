@@ -355,9 +355,10 @@ class TestBenchmarkMedia(unittest.TestCase):
                 patch.dict("sys.modules", {"gdown": fake_gdown}),
                 patch.object(fake_gdown, "download_folder", wraps=fake_download_folder) as dl,
             ):
-                # 1st call downloads into a new UUIDv4 folder and records cache pointer
+                # 1st call downloads into a new UUIDv4 folder without creating any .json index file
                 imgs1, vid1 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
                 self.assertEqual(dl.call_count, 1)
+                self.assertFalse(files.exists(cache_root / "benchmark_cache.json"))
                 # 2nd call reuses the exact cached folder without downloading
                 imgs2, vid2 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
                 self.assertEqual(dl.call_count, 1)
@@ -380,3 +381,41 @@ class TestBenchmarkMedia(unittest.TestCase):
                     imgs4, vid4 = bm._default_compatibility_inputs(cache=False)
                 self.assertEqual(dl.call_count, 3)
                 self.assertNotEqual(imgs4.parent, imgs3.parent)
+
+    def test_benchmark_config_applies_session_defaults_and_allows_explicit_none(self):
+        from klygo import models
+
+        try:
+            models.benchmark.config.clear()
+            models.benchmark.config.update(
+                device="cpu",
+                log_timezone=7,
+                log_color=False,
+                timeout=123,
+            )
+            with tempfile.TemporaryDirectory() as root:
+                report = models.benchmark(
+                    [self.model],
+                    source=self.images,
+                    video_source=self.video,
+                    modules=["loading"],
+                    save=files.path(root) / "cfg_run",
+                    verbose=False,
+                )
+                self.assertTrue(report["passed"], report)
+                self.assertEqual(report["manifest"]["timeout"], 123)
+                self.assertEqual(report["manifest"]["jobs"][0]["runtime"]["device"], "cpu")
+                # Explicit device=None overrides benchmark.config["device"]
+                report2 = models.benchmark(
+                    [self.model],
+                    source=self.images,
+                    video_source=self.video,
+                    modules=["loading"],
+                    device=None,
+                    save=files.path(root) / "cfg_override",
+                    verbose=False,
+                )
+                self.assertTrue(report2["passed"], report2)
+                self.assertIsNone(report2["manifest"]["jobs"][0]["runtime"]["device"])
+        finally:
+            models.benchmark.config.clear()

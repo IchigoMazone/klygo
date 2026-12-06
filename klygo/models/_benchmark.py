@@ -41,8 +41,16 @@ _REUSE = {"PASS", "EXPECTED_ERROR", "SKIP"}
 _COMPAT_DATA_URL = (
     "https://drive.google.com/drive/folders/19vfKGI1bm1w_3q6gPcbd_UniFE4imIny"
 )
-_COMPAT_DATA_CACHE = "artifacts"
-_COMPAT_DATA_INDEX = "artifacts/.benchmark_cache.json"
+_COMPAT_DATA_CACHE = "."
+_COMPAT_LAST_DIR = None
+
+
+def _is_uuid4_name(name):
+    try:
+        parsed = uuid.UUID(name)
+    except ValueError:
+        return False
+    return parsed.version == 4 and str(parsed) == name.lower()
 
 
 def _compatibility_cache_valid(images_dir, video_file):
@@ -58,6 +66,7 @@ def _compatibility_cache_valid(images_dir, video_file):
 
 def _default_compatibility_inputs(*, cache=True, cache_dir=None):
     """Ensure the default compatibility images and video exist and are readable."""
+    global _COMPAT_LAST_DIR
     validators.validate_type(cache, bool, "cache")
     if not cache and cache_dir is not None:
         raise ValueError("cache_dir cannot be set when cache=False")
@@ -68,28 +77,24 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None):
     cache_root = files.path(
         _COMPAT_DATA_CACHE if cache_dir is None else cache_dir
     ).resolve()
-    index_path = cache_root / ".benchmark_cache.json"
-    index = {}
-    if files.is_file(index_path):
-        try:
-            loaded = files.load(index_path, verbose=False)
-            if isinstance(loaded, dict):
-                index = loaded
-        except Exception:
-            index = {}
-    entry = index.get("compatibility")
-    if (
-        cache
-        and isinstance(entry, dict)
-        and entry.get("url") == _COMPAT_DATA_URL
-        and isinstance(entry.get("path"), str)
-        and entry["path"]
-    ):
-        cached_dir = files.path(entry["path"])
-        images_dir = cached_dir / "images_16"
-        video_file = cached_dir / "video_32f.mp4"
-        if _compatibility_cache_valid(images_dir, video_file):
-            return images_dir, video_file
+    if cache:
+        candidates = []
+        if _COMPAT_LAST_DIR is not None and files.parent(_COMPAT_LAST_DIR) == cache_root:
+            candidates.append(_COMPAT_LAST_DIR)
+        if files.is_dir(cache_root):
+            subdirs = [
+                p
+                for p in cache_root.iterdir()
+                if p.is_dir() and _is_uuid4_name(p.name) and p != _COMPAT_LAST_DIR
+            ]
+            subdirs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            candidates.extend(subdirs)
+        for cached_dir in candidates:
+            images_dir = cached_dir / "images_16"
+            video_file = cached_dir / "video_32f.mp4"
+            if _compatibility_cache_valid(images_dir, video_file):
+                _COMPAT_LAST_DIR = cached_dir
+                return images_dir, video_file
     try:
         import gdown
     except ImportError as exc:
@@ -112,9 +117,7 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None):
         raise FileNotFoundError(
             f"Default compatibility inputs missing or corrupted under {target_dir}"
         )
-    files.mkdir(files.parent(index_path))
-    index["compatibility"] = {"url": _COMPAT_DATA_URL, "path": str(target_dir)}
-    files.save(index_path, index, overwrite=True, verbose=False)
+    _COMPAT_LAST_DIR = target_dir
     return images_dir, video_file
 
 

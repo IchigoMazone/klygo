@@ -36,7 +36,7 @@ utils.suppress_ai_warnings()
 
 from . import base
 from . import errors
-from .benchmark import benchmark
+from .benchmark import benchmark, benchmark_config
 from .base import BaseModel
 from .detection.base import Detector
 from .load import load, export, configure, get_backend
