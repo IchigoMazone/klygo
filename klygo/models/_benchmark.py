@@ -264,6 +264,7 @@ class _Store:
         log_interval=1,
         save_logs=False,
         log_timezone=7,
+        log_color=True,
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -286,6 +287,7 @@ class _Store:
             log_interval,
             log_path=log_path,
             log_timezone=log_timezone,
+            log_color=log_color,
         )
 
     def case(self, name, action, *, expected=None, skip=None):
@@ -970,8 +972,9 @@ def compatibility(
     save_outputs=False,
     save_logs=False,
     log_timezone=7,
+    log_color=True,
 ):
-    _validate_logging(max_log_lines, log_interval, log_timezone)
+    _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)
     if preset != "compatibility":
         raise ValueError(
@@ -1035,6 +1038,7 @@ def compatibility(
             log_interval,
             save_logs=save_logs,
             log_timezone=log_timezone,
+            log_color=log_color,
         )
         try:
             with model._prediction_lock, model._isolated_prediction_state():

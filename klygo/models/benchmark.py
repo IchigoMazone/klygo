@@ -320,6 +320,7 @@ def benchmark(
     save_outputs=False,
     save_logs=False,
     log_timezone=7,
+    log_color=True,
     **kwargs,
 ):
     """Run each model/runtime configuration sequentially in an isolated worker.
@@ -368,6 +369,8 @@ def benchmark(
         Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
     log_timezone : int, float, or tzinfo, default=7
         UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
+    log_color : bool, default=True
+        Enable ANSI colorized status tags in interactive notebook and TTY logs.
     **kwargs : object
         Instance arguments, including iterations, warmup and prompt. Representative
         also accepts target, batch, workers, prefetch, stream and paths. Scheduling
@@ -392,7 +395,7 @@ def benchmark(
     Python script, call it under an if __name__ == "__main__" guard. The level-3
     application preset is reserved for future implementation.
     """
-    _validate_logging(max_log_lines, log_interval, log_timezone)
+    _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)
     seeds = _seeds(seed)
     if preset not in (None, "compatibility", "representative"):
@@ -537,6 +540,7 @@ def benchmark(
             log_interval,
             save_logs=save_logs,
             log_timezone=log_timezone,
+            log_color=log_color,
         )
         summary_lines = []
         try:

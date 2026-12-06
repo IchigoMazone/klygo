@@ -234,6 +234,7 @@ def representative(
     save_outputs=False,
     save_logs=False,
     log_timezone=7,
+    log_color=True,
     options=None,
 ):
     counts = validate(
@@ -250,7 +251,7 @@ def representative(
     iterations, warmup, batches, worker_values, prefetch_values, streams, selected = (
         counts
     )
-    _validate_logging(max_log_lines, log_interval, log_timezone)
+    _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _seeds(seed)
     validators.validate_type(seed, int, "seed")
     for key, value in (
@@ -298,6 +299,7 @@ def representative(
             log_interval,
             save_logs=save_logs,
             log_timezone=log_timezone,
+            log_color=log_color,
         )
 
         def measure(path, b, w, p, streaming, case_id):

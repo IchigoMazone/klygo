@@ -656,6 +656,7 @@ class Detector(BaseModel):
         save_outputs: bool = False,
         save_logs: bool = False,
         log_timezone: Any = 7,
+        log_color: bool = True,
         target: Any = None,
         batch: Any = None,
         workers: Any = None,
@@ -709,6 +710,8 @@ class Detector(BaseModel):
             Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
         log_timezone : int, float, or tzinfo, default=7
             UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
+        log_color : bool, default=True
+            Enable ANSI colorized status tags in interactive notebook and TTY logs.
         target : Detections or path-like, optional
             Representative ground truth, aligned to source order and image sizes.
             Omit when source is a labeled collection/directory or None (COCO128).
@@ -737,7 +740,7 @@ class Detector(BaseModel):
         from .._benchmark import _seeds, _seeded, _validate_output_saving
         from .._benchmark_logging import _Progress, _capture, _validate_logging
 
-        _validate_logging(max_log_lines, log_interval, log_timezone)
+        _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         _validate_output_saving(save_outputs, preset, modules, save)
         validators.validate_type(save_logs, bool, "save_logs")
         if save_logs and save is None:
@@ -861,6 +864,7 @@ class Detector(BaseModel):
                 save_outputs=save_outputs,
                 save_logs=save_logs,
                 log_timezone=log_timezone,
+                log_color=log_color,
             )
         if (
             video_source is not None
@@ -906,7 +910,7 @@ class Detector(BaseModel):
             latencies = []
             with (
                 _Progress(
-                    verbose, max_log_lines, log_interval, log_timezone=log_timezone
+                    verbose, max_log_lines, log_interval, log_timezone=log_timezone, log_color=log_color
                 ) as progress,
                 self._isolated_prediction_state(),
                 _seeded(seed),

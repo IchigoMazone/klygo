@@ -267,3 +267,24 @@ class TestWorkerProgress(unittest.TestCase):
             for line in lines:
                 self.assertRegex(line, r"^\[\d{2}:\d{2}:\d{2}\]\s+(RUN|PASS)\s+1/16\s+YOLO-World")
             self.assertEqual(lines[0].index("1/16"), lines[1].index("1/16"))
+
+    def test_log_color_toggle_applies_ansi_only_to_display(self):
+        handle_color = Mock()
+        handle_plain = Mock()
+        with (
+            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.display.DisplayHandle", side_effect=[handle_color, handle_plain]),
+        ):
+            with tempfile.TemporaryDirectory() as root:
+                log_path = files.path(root) / "benchmark.log"
+                p_color = _Progress(True, log_path=log_path, log_color=True)
+                p_color.update("PASS (0.10s) outputs/images_16")
+                p_color.close()
+                p_plain = _Progress(True, log_color=False)
+                p_plain.update("PASS (0.10s) outputs/images_16")
+                p_plain.close()
+                self.assertNotIn("\x1b", files.load(log_path, verbose=False))
+        self.assertIn("\x1b[32m", handle_color.update.call_args.args[0].data)
+        self.assertNotIn("\x1b", handle_plain.update.call_args.args[0].data)
+        with self.assertRaises(TypeError):
+            _Progress(False, log_color="yes")

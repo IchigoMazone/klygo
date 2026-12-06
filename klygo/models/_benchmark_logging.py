@@ -25,7 +25,7 @@ def _resolve_timezone(log_timezone=7):
     return timezone(timedelta(hours=float(log_timezone)))
 
 
-def _validate_logging(max_log_lines, log_interval, log_timezone=7):
+def _validate_logging(max_log_lines, log_interval, log_timezone=7, log_color=True):
     validators.validate_count(max_log_lines, "max_log_lines")
     validators.validate_type(log_interval, (int, float), "log_interval")
     if (
@@ -35,6 +35,7 @@ def _validate_logging(max_log_lines, log_interval, log_timezone=7):
     ):
         raise ValueError("log_interval must be a finite positive number of seconds")
     _resolve_timezone(log_timezone)
+    validators.validate_type(log_color, bool, "log_color")
 
 
 _sink = ContextVar("benchmark_progress_sink", default=None)
@@ -99,6 +100,38 @@ _ALL_OUTCOMES = {
 }
 
 
+_TAG_ANSI = {
+    "PASS": "\x1b[32m",
+    "DONE": "\x1b[1;32m",
+    "COMP": "\x1b[1;32m",
+    "SUM": "\x1b[1;32m",
+    "FAIL": "\x1b[1;31m",
+    "OOM": "\x1b[1;31m",
+    "TIME": "\x1b[1;31m",
+    "INT": "\x1b[1;31m",
+    "WARN": "\x1b[33m",
+    "EXP": "\x1b[33m",
+    "UNSUP": "\x1b[33m",
+    "SKIP": "\x1b[33m",
+    "JOB": "\x1b[1;36m",
+    "LOAD": "\x1b[36m",
+    "DL": "\x1b[36m",
+    "RUN": "\x1b[36m",
+    "PROG": "\x1b[36m",
+}
+
+
+def _colorize_line(line):
+    match = re.match(r"^(\[\d{2}:\d{2}:\d{2}\])\s+([A-Z]+)(\s+.*)$", line)
+    if not match:
+        return line
+    stamp, tag, rest = match[1], match[2], match[3]
+    code = _TAG_ANSI.get(tag)
+    if not code:
+        return f"\x1b[90m{stamp}\x1b[0m {tag}{rest}"
+    return f"\x1b[90m{stamp}\x1b[0m {code}{tag}{rest}\x1b[0m"
+
+
 def _describe_case(subject):
     if subject in _CASE_DESCRIPTIONS:
         return _CASE_DESCRIPTIONS[subject]
@@ -126,9 +159,14 @@ class _Progress:
         log_interval=1,
         log_path=None,
         log_timezone=7,
+        log_color=True,
     ):
-        _validate_logging(max_log_lines, log_interval, log_timezone)
-        self.enabled, self.log_interval = enabled, log_interval
+        _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
+        self.enabled, self.log_interval, self.log_color = (
+            enabled,
+            log_interval,
+            log_color,
+        )
         self.tz = _resolve_timezone(log_timezone)
         self.lines = deque(maxlen=max_log_lines)
         self.started = time.monotonic()
@@ -426,31 +464,35 @@ class _Progress:
                 else ""
             )
             header = f"Elapsed: {elapsed}{job_part} | {self.current_step} ({step_s}s){counts_part}"
-            body = "\n".join(self.lines)
             if self.handle is not None:
                 from IPython.display import Pretty
 
-                current = f"{header}\n{body}"
+                rendered_lines = (
+                    [_colorize_line(line) for line in self.lines]
+                    if self.log_color
+                    else list(self.lines)
+                )
+                rendered_header = (
+                    f"\x1b[1;36m{header}\x1b[0m" if self.log_color else header
+                )
+                current = f"{rendered_header}\n" + "\n".join(rendered_lines)
                 if current == self._rendered:
                     return
                 self._rendered = current
                 self.handle.update(Pretty(current))
             else:
+                body = "\n".join(self.lines)
                 if body == self._rendered:
                     return
                 self._rendered = body
                 last = self.lines[-1]
                 if getattr(self.output, "isatty", lambda: False)():
-                    color = (
-                        "\x1b[31m"
-                        if "FAIL" in last
-                        else (
-                            "\x1b[32m"
-                            if "PASS" in last or "COMPLETED" in last or "DONE" in last
-                            else "\x1b[33m"
-                        )
+                    out_line = (
+                        _colorize_line(last)
+                        if self.log_color
+                        else last
                     )
-                    self.output.write("\r" + color + last[:200].ljust(200) + "\x1b[0m")
+                    self.output.write("\r" + out_line[:200].ljust(200))
                 else:
                     self.output.write(last + "\n")
                 self.output.flush()
