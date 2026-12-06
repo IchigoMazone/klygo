@@ -234,7 +234,7 @@ def representative(
     save_outputs=False,
     save_logs=False,
     log_timezone=7,
-    log_color=True,
+    log_color=False,
     options=None,
 ):
     counts = validate(

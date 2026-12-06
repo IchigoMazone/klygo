@@ -320,7 +320,7 @@ def benchmark(
     save_outputs=False,
     save_logs=False,
     log_timezone=7,
-    log_color=True,
+    log_color=False,
     **kwargs,
 ):
     """Run each model/runtime configuration sequentially in an isolated worker.
@@ -369,7 +369,7 @@ def benchmark(
         Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
     log_timezone : int, float, or tzinfo, default=7
         UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
-    log_color : bool, default=True
+    log_color : bool, default=False
         Enable ANSI colorized status tags in interactive notebook and TTY logs.
     **kwargs : object
         Instance arguments, including iterations, warmup and prompt. Representative

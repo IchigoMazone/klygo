@@ -264,7 +264,7 @@ class _Store:
         log_interval=1,
         save_logs=False,
         log_timezone=7,
-        log_color=True,
+        log_color=False,
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -972,7 +972,7 @@ def compatibility(
     save_outputs=False,
     save_logs=False,
     log_timezone=7,
-    log_color=True,
+    log_color=False,
 ):
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)

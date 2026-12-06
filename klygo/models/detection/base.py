@@ -656,7 +656,7 @@ class Detector(BaseModel):
         save_outputs: bool = False,
         save_logs: bool = False,
         log_timezone: Any = 7,
-        log_color: bool = True,
+        log_color: bool = False,
         target: Any = None,
         batch: Any = None,
         workers: Any = None,
@@ -710,7 +710,7 @@ class Detector(BaseModel):
             Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
         log_timezone : int, float, or tzinfo, default=7
             UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
-        log_color : bool, default=True
+        log_color : bool, default=False
             Enable ANSI colorized status tags in interactive notebook and TTY logs.
         target : Detections or path-like, optional
             Representative ground truth, aligned to source order and image sizes.

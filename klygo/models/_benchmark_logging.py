@@ -25,7 +25,7 @@ def _resolve_timezone(log_timezone=7):
     return timezone(timedelta(hours=float(log_timezone)))
 
 
-def _validate_logging(max_log_lines, log_interval, log_timezone=7, log_color=True):
+def _validate_logging(max_log_lines, log_interval, log_timezone=7, log_color=False):
     validators.validate_count(max_log_lines, "max_log_lines")
     validators.validate_type(log_interval, (int, float), "log_interval")
     if (
@@ -109,15 +109,7 @@ _TAG_ANSI = {
     "OOM": "\x1b[1;31m",
     "TIME": "\x1b[1;31m",
     "INT": "\x1b[1;31m",
-    "WARN": "\x1b[33m",
-    "EXP": "\x1b[33m",
-    "UNSUP": "\x1b[33m",
-    "SKIP": "\x1b[33m",
-    "JOB": "\x1b[1;36m",
-    "LOAD": "\x1b[36m",
-    "DL": "\x1b[36m",
-    "RUN": "\x1b[36m",
-    "PROG": "\x1b[36m",
+    "WARN": "\x1b[35m",
 }
 
 
@@ -128,8 +120,8 @@ def _colorize_line(line):
     stamp, tag, rest = match[1], match[2], match[3]
     code = _TAG_ANSI.get(tag)
     if not code:
-        return f"\x1b[90m{stamp}\x1b[0m {tag}{rest}"
-    return f"\x1b[90m{stamp}\x1b[0m {code}{tag}{rest}\x1b[0m"
+        return line
+    return f"{stamp} {code}{tag}\x1b[0m{rest}"
 
 
 def _describe_case(subject):
@@ -159,7 +151,7 @@ class _Progress:
         log_interval=1,
         log_path=None,
         log_timezone=7,
-        log_color=True,
+        log_color=False,
     ):
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         self.enabled, self.log_interval, self.log_color = (
@@ -265,8 +257,10 @@ class _Progress:
                 return
             status = rest.split(maxsplit=1)[0]
             if status in _ALL_OUTCOMES:
-                key = "PASS" if status == "PASS" else "FAIL"
-                self.job_counts[key] = self.job_counts.get(key, 0) + 1
+                if status == "PASS":
+                    self.job_counts["PASS"] = self.job_counts.get("PASS", 0) + 1
+                elif status in {"FAIL", "OOM", "TIMEOUT", "INTERRUPTED"}:
+                    self.job_counts["FAIL"] = self.job_counts.get("FAIL", 0) + 1
                 self.current_case = ""
                 self.current_step = status
                 self.step_started = time.monotonic()
@@ -472,9 +466,7 @@ class _Progress:
                     if self.log_color
                     else list(self.lines)
                 )
-                rendered_header = (
-                    f"\x1b[1;36m{header}\x1b[0m" if self.log_color else header
-                )
+                rendered_header = f"\x1b[1m{header}\x1b[0m" if self.log_color else header
                 current = f"{rendered_header}\n" + "\n".join(rendered_lines)
                 if current == self._rendered:
                     return
