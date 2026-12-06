@@ -14,8 +14,10 @@ import time
 from klygo import files, validators
 
 
-def _resolve_timezone(log_timezone=7):
-    """Resolve an hour offset or tzinfo into a tzinfo (defaults to UTC+7)."""
+def _resolve_timezone(log_timezone=None):
+    """Resolve None (local system time), an hour offset, or tzinfo into a tzinfo."""
+    if log_timezone is None:
+        return None
     if isinstance(log_timezone, tzinfo):
         return log_timezone
     if isinstance(log_timezone, bool) or not isinstance(log_timezone, (int, float)):
@@ -25,7 +27,7 @@ def _resolve_timezone(log_timezone=7):
     return timezone(timedelta(hours=float(log_timezone)))
 
 
-def _validate_logging(max_log_lines, log_interval, log_timezone=7, log_color=False):
+def _validate_logging(max_log_lines, log_interval, log_timezone=None, log_color=False):
     validators.validate_count(max_log_lines, "max_log_lines")
     validators.validate_type(log_interval, (int, float), "log_interval")
     if (
@@ -149,7 +151,7 @@ class _Progress:
         max_log_lines=25,
         log_interval=1,
         log_path=None,
-        log_timezone=7,
+        log_timezone=None,
         log_color=False,
     ):
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)

@@ -12,7 +12,7 @@ models.benchmark(
     device=None, dtype=None, device_map=None,
     allow_remote_code=False, timeout=600, verbose=True,
     max_log_lines=25, log_interval=1, save_outputs=False, save_logs=False,
-    log_timezone=7, log_color=False, **kwargs,
+    log_timezone=None, log_color=False, **kwargs,
 )
 ```
 
@@ -198,7 +198,7 @@ detector.benchmark(
     device=None, dtype=None, device_map=None, timeout=600, allow_remote_code=False, preset=None,
     video_source=None, modules=None, seed=42, save=None, resume=False,
     verbose=True, max_log_lines=25, log_interval=1, save_outputs=False,
-    save_logs=False, log_timezone=7, log_color=False, **kwargs,
+    save_logs=True, log_timezone=None, log_color=False, **kwargs,
 )
 ```
 
@@ -352,7 +352,7 @@ directory; do not run simultaneous resume jobs into the same directory.
 
 `max_log_lines=25` controls retained log history and requires a positive integer.
 `save_logs=True` writes timestamped progress lines to `benchmark.log` inside `save`.
-`log_timezone=7` sets the UTC hour offset (default `7` for UTC+7) or `tzinfo` for log timestamps, and `log_color=False` (set `True` to enable) controls ANSI colorized status tags in interactive notebook and TTY output (file logs remain plain text).
+`log_timezone=None` uses the local system timezone (or pass an integer/float UTC offset like `7` or a `tzinfo`), `save_logs=True` writes `benchmark.log` whenever `save` is set, and `log_color=False` (set `True` to enable) controls ANSI colorized status tags in interactive notebook and TTY output (file logs remain plain text).
 `log_interval=1` controls refresh time in seconds and requires a finite positive
 number. Both APIs accept these settings. Progress refreshes one Colab/IPython
 display at that interval and retains at most the configured number of lines. Terminals update a single rolling line. Direct latency measurements also show

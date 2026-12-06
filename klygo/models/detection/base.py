@@ -654,8 +654,8 @@ class Detector(BaseModel):
         max_log_lines: int = 25,
         log_interval: float = 1,
         save_outputs: bool = False,
-        save_logs: bool = False,
-        log_timezone: Any = 7,
+        save_logs: bool = True,
+        log_timezone: Any = None,
         log_color: bool = False,
         target: Any = None,
         batch: Any = None,
@@ -706,10 +706,10 @@ class Detector(BaseModel):
             Positive finite display refresh interval in seconds.
         save_outputs : bool, default=False
             Save annotated compatibility outputs or representative case images; requires save.
-        save_logs : bool, default=False
-            Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
-        log_timezone : int, float, or tzinfo, default=7
-            UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
+        save_logs : bool, default=True
+            Append timestamped progress log lines to ``benchmark.log`` inside ``save`` when ``save`` is set.
+        log_timezone : int, float, tzinfo, or None, default=None
+            UTC hour offset (e.g. ``7`` for UTC+7), ``tzinfo``, or ``None`` for local system time.
         log_color : bool, default=False
             Enable ANSI colorized status tags in interactive notebook and TTY logs.
         target : Detections or path-like, optional
@@ -743,8 +743,6 @@ class Detector(BaseModel):
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         _validate_output_saving(save_outputs, preset, modules, save)
         validators.validate_type(save_logs, bool, "save_logs")
-        if save_logs and save is None:
-            raise ValueError("save_logs requires a save directory")
         _seeds(seed)
         performance_controls = (target, batch, workers, prefetch, stream, paths)
         if preset != "representative" and any(

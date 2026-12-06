@@ -232,8 +232,8 @@ def representative(
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
-    save_logs=False,
-    log_timezone=7,
+    save_logs=True,
+    log_timezone=None,
     log_color=False,
     options=None,
 ):
@@ -261,8 +261,8 @@ def representative(
         ("save_logs", save_logs),
     ):
         validators.validate_type(value, bool, key)
-    if (resume or save_outputs or save_logs) and save is None:
-        raise ValueError("resume/save_outputs/save_logs require a save directory")
+    if (resume or save_outputs) and save is None:
+        raise ValueError("resume and save_outputs require a save directory")
     adapter = NativeAdapter(model)
     images, truth, data = _resolve_data(source, target)
     prompt = _prompt(model, prompt, truth)
@@ -297,7 +297,7 @@ def representative(
             verbose,
             max_log_lines,
             log_interval,
-            save_logs=save_logs,
+            save_logs=bool(save_logs and save is not None),
             log_timezone=log_timezone,
             log_color=log_color,
         )

@@ -318,8 +318,8 @@ def benchmark(
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
-    save_logs=False,
-    log_timezone=7,
+    save_logs=True,
+    log_timezone=None,
     log_color=False,
     **kwargs,
 ):
@@ -365,10 +365,10 @@ def benchmark(
     save_outputs : bool, default=False
         Save annotated compatibility outputs or representative case images.
         Requires save. No input media copies are retained.
-    save_logs : bool, default=False
-        Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
-    log_timezone : int, float, or tzinfo, default=7
-        UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
+    save_logs : bool, default=True
+        Append timestamped progress log lines to ``benchmark.log`` inside ``save`` when ``save`` is set.
+    log_timezone : int, float, tzinfo, or None, default=None
+        UTC hour offset (e.g. ``7`` for UTC+7), ``tzinfo``, or ``None`` for local system time.
     log_color : bool, default=False
         Enable ANSI colorized status tags in interactive notebook and TTY logs.
     **kwargs : object
@@ -410,8 +410,8 @@ def benchmark(
         ("save_logs", save_logs),
     ):
         validators.validate_type(value, bool, name)
-    if (resume or save_logs) and save is None:
-        raise ValueError("resume and save_logs require a save directory")
+    if resume and save is None:
+        raise ValueError("resume requires a save directory")
     if model_ids is None:
         model_ids = _representatives() if preset == "representative" else _candidates()
     if isinstance(model_ids, (str, BaseModel, Mapping)):
@@ -538,7 +538,7 @@ def benchmark(
             verbose,
             max_log_lines,
             log_interval,
-            save_logs=save_logs,
+            save_logs=bool(save_logs and save is not None),
             log_timezone=log_timezone,
             log_color=log_color,
         )

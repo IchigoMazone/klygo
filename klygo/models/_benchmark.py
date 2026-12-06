@@ -262,8 +262,8 @@ class _Store:
         verbose,
         max_log_lines=25,
         log_interval=1,
-        save_logs=False,
-        log_timezone=7,
+        save_logs=True,
+        log_timezone=None,
         log_color=False,
     ):
         self.root, self.verbose = files.path(root), verbose
@@ -970,8 +970,8 @@ def compatibility(
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
-    save_logs=False,
-    log_timezone=7,
+    save_logs=True,
+    log_timezone=None,
     log_color=False,
 ):
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
@@ -987,8 +987,8 @@ def compatibility(
         ("save_logs", save_logs),
     ):
         validators.validate_type(value, bool, name)
-    if (resume or save_logs) and save is None:
-        raise ValueError("resume and save_logs require a save directory")
+    if resume and save is None:
+        raise ValueError("resume requires a save directory")
     options = dict(options)
     if "prompt" not in options and model.predict_config.get("prompt") is None:
         if "GroundingDino" in model.class_name or "YOLOWorld" in model.class_name:
@@ -1036,7 +1036,7 @@ def compatibility(
             verbose,
             max_log_lines,
             log_interval,
-            save_logs=save_logs,
+            save_logs=bool(save_logs and save is not None),
             log_timezone=log_timezone,
             log_color=log_color,
         )
