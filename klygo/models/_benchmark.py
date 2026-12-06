@@ -205,7 +205,7 @@ def _environment():
         "platform": platform.platform(),
         "processor": platform.processor(),
         "gpu": gpu,
-        "source_version": klygo.__version__,
+        "source_version": getattr(klygo, "__version__", versions.get("klygo")),
         "versions": versions,
         "source_code_sha256": _digest(code),
     }
