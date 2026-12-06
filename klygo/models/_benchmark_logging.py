@@ -303,7 +303,7 @@ class _Progress:
                 return f"PROG  {elapsed_s:>6}  {self.current_case} - {prog_text}{suffix}"
             return f"PROG  {elapsed_s:>6}  {prog_text}"
         if status == "COMPLETED":
-            return f"{subject:<36}  COMPLETED  {rest}".rstrip()
+            return f"COMP       -  {subject} {rest}".rstrip()
         if status == "SUM":
             return f"SUM        -  {subject} {rest}".strip()
         if status in _ALL_OUTCOMES:
@@ -320,7 +320,7 @@ class _Progress:
                     reason = sub_parts[1].strip() if len(sub_parts) > 1 else ""
                 else:
                     time_col, reason = "-", rest.strip()
-            if counter:
+            if counter and re.match(r"^seed=\S+\s+\{", reason):
                 tag = "DONE" if status == "PASS" else tag
                 reason = re.sub(r"^seed=\S+\s+\{[^}]*\}\s*", "", reason).strip()
                 base = f"{tag:<5} {job_num:>6}  {subject}".rstrip()

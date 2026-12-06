@@ -228,6 +228,8 @@ class TestWorkerProgress(unittest.TestCase):
             store.progress.update("PASS (5.28s) outputs/video_32")
             store.progress.update("WARNING:sample: flash_attn missing")
             store.progress.update("[1/2] COMPLETED {'PASS': 1, 'FAIL': 0}")
+            store.progress.update("[1/2] PASS state/latency_isolation (0.04s)")
+            store.progress.update("[1/2] PASS ultralytics/yolov8n seed=42 {'device': 'cuda:0'}")
             store.progress.update("COMPLETED {'PASS': 1, 'FAIL': 0}")
             store.progress.update("SUM Total=1 PASS=1")
             store.close()
@@ -243,8 +245,10 @@ class TestWorkerProgress(unittest.TestCase):
             self.assertTrue(any(" LOAD " in l and "ultralytics/yolov8n" in l for l in lines))
             self.assertEqual(sum(1 for l in lines if " JOB " in l and "1/2" in l), 1)
             self.assertTrue(any(" WARN " in l for l in lines))
-            self.assertTrue(any("[  1/  2]" in l and " DONE " in l and "PASS=1" in l for l in lines))
-            self.assertTrue(any("[  1/  2]" not in l and " COMP " in l and "PASS=1" in l for l in lines))
+            self.assertTrue(any(" PASS   0.04s  state/latency_isolation" in l for l in lines))
+            self.assertTrue(any(" DONE     1/2  ultralytics/yolov8n" in l for l in lines))
+            self.assertTrue(any(" DONE       -  PASS=1" in l for l in lines))
+            self.assertTrue(any(" COMP       -  PASS=1" in l for l in lines))
             self.assertTrue(any(" SUM " in l and "Total=1" in l for l in lines))
 
     def test_aligned_counter_and_ansi_free_file_log(self):
