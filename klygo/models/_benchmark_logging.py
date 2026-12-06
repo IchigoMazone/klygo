@@ -49,32 +49,32 @@ _NOISY_PREFIXES = (
 )
 
 _CASE_DESCRIPTIONS = {
-    "loading/info": "model metadata and info contract",
-    "modes/native_stream": "native backend streaming iterator",
-    "outputs/images_16": "managed prediction on image batch",
-    "outputs/video_32": "managed streaming on video frames",
-    "outputs/packed_parity": "materialized vs packed output parity",
-    "outputs/empty_input": "empty input handling",
-    "sources/pil": "PIL image input loading",
-    "sources/numpy": "NumPy array input loading",
-    "sources/path": "file path input loading",
-    "sources/directory": "directory input loading and decoding",
-    "sources/indexed": "indexed media collection loading",
-    "sources/lazy_stream": "lazy streaming media collection",
-    "batching/batch_2": "batched inference execution",
-    "scheduling/workers_2": "multi-worker decode scheduling",
-    "scheduling/prefetch_2": "prefetched decode scheduling",
-    "sampling/stride_2": "video frame stride sampling",
-    "sampling/max_frames_5": "video max_frames cap",
-    "prompts/baseline": "default prompt prediction",
-    "prompts/reuse": "remembered prompt reuse",
-    "prompts/clear": "prompt reset handling",
-    "prompts/vocabulary_transitions": "prompt vocabulary isolation",
-    "preprocessing/resize_trace": "traced resize coordinate restoration",
-    "state/latency_isolation": "prediction state isolation across latency",
-    "state/locked_group": "locked model group rejection",
-    "cleanup/early_stream_close": "early stream close cleanup",
-    "device_map/auto": "multi-device placement",
+    "loading/info": "verify model metadata, schema flags, and info() contract",
+    "modes/native_stream": "verify native backend streaming iterator when registered",
+    "outputs/images_16": "predict image batch into standard Detections frames",
+    "outputs/video_32": "stream video frames into ordered Detections frames",
+    "outputs/packed_parity": "compare packed=True vs materialized Detections parity",
+    "outputs/empty_input": "return empty Detections without error on empty input",
+    "sources/pil": "predict directly from a single PIL Image input",
+    "sources/numpy": "predict directly from a NumPy RGB array input",
+    "sources/path": "load and predict from an image file path",
+    "sources/directory": "load and predict from an image directory",
+    "sources/indexed": "predict from an indexed MediaFrames collection",
+    "sources/lazy_stream": "predict from a lazy streaming MediaFrames collection",
+    "batching/batch_2": "verify batched inference with batch=2",
+    "scheduling/workers_2": "verify parallel decode with workers=2",
+    "scheduling/prefetch_2": "verify background prefetch with prefetch=2",
+    "sampling/stride_2": "verify video frame sampling with stride=2",
+    "sampling/max_frames_5": "verify video truncation cap with max_frames=5",
+    "prompts/baseline": "predict with the default/baseline prompt",
+    "prompts/reuse": "reuse previously bound prompt without re-specifying",
+    "prompts/clear": "verify prompt='' clears or rejects empty prompt cleanly",
+    "prompts/vocabulary_transitions": "switch prompts across calls without vocabulary leakage",
+    "preprocessing/resize_trace": "restore bounding boxes from traced preprocessing resize",
+    "state/latency_isolation": "ensure detector.benchmark() preserves predict state",
+    "state/locked_group": "reject prediction on a locked Detections group",
+    "cleanup/early_stream_close": "release resources cleanly when closing a stream early",
+    "device_map/auto": "place and run model across devices with device_map='auto'",
 }
 
 _STATUS_SHORT = {
@@ -129,7 +129,7 @@ def _describe_case(subject):
     if subject in _CASE_DESCRIPTIONS:
         return _CASE_DESCRIPTIONS[subject]
     if re.match(r"^modes/n[01]s[01]p[01]$", subject):
-        return "native/stream/packed execution mode"
+        return f"run mode native={subject[7]}, stream={subject[9]}, packed={subject[11]}"
     return ""
 
 
