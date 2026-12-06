@@ -1085,6 +1085,7 @@ def compatibility(
     log_color=False,
     cache=True,
     cache_dir=None,
+    timeout=600,
 ):
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)

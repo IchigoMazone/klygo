@@ -874,6 +874,7 @@ class Detector(BaseModel):
                 log_color=log_color,
                 cache=cache,
                 cache_dir=cache_dir,
+                timeout=timeout,
             )
         if (
             video_source is not None
