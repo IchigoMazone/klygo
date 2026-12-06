@@ -15,6 +15,10 @@ class _KerasImageDetector(Detector):
         prepared, _, _ = self._keras.utils.unpack_x_y_sample_weight(prepared)
         return prepared, self.model.preprocessor.image_converter
 
+    def _decode_predictions(self, predictions, prepared, *, threshold, iou):
+        del threshold, iou
+        return self.model.decode_predictions(predictions, prepared)
+
     def forward(self, images, prompt=None, native: bool = False, **kwargs):
         """Run a Keras image detector and delegate output formatting/native passthrough to ``output_hook``."""
         kwargs.pop("verbose", None)
@@ -45,7 +49,9 @@ class _KerasImageDetector(Detector):
                             self.output_hook(batch_images, predictions, native=True)
                         )
                         continue
-                    decoded = self.model.decode_predictions(predictions, prepared)
+                    decoded = self._decode_predictions(
+                        predictions, prepared, threshold=threshold, iou=iou
+                    )
                     output = self.output_hook(
                         batch_images,
                         decoded,
