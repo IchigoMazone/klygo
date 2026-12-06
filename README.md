@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/icon/klygo_icon_background_dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="assets/icon/klygo_icon_background_light.png">
-    <img alt="klygo logo" src="assets/icon/klygo_icon_background_light.png" width="300">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icon/klygo_icon_background_light.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/icon/klygo_icon_background_dark.png">
+    <img alt="klygo logo" src="assets/icon/klygo_icon_background_dark.png" width="300">
   </picture>
 </p>
 
