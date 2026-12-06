@@ -101,14 +101,14 @@ _ALL_OUTCOMES = {
 
 
 _TAG_ANSI = {
-    "DONE": "\x1b[1m",
-    "COMP": "\x1b[1m",
-    "SUM": "\x1b[1m",
+    "DONE": "\x1b[1;35m",
+    "COMP": "\x1b[1;35m",
+    "SUM": "\x1b[1;35m",
     "FAIL": "\x1b[1;31m",
     "OOM": "\x1b[1;31m",
     "TIME": "\x1b[1;31m",
     "INT": "\x1b[1;31m",
-    "WARN": "\x1b[1;35m",
+    "WARN": "\x1b[1;38;5;166m",
 }
 
 
@@ -465,7 +465,9 @@ class _Progress:
                     if self.log_color
                     else list(self.lines)
                 )
-                rendered_header = f"\x1b[1m{header}\x1b[0m" if self.log_color else header
+                rendered_header = (
+                    f"\x1b[1;35m{header}\x1b[0m" if self.log_color else header
+                )
                 current = f"{rendered_header}\n" + "\n".join(rendered_lines)
                 if current == self._rendered:
                     return
