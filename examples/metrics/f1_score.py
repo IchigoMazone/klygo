@@ -1,5 +1,6 @@
 """Runnable example for metrics.f1_score."""
-from klygo import metrics, outputs
+from klygo import metrics
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9),

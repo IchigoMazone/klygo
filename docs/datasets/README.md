@@ -25,7 +25,7 @@ Local Tutorial Notebooks (`tutorials/datasets/`, 1-to-1 with `klygo/datasets/` s
 <details open>
 <summary><b>Flat vs. partitioned layouts, <code>data.yaml</code>, and archive I/O</b> <i>(Click to expand or collapse)</i></summary>
 
-`klygo.datasets` operates seamlessly on both directories and `.zip` archives by delegating filesystem operations to `klygo.files`, YAML metadata handling to `klygo.config`, archive extraction/compression to `klygo.archive`, image decoding to `klygo.media`, and detection structures to `klygo.outputs.detect`.
+`klygo.datasets` operates seamlessly on both directories and `.zip` archives by delegating filesystem operations to `klygo.files`, YAML metadata handling to `klygo.config`, archive extraction/compression to `klygo.archive`, image decoding to `klygo.media`, and detection structures to `klygo.models.detection.results`.
 
 1. **Partitioned vs. Flat Layouts**:
    - **Partitioned (`train`/`val`/`test`)**: Images live under `images/{train,val,test}/` with matching labels under `labels/{train,val,test}/`. Created by [`partition()`](api/partition.md) and [`repartition()`](api/repartition.md).

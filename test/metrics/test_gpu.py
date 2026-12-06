@@ -2,7 +2,8 @@
 import unittest
 from unittest.mock import patch
 import numpy as np
-from klygo import metrics, outputs, datasets, files, media
+from klygo import metrics, datasets, files, media
+from klygo.models.detection import results as outputs
 from tempfile import TemporaryDirectory
 from PIL import Image
 

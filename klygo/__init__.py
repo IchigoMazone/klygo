@@ -26,7 +26,6 @@ from . import datasets
 from . import files
 from . import media
 from . import metrics
-from . import outputs
 from . import postprocessing
 from . import preprocessing
 from . import mining
@@ -63,7 +62,6 @@ __all__ = [
     "metrics",
     "mining",
     "models",
-    "outputs",
     "postprocessing",
     "preprocessing",
     "reports",

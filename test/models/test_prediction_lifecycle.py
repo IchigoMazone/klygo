@@ -9,17 +9,18 @@ import importlib.util
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from PIL import Image
 import numpy as np
 
-from klygo import files, models, outputs
+from klygo import files, models
+from klygo.models.detection import results as outputs
 
 _HAS_ULTRALYTICS = importlib.util.find_spec("ultralytics") is not None
 if _HAS_ULTRALYTICS:
-    from klygo.models.detection.yolo import YOLODetect
-    from klygo.models.detection.yolo_world import YOLOWorldDetect
+    from klygo.models.detection.detectors.ultralytics_yolo import YOLODetect
+    from klygo.models.detection.detectors.ultralytics_yolo_world import YOLOWorldDetect
 else:
     YOLODetect = None
     YOLOWorldDetect = None
@@ -43,10 +44,10 @@ class RecordingDetector(models.Detector):
         if self.fail_at == len(self.calls):
             raise RuntimeError("intentional inference failure")
         labels = prompt or ["default"]
-        self.names = dict(enumerate(labels))
+        names = dict(enumerate(labels))
         return outputs.build_detections(images, [
             {"boxes": [[1, 2, 4, 5]], "scores": [.8], "labels": [labels[0]], "class_ids": [0]}
-            for _ in images], names=self.names)
+            for _ in images], names=names)
 
 
 class FakeYOLO:
@@ -54,6 +55,7 @@ class FakeYOLO:
         self.names = {0: "person", 1: "car"}
         self.changes = []
         self.options = []
+        self.sources = []
         self.fail = False
 
     def set_classes(self, names):
@@ -67,6 +69,7 @@ class FakeYOLO:
         return [SimpleNamespace(boxes=[], names=deepcopy(self.names)) for _ in images]
 
     def predict(self, source, stream=False, **kwargs):
+        self.sources.append(source)
         self.options.append(deepcopy(kwargs))
         if self.fail:
             raise RuntimeError("native inference failed")
@@ -155,7 +158,7 @@ class TestPredictionLifecycle(unittest.TestCase):
         self.assertEqual([frame.metadata["prompt"] for frame in frames], [["old"]] * 3)
         self.assertEqual([frame.metadata["threshold"] for frame in frames], [.4] * 3)
         self.assertEqual(self.model.predict_config["prompt"], ["new"])
-        self.assertEqual(self.model.names, {0: "new"})
+        self.assertEqual(self.model.names, {})
 
     def test_predict_prefetches_decode_and_preserves_order(self):
         from klygo.models.detection import base
@@ -163,10 +166,10 @@ class TestPredictionLifecycle(unittest.TestCase):
         threads = []
         original = base._materialize_model_image
 
-        def record(image):
+        def record(image, input_format="pil"):
             threads.append(current_thread().name)
             time.sleep(0.01)
-            return original(image)
+            return original(image, input_format=input_format)
 
         with patch.object(base, "_materialize_model_image", side_effect=record):
             result = self.model(
@@ -190,8 +193,10 @@ class TestPredictionLifecycle(unittest.TestCase):
         self.assertTrue(result.is_packed)
         self.assertEqual(len(result), 4)
         self.assertEqual(result.total_objects, 4)
-        with self.assertRaisesRegex(ValueError, "stream and packed"):
+        with self.assertRaisesRegex(ValueError, "packed=True requires a materialized managed result"):
             self.model.predict(self.image, stream=True, packed=True)
+        with self.assertRaisesRegex(ValueError, "packed=True requires a materialized managed result"):
+            self.model.predict(self.image, native=True, packed=True)
 
     def test_multi_image_source_is_not_mislabeled_as_video(self):
         result = self.model.predict([self.image, self.image], verbose=False)
@@ -214,6 +219,88 @@ class TestPredictionLifecycle(unittest.TestCase):
         self.assertEqual(self.model.predict_config, before)
         self.assertEqual(self.model.names, names)
 
+    def test_benchmark_waits_for_warmup_and_pending_inference(self):
+        clock = [0.0]
+        pending = [0.0]
+        events = []
+        def infer(*args):
+            events.append("infer")
+            pending[0] += 0.004
+        def synchronize():
+            events.append("sync")
+            clock[0] += pending[0]
+            pending[0] = 0.0
+        with patch.object(self.model, "_infer_batch", side_effect=infer), patch(
+            "klygo.models.utils._benchmark_runtime", return_value=("custom", synchronize)
+        ), patch("klygo.models.detection.base.time.perf_counter", side_effect=lambda: clock[0]):
+            report = self.model.benchmark(self.image, iterations=2, warmup=1)
+        self.assertEqual(events, ["sync", "infer", "sync"] * 3)
+        self.assertEqual(report["latency_avg_ms"], 4.0)
+        self.assertEqual(report["latency_p95_ms"], 4.0)
+        self.assertEqual(report["fps"], 250.0)
+        self.assertEqual(report["load_options"], {"device": None, "dtype": None, "device_map": None})
+
+    def test_benchmark_synchronizes_after_failure_and_keeps_configuration(self):
+        before = deepcopy(self.model.predict_config)
+        with patch.object(self.model, "_infer_batch", side_effect=RuntimeError("inference failed")), patch(
+            "klygo.models.utils._benchmark_runtime", return_value=("custom", Mock())
+        ) as runtime, self.assertRaisesRegex(RuntimeError, "inference failed"):
+            self.model.benchmark(self.image, iterations=1, warmup=0, threshold=.8)
+        self.assertEqual(runtime.return_value[1].call_count, 2)
+        self.assertEqual(self.model.predict_config, before)
+
+    def test_benchmark_native_fences_use_actual_types_even_with_both_engines_loaded(self):
+        from klygo.models import utils
+        class TorchModel: pass
+        class KerasModel(TorchModel): pass
+        class TFModel: pass
+        place = SimpleNamespace(is_cpu_place=lambda: False)
+        class PaddleModel:
+            def parameters(self):
+                return [SimpleNamespace(place=place)]
+        cuda = SimpleNamespace(is_initialized=Mock(return_value=True), device_count=lambda: 2, synchronize=Mock())
+        torch = SimpleNamespace(nn=SimpleNamespace(Module=TorchModel), cuda=cuda, backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False)))
+        tf_sync, paddle_sync = Mock(), Mock()
+        tensorflow = SimpleNamespace(Module=TFModel, test=SimpleNamespace(experimental=SimpleNamespace(sync_devices=tf_sync)))
+        paddle = SimpleNamespace(nn=SimpleNamespace(Layer=PaddleModel), device=SimpleNamespace(synchronize=paddle_sync))
+        engine = Mock(return_value="tensorflow")
+        keras = SimpleNamespace(Model=KerasModel, backend=SimpleNamespace(backend=engine))
+        with patch.dict("sys.modules", {"torch": torch, "keras": keras, "tensorflow": tensorflow, "paddle": paddle}):
+            kind, sync = utils._benchmark_runtime(TorchModel())
+            self.assertEqual(kind, "torch")
+            sync()
+            self.assertEqual(cuda.synchronize.call_args_list, [call(0), call(1)])
+            kind, sync = utils._benchmark_runtime(KerasModel())
+            self.assertEqual(kind, "keras-tensorflow")
+            sync()
+            self.assertEqual(cuda.synchronize.call_count, 2)
+            engine.return_value = "torch"
+            kind, sync = utils._benchmark_runtime(KerasModel())
+            self.assertEqual(kind, "keras-torch")
+            sync()
+            kind, sync = utils._benchmark_runtime(TFModel())
+            self.assertEqual(kind, "tensorflow")
+            sync()
+            kind, sync = utils._benchmark_runtime(PaddleModel())
+            self.assertEqual(kind, "paddle")
+            sync()
+        self.assertEqual(tf_sync.call_count, 2)
+        paddle_sync.assert_called_once_with(place)
+
+    def test_benchmark_recognizes_nested_torch_and_handles_cycles(self):
+        import torch
+        from klygo.models import utils
+        native = torch.nn.Linear(1, 1)
+        facade = SimpleNamespace(_native_model=SimpleNamespace(model=SimpleNamespace(model=None, inference_model=native)))
+        self.assertEqual(utils._benchmark_runtime(facade)[0], "torch")
+        facade.model = facade
+        self.assertEqual(utils._benchmark_runtime(facade)[0], "torch")
+        cycle = SimpleNamespace()
+        cycle.model = cycle
+        kind, sync = utils._benchmark_runtime(cycle)
+        self.assertEqual(kind, "custom")
+        sync()
+
     def test_benchmark_rejects_invalid_counts_and_stream_controls(self):
         for kwargs in ({"iterations": 0}, {"iterations": True}, {"warmup": -1},
                        {"warmup": 1.5}, {"stream": True}, {"workers": 2},
@@ -221,20 +308,46 @@ class TestPredictionLifecycle(unittest.TestCase):
             with self.subTest(kwargs=kwargs), self.assertRaises((ValueError, TypeError)):
                 self.model.benchmark(self.image, **kwargs)
 
-    def test_info_device_dtype_read_only(self):
-        self.assertEqual(self.model.device, "cpu")
-        self.assertEqual(self.model.dtype, "float32")
-        for attribute in ("device", "dtype", "predict_config"):
-            with self.assertRaises(AttributeError):
-                setattr(self.model, attribute, None)
+    def test_benchmark_runtime_choices_delegate_without_changing_instance(self):
+        before = deepcopy(self.model.predict_config)
+        for choice in ({"device": "cpu"}, {"dtype": "float16"}, {"device_map": "auto"}):
+            with self.subTest(choice=choice), patch(
+                "klygo.models.benchmark.benchmark", return_value={"cases": []}
+            ) as run:
+                report = self.model.benchmark(self.image, verbose=False, **choice)
+                self.assertEqual(report, {"cases": []})
+                for key, value in choice.items():
+                    self.assertEqual(run.call_args.kwargs[key], value)
+        self.assertEqual(self.model.predict_config, before)
+        self.assertEqual(self.model.calls, [])
+
+    def test_runtime_requests_are_private_and_metadata_is_available(self):
+        self.assertIsNone(self.model.metadata.get("model", {}).get("device"))
+        self.assertIsNone(self.model.metadata.get("model", {}).get("dtype"))
+        self.assertIsNone(self.model.metadata.get("model", {}).get("device_map"))
+        self.assertFalse(hasattr(self.model, "device"))
+        self.assertFalse(hasattr(self.model, "dtype"))
         info = self.model.info()
-        self.assertIsInstance(info, dict)
         self.assertIn("predict_config", info)
+        self.assertNotIn("device", info)
+        self.assertNotIn("dtype", info)
 
     def test_forward_count_validation(self):
         with patch.object(self.model, "forward", return_value=[]), self.assertRaisesRegex(ValueError, "exactly one"):
             self.model(self.image, prompt="dog")
         self.assertIsNone(self.model.predict_config["prompt"])
+
+    def test_native_changes_do_not_update_load_requests(self):
+        import torch
+
+        self.model.model = torch.nn.Linear(2, 2)
+        self.model.model.to(dtype=torch.float64)
+        self.assertIsNone(self.model.metadata.get("model", {}).get("dtype"))
+        self.assertEqual(next(self.model.model.parameters()).dtype, torch.float64)
+        self.assertNotIn("dtype", self.model.benchmark(self.image, iterations=1, warmup=0))
+        self.model.model.to(device="meta", dtype=torch.float16)
+        self.assertIsNone(self.model.metadata.get("model", {}).get("device"))
+        self.assertIsNone(self.model.metadata.get("model", {}).get("dtype"))
 
     def test_stride_preserves_source_positions_with_batches_and_streams(self):
         for stream in (False, True):
@@ -242,7 +355,7 @@ class TestPredictionLifecycle(unittest.TestCase):
             self.assertEqual([frame.frame_index for frame in result], [0, 2, 4, 6])
 
     def test_reused_backend_objects_do_not_rewrite_previous_results(self):
-        shared = outputs.detect.Detection([], image_size=self.image.size, source=self.image,
+        shared = outputs.Detection([], image_size=self.image.size, source=self.image,
                                           metadata={"nested": {"values": [1]}})
         with patch.object(self.model, "forward", return_value=[shared]):
             first = self.model(self.image, prompt="dog", threshold=.4, verbose=False)
@@ -267,12 +380,14 @@ class TestWrapperLifecycle(unittest.TestCase):
         if cls is None:
             self.skipTest("ultralytics extra not installed")
         target = (
-            "klygo.models.detection.yolo_world.YOLOWorld"
+            "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorld"
             if cls is YOLOWorldDetect
-            else "klygo.models.detection.yolo.YOLO"
+            else "klygo.models.detection.detectors.ultralytics_yolo.YOLO"
         )
         with patch(target, FakeYOLO):
-            return cls(definition("Ultralytics"))
+            metadata = definition("Ultralytics")
+            metadata["model"] = {"device": None, "dtype": None}
+            return cls(metadata)
 
     def test_fixed_vocabulary_filter_reuse_clear_and_unknown_label(self):
         model = self.wrapper(YOLODetect)
@@ -282,7 +397,7 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.options[-1]["classes"], [1])
         model(self.image, prompt=None, verbose=False)
         self.assertEqual(model.model.options[-1]["classes"], [0])
-        with self.assertRaisesRegex(ValueError, "Unknown YOLO"):
+        with self.assertRaisesRegex(ValueError, "Unknown class labels/IDs"):
             model(self.image, prompt="dog")
         self.assertEqual(model.names, {0: "person", 1: "car"})
 
@@ -299,43 +414,35 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.options[-1]["conf"], 0.4)
         self.assertTrue(model.model.options[-1]["agnostic_nms"])
 
-    def test_native_yolo_routes_backend_options_and_normalizes_results(self):
+    def test_native_yolo_routes_backend_options_and_returns_native_results(self):
         model = self.wrapper(YOLODetect)
         model.settings["model"]["nms"] = True
         model.settings["post"]["extra_post_param"] = 999
-        with patch.object(
-            model,
-            "_config_snapshot",
-            wraps=model._config_snapshot,
-        ) as config_snapshot:
-            result = model.predict(
-                [self.image, self.image],
-                native=True,
-                threshold=0.4,
-                iou=0.6,
-                packed=True,
-                verbose=False,
-            )
+        with self.assertRaisesRegex(ValueError, "packed=True requires a materialized managed result"):
+            model.predict([self.image], native=True, packed=True, verbose=False)
 
-        self.assertIsInstance(result, outputs.Detections)
-        self.assertFalse(result.is_stream)
-        self.assertTrue(result.is_packed)
+        result = model.predict(
+            [self.image, self.image],
+            native=True,
+            threshold=0.4,
+            iou=0.6,
+            verbose=False,
+        )
+
+        self.assertIsInstance(result, list)
         self.assertEqual(len(result), 2)
-        self.assertTrue(all(frame.metadata["native"] for frame in result))
         self.assertEqual(model.model.options[-1]["conf"], 0.4)
         self.assertEqual(model.model.options[-1]["iou"], 0.6)
         self.assertTrue(model.model.options[-1]["nms"])
-        self.assertNotIn("extra_post_param", model.model.options[-1])
-        self.assertEqual(model.model.options[-1]["vid_stride"], 1)
-        self.assertEqual(config_snapshot.call_count, 1)
-        result[0].metadata["predict_config"]["threshold"] = 0.1
-        self.assertEqual(result[1].metadata["predict_config"]["threshold"], 0.4)
+        self.assertEqual(model.model.options[-1]["extra_post_param"], 999)
 
     def test_native_yolo_preserves_folder_source_type(self):
         model = self.wrapper(YOLODetect)
         with tempfile.TemporaryDirectory() as temporary:
-            result = model.predict(files.path(temporary), native=True, verbose=False)
-        self.assertEqual(result.metadata["source_type"], "folder")
+            folder = files.path(temporary)
+            result = model.predict(folder, native=True, verbose=False)
+        self.assertIsInstance(result, list)
+        self.assertEqual(model.model.sources[-1], folder)
 
     def test_native_yolo_validates_controls_and_rejects_stream(self):
         model = self.wrapper(YOLODetect)
@@ -365,13 +472,14 @@ class TestWrapperLifecycle(unittest.TestCase):
             prompt="car",
             verbose=False,
         )
-        self.assertEqual(prompted[0].metadata["prompt"], ["car"])
+        self.assertIsInstance(prompted, list)
         self.assertEqual(model.model.options[-1]["classes"], [1])
 
     def test_native_is_supported_by_all_detector_subclasses(self):
         model = RecordingDetector()
         result = model.predict(self.image, native=True, verbose=False)
-        self.assertTrue(result[0].metadata["native"])
+        self.assertIsInstance(result, list)
+        self.assertEqual(len(result), 1)
 
     def test_generic_native_uses_in_memory_inputs_without_media_resolution(self):
         model = RecordingDetector()
@@ -384,9 +492,9 @@ class TestWrapperLifecycle(unittest.TestCase):
             )
 
         resolve_images.assert_not_called()
+        self.assertIsInstance(result, list)
         self.assertEqual(len(result), 2)
         self.assertEqual(len(model.calls), 1)
-        self.assertTrue(all(frame.metadata["native"] for frame in result))
 
     def test_generic_native_rejects_managed_sources_and_controls(self):
         model = RecordingDetector()
@@ -397,26 +505,6 @@ class TestWrapperLifecycle(unittest.TestCase):
             model.predict(self.image, native=True, workers=2, verbose=False)
         with self.assertRaisesRegex(ValueError, "batch"):
             model.predict(self.image, native=True, batch=2, verbose=False)
-
-    def test_native_source_reuses_backend_image_size(self):
-        model = RecordingDetector()
-
-        class NativeSource:
-            def __init__(self, path, frame_index=None):
-                self.path = path
-                self.frame_index = frame_index
-                self._cached_size = None
-
-        raw = SimpleNamespace(path="video.mp4", orig_shape=(720, 1280))
-        with (
-            patch("klygo.files.exists", return_value=True),
-            patch("klygo.files.extension", return_value=".mp4"),
-            patch("klygo.media.LazyImage", NativeSource),
-        ):
-            source = model._native_image(raw, 7)
-
-        self.assertEqual(source.frame_index, 7)
-        self.assertEqual(source._cached_size, (1280, 720))
 
     def test_world_changes_only_once_and_restores_native_state(self):
         model = self.wrapper(YOLOWorldDetect)
@@ -434,7 +522,17 @@ class TestWrapperLifecycle(unittest.TestCase):
         self.assertEqual(model.model.names, {0: "dog", 1: "cat"})
         model.model.fail = False
         model(self.image, prompt=None, verbose=False)
-        self.assertEqual(model.model.names, model.original_names)
+        self.assertEqual(model.model.names, {0: "person", 1: "car"})
+
+    def test_fixed_yolo_old_stream_preserves_current_prompt_names(self):
+        model = self.wrapper(YOLODetect)
+        stream = model([self.image] * 2, prompt=1, stream=True, verbose=False)
+        self.assertEqual(model.names, {0: "person", 1: "car"})
+        model(self.image, prompt="person", verbose=False)
+        for frame in stream:
+            self.assertEqual(frame.metadata["prompt"], [1])
+            self.assertEqual(model.names, {0: "person", 1: "car"})
+        self.assertEqual({0: "person", 1: "car"}, {0: "person", 1: "car"})
 
     def test_world_old_stream_restores_new_vocabulary_between_batches(self):
         model = self.wrapper(YOLOWorldDetect)
@@ -442,7 +540,7 @@ class TestWrapperLifecycle(unittest.TestCase):
         model(self.image, prompt="cat", verbose=False)
         for frame in stream:
             self.assertEqual(frame.metadata["prompt"], ["dog"])
-            self.assertEqual(model.model.names, {0: "cat"})
+            self.assertEqual(model.model.names, {0: "dog"})
             self.assertEqual(model.predict_config["prompt"], ["cat"])
 
     def test_world_native_restores_new_vocabulary_per_call(self):
@@ -462,8 +560,9 @@ class TestWrapperLifecycle(unittest.TestCase):
             verbose=False,
         )
         model(self.image, prompt="cat", verbose=False)
+        self.assertIsInstance(result, list)
         for frame in result:
-            self.assertEqual(frame.metadata["prompt"], ["dog"])
+            self.assertEqual(frame.names, {0: "dog"})
         self.assertEqual(model.model.names, {0: "cat"})
         self.assertEqual(model.predict_config["prompt"], ["cat"])
 

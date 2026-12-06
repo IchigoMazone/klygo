@@ -3,7 +3,8 @@ from contextlib import redirect_stderr
 from io import StringIO
 import unittest
 from unittest.mock import patch
-from klygo import metrics, outputs
+from klygo import metrics
+from klygo.models.detection import results as outputs
 from test.metrics.test_metrics import _make_pair
 
 

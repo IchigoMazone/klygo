@@ -80,7 +80,7 @@ def evaluate(dataset_root=None, artifact_root=None):
                 image = media.load(files.join(dataset_root, "images", f"{image_id}.jpg"), verbose=False)[0]
                 prepared = preprocessing.auto_orient()(image)
                 predicted = model.predict(prepared, prompt=label, verbose=False)[0]
-                if not isinstance(predicted, outputs.detect.Detection):
+                if not isinstance(predicted, outputs.Detection):
                     raise TypeError("Torchvision did not return a Klygo Detection")
                 predicted.transform(
                     postprocessing.threshold(0.25), postprocessing.nms(0.5)

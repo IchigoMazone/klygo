@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
-from klygo import files, outputs, postprocessing
+from klygo import files, postprocessing
+from klygo.models.detection import results as outputs
 
 def frame(source_id="image-a", index=0, labels=("car", "person")):
     boxes = [outputs.Box([i, i, i + 5, i + 6], label=label, score=.9-i*.1, class_id=i)
@@ -548,6 +549,30 @@ class TestOutputs(unittest.TestCase):
             )
             self.assertEqual(results.to_dict(), before)
 
+    def test_export_and_save_images_zip(self):
+        from klygo import archive
+
+        with tempfile.TemporaryDirectory() as root:
+            item = frame(labels=("car",))
+            item._source = Image.new("RGBA", item.image_size)
+            results = outputs.Detections([item])
+
+            zip_export = files.join(root, "dataset.zip")
+            results.export(zip_export, format="yolo")
+            self.assertTrue(files.is_file(zip_export))
+            members = archive.list_files(zip_export)
+            self.assertTrue(any(m.endswith("data.yaml") for m in members))
+            self.assertTrue(any(m.endswith(".txt") for m in members))
+            self.assertTrue(any(m.endswith(".jpg") for m in members))
+
+            with self.assertRaises(FileExistsError):
+                results.export(zip_export, format="yolo", overwrite=False)
+
+            zip_images = files.join(root, "previews.zip")
+            results.save_images(zip_images, prefix="det", extension=".png")
+            self.assertTrue(files.is_file(zip_images))
+            self.assertEqual(len(archive.list_files(zip_images)), 1)
+
     def test_columnar_lazy_box_materialization_and_slots(self):
         built = outputs.build_detections(
             [Image.new("RGB", (64, 48))],
@@ -665,10 +690,10 @@ class TestOutputs(unittest.TestCase):
         tracemalloc.start()
         frames = [
             outputs.Detection._from_arrays(
-                outputs.detect.np.array(raw_boxes, dtype=outputs.detect.np.float64),
-                outputs.detect.np.array(raw_scores, dtype=outputs.detect.np.float64),
-                outputs.detect.np.array([0 if i % 2 == 0 else 1 for i in range(10)], dtype=outputs.detect.np.int64),
-                outputs.detect.np.arange(10, dtype=outputs.detect.np.int64),
+                outputs.np.array(raw_boxes, dtype=outputs.np.float64),
+                outputs.np.array(raw_scores, dtype=outputs.np.float64),
+                outputs.np.array([0 if i % 2 == 0 else 1 for i in range(10)], dtype=outputs.np.int64),
+                outputs.np.arange(10, dtype=outputs.np.int64),
                 list(raw_labels),
                 source_id="video",
                 frame_index=idx,

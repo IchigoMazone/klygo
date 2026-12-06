@@ -6,7 +6,8 @@ import unittest
 
 import numpy as np
 
-from klygo import files, outputs, postprocessing
+from klygo import files, postprocessing
+from klygo.models.detection import results as outputs
 
 
 os.environ.setdefault(

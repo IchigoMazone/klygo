@@ -7,7 +7,8 @@ import unittest
 
 from PIL import Image
 
-from klygo import files, outputs
+from klygo import files
+from klygo.models.detection import results as outputs
 
 
 def frame(source_id="source", frame_index=0, labels=("car", "person")):

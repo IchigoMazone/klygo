@@ -1,4 +1,10 @@
-# Klygo
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/icon/klygo_icon_background_light.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/icon/klygo_icon_background_dark.png">
+    <img alt="klygo logo" src="assets/icon/klygo_icon_background_dark.png" width="300">
+  </picture>
+</p>
 
 <p align="center">
   <a href="https://pypi.org/project/klygo/"><img src="https://img.shields.io/pypi/v/klygo.svg" alt="PyPI version"></a>
@@ -14,7 +20,7 @@
 </p>
 
 <p align="center">
-  Klygo bridges the divide between raw AI model inference and production Computer Vision engineering. Organized into <strong>4 cooperative layers across 15 public modules</strong>, Klygo provides standardized detection containers, automatic affine coordinate restoration, zero-loss streaming pipelines, active dataset mining, rigorous metric evaluation, multi-seed experiment reporting, publication-ready graphics &amp; composable grids, and seamless interoperability across <strong>Ultralytics, Hugging Face Transformers, Torchvision, and KerasHub</strong>.
+  Klygo bridges the divide between raw AI model inference and production Computer Vision engineering. Organized into <strong>4 cooperative layers</strong>, Klygo provides standardized detection containers, automatic affine coordinate restoration, zero-loss streaming pipelines, active dataset mining, rigorous metric evaluation, multi-seed experiment reporting, publication-ready graphics &amp; composable grids, and seamless interoperability across <strong>Ultralytics, Hugging Face, Torchvision, Keras, Detectron2, MMDetection, TensorFlow, and PaddleDetection</strong>.
 </p>
 
 ---
@@ -23,7 +29,7 @@
 
 - [Why Klygo?](#why-klygo)
 - [Core Design Principles](#core-design-principles)
-- [Architecture & 15 Public Modules](#architecture--15-public-modules)
+- [Architecture & Module Directory](#architecture--module-directory)
   - [Layered Dataflow](#layered-dataflow)
   - [Complete Module Directory](#complete-module-directory)
 - [Installation](#installation)
@@ -52,7 +58,7 @@ Building real-world Computer Vision systems usually forces engineers and researc
 
 **Klygo replaces fragmented glue code with a unified, zero-loss modular toolkit:**
 
-1. **Multi-Backend Unity (`klygo.models`)**: A single, backend-neutral `models.Detector` lifecycle wraps **Ultralytics** (`YOLOv8`, `YOLO11`, `YOLO-World v2`), **Hugging Face Transformers** (`Grounding DINO`, `DETR`), **Torchvision** (`Faster R-CNN`, `RetinaNet`, `FCOS`), and **Keras 3 / KerasHub** (`RT-DETR`, `D-FINE` on PyTorch/JAX/TF).
+1. **Multi-Backend Unity (`klygo.models`)**: One `models.Detector` lifecycle supports Ultralytics YOLO/YOLO-World; Hugging Face Grounding DINO, Locate Anything and Florence-2; Torchvision and Detectron2 Faster R-CNN; MMDetection RTMDet; TensorFlow SSD; PaddleDetection PP-YOLOE+; KerasHub D-FINE/RetinaNet; KerasCV YOLOv8; and native PyTorch/Keras Tiny YOLOv2 implementations.
 2. **Zero-Loss Streaming Abstraction (`klygo.media`)**: Retains **95.9% to 98.4%** of raw upstream throughput while delivering lazy zero-decode images (`LazyImage`), memory-bounded video streaming (`MediaFrames`), and asynchronous multi-worker prefetching.
 3. **Automatic Coordinate Restoration (`klygo.preprocessing`)**: 134+ lazy transforms automatically record affine coordinate traces (`trace`). When a detector predicts bounding boxes on letterboxed, resized, or cropped inputs, Klygo automatically projects coordinates back to the original image space.
 4. **Intelligent Dataset Mining & Curation (`klygo.mining`)**: Active dataset auditing, perceptual deduplication, rarity/confidence scoring, K-Means++ diversity clustering, and class balancing. On COCO `val2017`, `klygo.mining` achieves **+23.4% higher downstream mAP** while reducing dataset size and training time by **83.3%**.
@@ -65,15 +71,15 @@ Building real-world Computer Vision systems usually forces engineers and researc
 
 ## Core Design Principles
 
-- **High-Level Public Facades**: Always import directly from top-level `klygo` (`from klygo import datasets, graphics, media, metrics, mining, models, outputs, postprocessing, preprocessing, reports, utils`).
+- **High-Level Public Facades**: Always import directly from top-level `klygo` (`from klygo import datasets, graphics, media, metrics, mining, models, postprocessing, preprocessing, reports, utils`).
 - **Composable Pipelines**: Every stage — `preprocessing.compose`, `postprocessing.compose`, `metrics.compose`, and `graphics.compose` — follows a consistent, immutable composition pattern.
-- **Non-Destructive by Default**: Image rendering (`graphics.draw`), box filtering (`postprocessing.*`), and frame comparisons (`graphics.compare`) never mutate caller-owned pixels or ground-truth collections unless explicitly requested.
+- **Explicit Result Editing**: Rendering preserves caller-owned pixels. Detection methods such as `keep()` and `transform()` edit results in place; use `detections.copy()` before editing when the original result must be retained.
 - **Format-Explicit Loaders**: Dataset and training-log readers (`datasets.load`, `reports.load`, `reports.aggregate_runs`, `reports.partition_summary`, `graphics.dataset_stats`) explicitly expose `format="yolo"` and raise clear `TypeError` / `ValueError` diagnostics on invalid inputs.
 - **Lightweight Core, Optional Heavy Extras**: Core Klygo installs cleanly with minimal dependencies; PyTorch, Ultralytics, Transformers, Torchvision, KerasHub, CuPy, 7z, and RAR are opt-in extras.
 
 ---
 
-## Architecture & 15 Public Modules
+## Architecture & Module Directory
 
 ### Layered Dataflow
 
@@ -102,16 +108,17 @@ flowchart TD
         subgraph Backends["Native Model Wrappers"]
             direction LR
             ultra["Ultralytics YOLO (v8, v11, World v2)"]
-            hf["Hugging Face (Grounding DINO, DETR)"]
-            torch["Torchvision (Faster R-CNN, RetinaNet)"]
-            keras["KerasHub (RT-DETR, D-FINE)"]
+            hf["Hugging Face (Grounding DINO, Locate Anything, Florence-2)"]
+            torch["Torchvision / Detectron2 (Faster R-CNN)"]
+            keras["KerasHub / KerasCV (D-FINE, RetinaNet, YOLOv8)"]
+            extra["MMDetection, TensorFlow, PaddleDetection & native Torch/Keras"]
         end
         detector --> Backends
     end
 
     subgraph L4["4. Outputs, Postprocessing, Metrics, Reports & Graphics"]
         direction TB
-        outputs["klygo.outputs — Box, Crops, Detection, Detections, DetectionGroup"]
+        outputs["klygo.models.detection.results — Box, Detection, Detections, DetectionGroup"]
         post["klygo.postprocessing — Composable NMS, clipping, threshold & top-k"]
         metrics["klygo.metrics — COCO mAP@50-95, PR curves, sweeps & error analysis"]
         reports["klygo.reports — Run logs, multi-seed Mean ± Std, threshold & mining audits"]
@@ -127,7 +134,7 @@ flowchart TD
     L1 ==>|Datasets & Media Paths| L2
     L2 ==>|Preprocessed Tensors| L3
     L2 -.->|Affine Trace Inversion Matrix| L4
-    L3 ==>|Raw Framework Predictions| L4
+    L3 ==>|Standardized Detections| L4
     Foundation -.-> L1
     Foundation -.-> L2
     Foundation -.-> L3
@@ -146,7 +153,7 @@ flowchart TD
 | **Media** | `media` | `from klygo import media` | Lazy image loading (`LazyImage`), unified indexed/streaming frames (`MediaFrames`), and `VideoReader` | [Guide](docs/media/README.md) |
 | **Preprocessing** | `preprocessing` | `from klygo import preprocessing as p` | 134+ lazy transforms, image quality metrics/predicates, and automatic coordinate restoration (`trace`) | [Guide](docs/preprocessing/README.md) |
 | **Models** | `models` | `from klygo import models` | 3-tier model hierarchy (`BaseModel`, `Detector`), schema builders, warmup, and multi-backend `load` | [Guide](docs/models/README.md) |
-| **Outputs** | `outputs` | `from klygo import outputs` | Standardized detection containers (`Box`, `Crops`, `Detection`, `Detections`, `DetectionGroup`) & `build_detections` | [Guide](docs/outputs/README.md) |
+| **Outputs** | `models.detection.results` | `from klygo.models.detection import results as outputs` | Standardized detection containers (`Box`, `Detection`, `Detections`, `DetectionGroup`) & `build_detections` | [Guide](docs/outputs/README.md) |
 | **Postprocessing** | `postprocessing` | `from klygo import postprocessing as post` | Composable and direct box operations (`nms`, `threshold`, `clip`, `box_iou`, `top`) | [Guide](docs/postprocessing/README.md) |
 | **Metrics** | `metrics` | `from klygo import metrics` | 13 detection evaluation tools (COCO mAP, Precision/Recall/F1, PR curves, confusion matrix, sweeps, error analysis) | [Guide](docs/metrics/README.md) |
 | **Reports** | `reports` | `from klygo import reports` | Load training logs (`load`), `partition_summary`, multi-seed `aggregate_runs`, `threshold_audit`, `mining_breakdown` | [Guide](docs/reports/README.md) |
@@ -179,13 +186,25 @@ Install only the frameworks and capabilities your workflow needs:
 | :--- | :--- | :--- | :--- |
 | **Ultralytics** (`YOLOv8`, `YOLO11`, `YOLO-World`) | `pip install "klygo[ultralytics]"` | `uv add "klygo[ultralytics]"` | `uv pip install "klygo[ultralytics]"` |
 | **Hugging Face** (`Grounding DINO`, `Transformers`) | `pip install "klygo[transformers]"` | `uv add "klygo[transformers]"` | `uv pip install "klygo[transformers]"` |
-| **Torchvision** (`Faster R-CNN`, `RetinaNet`, `FCOS`) | `pip install "klygo[torchvision]"` | `uv add "klygo[torchvision]"` | `uv pip install "klygo[torchvision]"` |
-| **KerasHub** (`RT-DETR`, `D-FINE` on PyTorch) | `pip install "klygo[keras-hub]"` | `uv add "klygo[keras-hub]"` | `uv pip install "klygo[keras-hub]"` |
-| **All Detection Backends** | `pip install "klygo[models]"` | `uv add "klygo[models]"` | `uv pip install "klygo[models]"` |
-| **PyTorch Core Runtime Only** | `pip install "klygo[torch]"` | `uv add "klygo[torch]"` | `uv pip install "klygo[torch]"` |
+| **Torchvision** (`Faster R-CNN`) | `pip install "klygo[torchvision]"` | `uv add "klygo[torchvision]"` | `uv pip install "klygo[torchvision]"` |
+| **KerasHub** (`D-FINE`, `RetinaNet`) | `pip install "klygo[keras-hub]"` | `uv add "klygo[keras-hub]"` | `uv pip install "klygo[keras-hub]"` |
+| **Common Detection Backends** | `pip install "klygo[models]"` | `uv add "klygo[models]"` | `uv pip install "klygo[models]"` |
+| **PyTorch + Torchvision Transforms** | `pip install "klygo[torch]"` | `uv add "klygo[torch]"` | `uv pip install "klygo[torch]"` |
+| **KerasCV** (`YOLOv8-M Pascal VOC`) | `pip install "klygo[keras-cv]"` | `uv add "klygo[keras-cv]"` | `uv pip install "klygo[keras-cv]"` |
+| **Native Keras** (`Tiny YOLOv2`) | `pip install "klygo[keras]"` | `uv add "klygo[keras]"` | `uv pip install "klygo[keras]"` |
+| **Florence-2** | `pip install "klygo[florence2]"` | `uv add "klygo[florence2]"` | `uv pip install "klygo[florence2]"` |
+| **Locate Anything** (pinned dependencies) | `pip install "klygo[locate-anything]"` | `uv add "klygo[locate-anything]"` | `uv pip install "klygo[locate-anything]"` |
+| **RF-DETR** (Roboflow detection variants) | `pip install "klygo[rfdetr]"` | `uv add "klygo[rfdetr]"` | `uv pip install "klygo[rfdetr]"` |
 | **CuPy CUDA Acceleration (Metrics / Outputs)** | `pip install "klygo[gpu-outputs]"` | `uv add "klygo[gpu-outputs]"` | `uv pip install "klygo[gpu-outputs]"` |
 | **7z Archive Support** | `pip install "klygo[py7zr]"` | `uv add "klygo[py7zr]"` | `uv pip install "klygo[py7zr]"` |
 | **RAR Archive Support** | `pip install "klygo[rarfile]"` | `uv add "klygo[rarfile]"` | `uv pip install "klygo[rarfile]"` |
+
+`klygo[models]` does not include every optional backend. Detectron2, MMDetection,
+TensorFlow and PaddleDetection need their upstream runtimes; follow the
+[backend installation guide](docs/models/execution/additional-backends.md).
+For built-in Keras detectors, set `os.environ["KERAS_BACKEND"]` to `"torch"`
+or `"tensorflow"` before importing Keras. Install TensorFlow separately when
+selecting that backend; the Keras extras include Torch.
 
 ---
 
@@ -209,7 +228,7 @@ transform = preprocessing.compose(
 processed = transform(img)
 
 # 3. Run multi-backend detector (automatically restores coordinates via affine trace)
-detector = models.load("yolo11n.pt", threshold=0.35)
+detector = models.load("ultralytics/yolo11n", threshold=0.35)
 detections = detector.predict(processed)
 
 # 4. Apply backend-neutral postprocessing pipeline
@@ -218,7 +237,7 @@ clean_pipeline = postprocessing.compose(
     postprocessing.nms(iou=0.5),
     postprocessing.top(20),
 )
-cleaned = clean_pipeline(detections)
+cleaned = detections.copy().transform(clean_pipeline)
 
 # 5. Non-destructive box rendering and save
 annotated = graphics.draw(img, cleaned[0])
@@ -227,70 +246,165 @@ media.save(annotated, "artifacts/annotated_street.jpg", overwrite=True, verbose=
 
 ### 2. Multi-Backend Detection & Open-Vocabulary Prompting
 
-Switch between four deep-learning ecosystems with identical calling conventions:
+Use the same managed prediction interface across the registered model families:
 
 ```python
 from klygo import models
 
 # Ultralytics YOLOv8 / YOLO11 (supports streaming video)
-yolo = models.load("yolo11n.pt")
+yolo = models.load("ultralytics/yolo11n")
 stream_preds = yolo.predict("traffic.mp4", stream=True)
 
 # Open-Vocabulary YOLO-World v2 (dynamic text prompting)
-yolo_world = models.load("yolov8s-worldv2.pt")
+yolo_world = models.load("ultralytics/yolov8s-worldv2")
 world_preds = yolo_world.predict("crowd.jpg", prompt=["helmet", "safety vest", "backpack"])
 
 # Hugging Face Grounding DINO (zero-shot text-guided detection)
-dino = models.load("grounding-dino-tiny")
+dino = models.load("huggingface/grounding-dino-tiny")
 dino_preds = dino.predict("kitchen.jpg", prompt=["ceramic mug", "wooden cutting board"])
 
 # Torchvision Faster R-CNN (two-stage detector)
-rcnn = models.load("faster-rcnn-mobilenet-v3")
+rcnn = models.load("torchvision/faster-rcnn-mobilenet-v3-large-fpn")
 rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 ```
 
-### 3. Subclassing `models.Detector` for Custom Frameworks
+#### Registered models
 
-Wrap any custom PyTorch `nn.Module` or third-party backend in four clean steps while inheriting Klygo's full `predict()`, streaming, trace restoration, warmup, and benchmarking lifecycle:
+| Family | Representative `models.load()` name |
+| --- | --- |
+| Ultralytics YOLO | `ultralytics/yolo11n` (also YOLOv8 and YOLO26 variants) |
+| Ultralytics YOLO-World | `ultralytics/yolov8s-worldv2` |
+| Hugging Face Grounding DINO | `huggingface/grounding-dino-tiny` |
+| Hugging Face Locate Anything | `huggingface/locate-anything-3b` |
+| Hugging Face Florence-2 | `huggingface/florence-2-base` |
+| Torchvision Faster R-CNN | `torchvision/faster-rcnn-mobilenet-v3-large-fpn` |
+| Detectron2 Faster R-CNN | `detectron2/faster-rcnn-r50-fpn` |
+| MMDetection RTMDet | `mmdet/rtmdet-tiny` |
+| TensorFlow SSD MobileNet V2 | `tensorflow/ssd-mobilenet-v2-320-coco` |
+| PaddleDetection PP-YOLOE+ | `paddledetection/ppyoloe-plus-s-coco` |
+| KerasHub D-FINE | `keras-hub/dfine-nano-coco` |
+| KerasHub RetinaNet | `keras-hub/retinanet-resnet50-fpn-coco` |
+| KerasCV YOLOv8 | `keras-cv/yolo-v8-m-pascalvoc` |
+| SuperGradients YOLO-NAS | `super-gradients/yolo-nas-s` (also `-m`, `-l`) |
+| Roboflow RF-DETR | `rfdetr/nano` (also `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`) |
+| Native PyTorch Tiny YOLOv2 | `torch/tiny-yolov2-voc` |
+| Native Keras Tiny YOLOv2 | `keras/tiny-yolov2-voc` |
+
+The native Tiny YOLOv2 entries build random weights by default and require
+compatible trained checkpoints for useful predictions. Locate Anything requires
+CUDA and its pinned dependency extra. See the [additional backend setup](docs/models/execution/additional-backends.md),
+[VLM setup](docs/models/locate-anything.md), and
+[native architecture guide](docs/models/execution/native-architectures.md).
+
+#### Prompt vocabulary, native output and filtering
 
 ```python
-from klygo import models, outputs
+from klygo import models
+
+yolo = models.load("ultralytics/yolo11n")
+results = yolo.predict("street.jpg", prompt=" CAR . TRAFFIC LIGHT . ")
+assert yolo.names == {2: "car", 9: "traffic light"}
+# yolo.original_names retains the complete native class vocabulary.
+selected = results.copy().keep(["car"])
+
+raw = yolo.predict("street.jpg", native=True)  # Original upstream return object.
+
+dino = models.load("huggingface/grounding-dino-tiny")
+results = dino.predict("street.jpg", prompt=[" CAT . ", "cat", "DOG"])
+assert dino.names == {0: "cat", 1: "dog"}
+```
+
+Label hooks remove surrounding whitespace and trailing periods. Class matching is
+case-insensitive by default; spaces within labels such as `traffic light` remain.
+Fixed-vocabulary models keep original class IDs; open-vocabulary models number
+prompt labels from zero. Labels discovered only in results do not update
+`model.names`. Omitted prompts reuse the previous selection; explicit None restores
+an optional default vocabulary, while models requiring a prompt reject None.
+
+`native=True` returns the original upstream object without conversion. Ultralytics
+can decode paths itself; other backends accept in-memory native inputs. Use
+managed mode for Klygo batching, streaming, coordinate restoration and `Detections`.
+Output hooks only convert results. Thresholds and NMS supported by a native
+postprocessor stay there; additional filtering is explicit on the detections.
+
+#### Externally configured KerasCV preprocessing
+
+```python
+import os
+os.environ["KERAS_BACKEND"] = "torch"  # Set before importing Keras.
+
+import keras
+from klygo.models.detection.hooks import KerasImageTransform
+
+image_size = (640, 640)
+processor = keras.Sequential([
+    keras.layers.Resizing(*image_size, data_format="channels_last"),
+])
+transform = KerasImageTransform(image_size=image_size, processor=processor)
+```
+
+The KerasCV wrapper configures this processor outside the transform hook and
+passes it through `processor=`. The hook exposes resize geometry for coordinate
+restoration. See the [KerasCV guide](docs/models/execution/additional-backends.md#kerashub-retinanet-and-kerascv-yolov8).
+
+The self-built Tiny YOLOv2 wrappers use the same explicit processor pattern.
+Torch uses `torchvision.transforms.v2.Compose` with `ToImage`, `ToDtype` and
+`Resize`; `klygo[torch]` includes Torchvision for this preprocessing.
+`TorchImageBatchTransform` retains Torch tensors, while `KerasImageBatchTransform`
+retains Keras engine tensors and also accepts `tf.keras` pipelines with the
+TensorFlow engine. KerasHub exposes its native `preprocess_samples` through a
+transform hook. TensorFlow exposes `TFDetectionTransform(processor=...)` for
+external `tf.keras.Sequential` pipelines. Fixed-shape TF signatures get an
+explicit `tf.keras.layers.Resizing` pipeline; dynamic SSD signatures retain
+graph-owned resizing and normalization.
+See [native architecture preprocessing](docs/models/execution/native-architectures.md).
+
+### 3. Subclassing `models.Detector` for Custom Frameworks
+
+Use a registered model when its adapter already covers the architecture. For an
+unsupported PyTorch detector, supply a trained module accepting a list of CHW
+tensors in [0, 1] and returning a list of dictionaries with `boxes`, `scores` and
+integer `labels`. Pass its image transform or native Compose as `processor`:
+
+```python
+import torch
+from klygo import models
+from klygo.models.detection.hooks import (
+    ClassPrompt,
+    DetectionOutput,
+    TorchvisionInput,
+    TorchvisionTransform,
+)
 
 
 class CustomDetector(models.Detector):
-    def __init__(self, metadata=None, **kwargs):
-        super().__init__(metadata=metadata, backend="Torchvision", **kwargs)
-        self.model = ...  # Attach framework model
-        self.names = {0: "person", 1: "helmet"}
+    def __init__(self, native_model, processor, names):
+        super().__init__(backend="PyTorch", model_id="custom-detector")
+        self.model = native_model.eval()
+        self.original_names = dict(names)
+        self.names = dict(self.original_names)
+        self.prompt_hook = ClassPrompt()
+        self.transform_hook = TorchvisionTransform(processor=processor)
+        self.input_hook = TorchvisionInput()
+        self.output_hook = DetectionOutput()
 
-    def forward(self, images, prompt=None):
-        post_cfg = dict(self.metadata.get("post", {}))
-        inputs = self.cast_inputs(preprocessed_tensors)
-        raw_outputs = self.run_inference(inputs)
-        formatted = self.format_results(raw_outputs)
-        return outputs.build_detections(
-            images,
-            formatted,
-            metadata={"prompt": prompt, **post_cfg},
-            names=self.names,
+    def forward(self, images, prompt=None, native=False, **kwargs):
+        kwargs.pop("verbose", None)
+        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        tensors = self.input_hook(self.transform_hook(images), model=self.model)
+        with torch.inference_mode():
+            raw = self.model(tensors, **kwargs)
+        return self.output_hook(
+            images, raw, native=native, names=self.original_names,
+            metadata={"prompt": prompt},
         )
-
-
-flags = models.flags(model=False, post=True)
-schema = models.metadata(
-    flags,
-    priority=models.priority(flags, post=("threshold", "iou")),
-    details=models.details(
-        name="CustomDetector",
-        task="Object-Detection",
-        backend="Torchvision",
-        library="torchvision",
-    ),
-)
-detector = models.load(
-    models.configure("custom-detector", metadata=schema, implementation=CustomDetector, threshold=0.4)
-)
 ```
+
+`predict()` supplies batching, streams, prompt persistence and coordinate
+restoration. The wrapper owns native inference; hooks prepare prompts, inputs
+and standardized outputs. Native mode returns the raw object unchanged. See
+[custom detector contracts](docs/models/README.md#4-custom-detectors-with-hooks)
+and the [configuration schema API](docs/models/api/configure.md).
 
 ### 4. Active Dataset Mining & Curation (`klygo.mining`)
 
@@ -481,7 +595,7 @@ Every Klygo module provides reference API documentation, standalone runnable exa
 | `klygo.media` | [`docs/media/README.md`](docs/media/README.md) | `examples/media/` | [`tutorials/media/`](tutorials/media/) |
 | `klygo.preprocessing` | [`docs/preprocessing/README.md`](docs/preprocessing/README.md) | `examples/preprocessing/` | [`tutorials/preprocessing/`](tutorials/preprocessing/) |
 | `klygo.models` | [`docs/models/README.md`](docs/models/README.md) | `examples/models/` | [`tutorials/models/`](tutorials/models/) |
-| `klygo.outputs` | [`docs/outputs/README.md`](docs/outputs/README.md) | `examples/outputs/` | [`tutorials/outputs/`](tutorials/outputs/) |
+| `klygo.models.detection.results` | [`docs/outputs/README.md`](docs/outputs/README.md) | `examples/outputs/` | [`tutorials/outputs/`](tutorials/outputs/) |
 | `klygo.postprocessing` | [`docs/postprocessing/README.md`](docs/postprocessing/README.md) | `examples/postprocessing/` | [`tutorials/postprocessing/`](tutorials/postprocessing/) |
 | `klygo.metrics` | [`docs/metrics/README.md`](docs/metrics/README.md) | `examples/metrics/` | [`tutorials/metrics/`](tutorials/metrics/) |
 | `klygo.reports` | [`docs/reports/README.md`](docs/reports/README.md) | `examples/reports/` | [`tutorials/reports/`](tutorials/reports/) |

@@ -20,7 +20,7 @@ class TestVideoSource(unittest.TestCase):
             args = SimpleNamespace(model='yolo', device='cpu', output=str(root / 'results'),
                                    profile='video', batch=1, source_video=str(video),
                                    iterations=1, repeats=2, imgsz=640, video_frames=120)
-            detector = SimpleNamespace(model=SimpleNamespace(config=None), model_id='fixture',
+            detector = SimpleNamespace(model=SimpleNamespace(config=None, parameters=lambda: iter([SimpleNamespace(device='cpu', dtype='float32')])), model_id='fixture',
                                        dtype='float32', device='cpu')
             captured = [{'boxes': [], 'scores': [], 'labels': []}]
             def measure(*positional, **kwargs):
@@ -47,6 +47,7 @@ class TestVideoSource(unittest.TestCase):
         engine = SimpleNamespace(device='cuda:0', parameters=lambda: iter([]),
                                  model=SimpleNamespace(parameters=lambda: iter([parameter])))
         detector = SimpleNamespace(device='cpu', model=SimpleNamespace(
+            model=SimpleNamespace(parameters=lambda: iter([SimpleNamespace(device='cpu', dtype='torch.float32')])),
             predictor=SimpleNamespace(device='cuda:0', model=engine)))
         state = execution_state(detector, 'yolo')
         self.assertEqual(state['device'], 'cuda:0')

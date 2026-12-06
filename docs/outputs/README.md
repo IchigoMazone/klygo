@@ -1,11 +1,11 @@
-# `klygo.outputs`
+# `klygo.models.detection.results`
 
-`klygo.outputs` provides a three-level detection hierarchy: `Box`, `Detection`, and `Detections`. The same `Detections` type supports ordinary materialized results, compact packed arrays with lazy frame facades, and bounded-memory one-pass streams.
+`klygo.models.detection.results` provides a three-level detection hierarchy: `Box`, `Detection`, and `Detections`. The same `Detections` type supports ordinary materialized results, compact packed arrays with lazy frame facades, and bounded-memory one-pass streams.
 
 ```python
 from klygo import models, postprocessing as post
 
-model = models.load("yolov8n.pt")
+model = models.load("ultralytics/yolov8n")
 results = model.predict("images/", stream=False)
 results.restore()  # Safe no-op when predict already restored the coordinates.
 results.astype(32)

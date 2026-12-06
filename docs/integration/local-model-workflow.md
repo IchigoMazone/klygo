@@ -21,7 +21,7 @@ $$\text{files} \rightarrow \text{datasets (info \& load)} \rightarrow \text{mode
 3. klygo.models: `RealLocalDetector` subclassing `Detector` with real weights
         │
         ▼
-4. klygo.outputs: Structured detection frames (`Detections` containing `Box`)
+4. klygo.models.detection.results: Structured detection frames (`Detections` containing `Box`)
         │
         ▼
 5. klygo.postprocessing: NMS operation (`nms`) and IoU matching (`box_iou`)

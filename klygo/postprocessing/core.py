@@ -31,7 +31,7 @@ class Pipeline:
     def __call__(self, result: Any) -> None:
         if not self.operations:
             return
-        from klygo.outputs import Detection, Detections
+        from klygo.models.detection.results import Detection, Detections
         trusted = all(isinstance(operation, Operation) and operation._trusted for operation in self.operations)
         if isinstance(result, Detection):
             if trusted:

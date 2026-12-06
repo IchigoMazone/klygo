@@ -1,7 +1,8 @@
 """Observable contracts for direct and composed detection evaluation."""
 import unittest
 from unittest.mock import patch
-from klygo import metrics, outputs
+from klygo import metrics
+from klygo.models.detection import results as outputs
 
 
 def frame(boxes=(), identity="image", index=0, size=(200,200)):

@@ -31,7 +31,7 @@ Klygo is a modular, composable Python toolkit for filesystem operations, multi-f
                                        ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ 4. Standardized Outputs, Postprocessing & Visualization Layer               │
-│    klygo.outputs (Box, Detection, Detections)                               │
+│    klygo.models.detection.results (Box, Detection, Detections)                               │
 │    klygo.postprocessing (NMS, threshold, clip, box_iou)                     │
 │    klygo.graphics (draw_bboxes, show_image, plot_dataset_stats)               │
 │    klygo.mining (stats, duplicates, clustering, selection, balance)         │
@@ -55,7 +55,7 @@ Every public Klygo module provides verified reference documentation (`docs/<modu
 | **[`klygo.media`](media/README.md)** | 15 | 1 | [Docs](media/README.md) | [`examples/media/`](../examples/media) | [`Document_Media_Overview.ipynb`](../tutorials/media/Document_Media_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/media/Document_Media_Overview.ipynb) |
 | **[`klygo.preprocessing`](preprocessing/README.md)** | 137 | 4 | [Docs](preprocessing/README.md) | [`examples/preprocessing/`](../examples/preprocessing) | [`Document_Preprocessing_Overview.ipynb`](../tutorials/preprocessing/Document_Preprocessing_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/preprocessing/Document_Preprocessing_Overview.ipynb) |
 | **[`klygo.models`](models/README.md)** | 15 | 4 | [Docs](models/README.md) ([native execution](models/execution/README.md)) | [`examples/models/`](../examples/models) | [`Document_Models_Overview.ipynb`](../tutorials/models/Document_Models_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/models/Document_Models_Overview.ipynb) |
-| **[`klygo.outputs`](outputs/README.md)** | 7 | 2 | [Docs](outputs/README.md) | [`examples/outputs/`](../examples/outputs) | [`Document_Outputs_Overview.ipynb`](../tutorials/outputs/Document_Outputs_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/outputs/Document_Outputs_Overview.ipynb) |
+| **[`klygo.models.detection.results`](outputs/README.md)** | 7 | 2 | [Docs](outputs/README.md) | [`examples/outputs/`](../examples/outputs) | [`Document_Outputs_Overview.ipynb`](../tutorials/outputs/Document_Outputs_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/outputs/Document_Outputs_Overview.ipynb) |
 | **[`klygo.postprocessing`](postprocessing/README.md)** | 20 | 2 | [Docs](postprocessing/README.md) | [`examples/postprocessing/`](../examples/postprocessing) | [`Document_Postprocessing_Overview.ipynb`](../tutorials/postprocessing/Document_Postprocessing_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/postprocessing/Document_Postprocessing_Overview.ipynb) |
 | **[`klygo.mining`](mining/README.md)** | 13 | 1 | [Docs](mining/README.md) | [`examples/mining/`](../examples/mining) | [`Document_Mining_Overview.ipynb`](../tutorials/mining/Document_Mining_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/mining/Document_Mining_Overview.ipynb) |
 | **[`klygo.graphics`](graphics/README.md)** | 4 | 4 | [Docs](graphics/README.md) | [`examples/graphics/`](../examples/graphics) | [`Document_Graphics_Overview.ipynb`](../tutorials/graphics/Document_Graphics_Overview.ipynb) | [Open in Colab](https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials/graphics/Document_Graphics_Overview.ipynb) |
@@ -87,7 +87,7 @@ See [`docs/integration/README.md`](integration/README.md) for cross-module evalu
 
 ## 5. Conventions
 
-- **Package Facades**: Import public APIs from their top-level package facade (`from klygo import files, archive, config, datasets, media, preprocessing, models, outputs, postprocessing, graphics, utils, validators`).
+- **Package Facades**: Import public APIs from their top-level package facade (`from klygo import files, archive, config, datasets, media, preprocessing, models, postprocessing, graphics, utils, validators`).
 - **Immutability by Default**: Functional configuration, mapping, and postprocessing operations return independent values unless an API explicitly documents in-place mutation.
 - **Path Interoperability**: All file, archive, dataset, and media APIs accept `str` and text-returning `os.PathLike[str]` objects. Use `klygo.files` (`files.path`, `files.join`, `files.mkdir`, `files.save`, `files.load`) for runtime path and I/O operations.
 - **Safe Publication**: Pass `overwrite=True` when replacing existing destination files or archives.

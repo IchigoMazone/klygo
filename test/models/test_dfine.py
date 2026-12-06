@@ -6,10 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 from klygo.models import detection
-from klygo.models.detection.dfine import _restore_boxes
-from klygo.models.runtime import keras as runtime
+from klygo.models.detection.hooks import _restore_keras_boxes
 
 
 class NativeDFine:
@@ -21,6 +21,9 @@ class NativeDFine:
         self.preprocessor.image_converter.get_config = lambda: {"image_size": (64,64)}
         self.stages = []
         self.failure = None
+    def to(self, device):
+        self.device = device
+        return self
     def preprocess_samples(self, inputs):
         self.stages.append("preprocess")
         if self.failure == "preprocess": raise RuntimeError("preprocess failed")
@@ -28,13 +31,14 @@ class NativeDFine:
     def __call__(self, inputs, training=False):
         self.stages.append("forward")
         if self.failure == "forward": raise RuntimeError("forward failed")
+        self.last_output = inputs
         return inputs
     def decode_predictions(self, raw, prepared):
         self.stages.append("decode")
         if self.failure == "decode": raise RuntimeError("decode failed")
         n=len(prepared)
         return dict(boxes=np.tile([[0.,0.,64.,64.],[8.,8.,16.,16.],[0.,0.,0.,0.]],(n,1,1)),
-                    confidence=np.tile([.9,.3,-1.],(n,1)), labels=np.tile([0,2,-1],(n,1)))
+                    confidence=np.tile([.9,.3,-1.],(n,1)), labels=np.tile([1 if self.num_classes == 91 else 0,2,-1],(n,1)))
 
 
 class TestDFine(unittest.TestCase):
@@ -44,9 +48,26 @@ class TestDFine(unittest.TestCase):
             device=lambda device:nullcontext(), ops=SimpleNamespace(convert_to_tensor=lambda x,dtype:np.asarray(x,dtype=dtype)),
             utils=SimpleNamespace(unpack_x_y_sample_weight=lambda x:(x,None,None)))
         hub=SimpleNamespace(models=SimpleNamespace(DFineObjectDetector=SimpleNamespace(from_preset=Mock(return_value=native))))
-        with patch.dict(sys.modules,{"keras_hub":hub}), patch("klygo.models.detection.dfine._require_keras",return_value=keras):
-            result=models.load("dfine_nano_coco",device="cpu")
+        with patch.dict(sys.modules, {"keras": keras, "keras_hub": hub}):
+            result = models.load('keras-hub/dfine-nano-coco', device="cpu")
+        self.assertEqual(result.metadata.get("model", {}).get("device"), "cpu")
+        self.assertEqual(native.device, "cpu")
         return result,native
+
+    def test_unsupported_backend_is_rejected_before_loading(self):
+        native = NativeDFine()
+        self.detector(native)
+        loader = Mock(return_value=native)
+        backend = SimpleNamespace(backend=SimpleNamespace(backend=lambda: "jax"))
+        hub = SimpleNamespace(models=SimpleNamespace(
+            DFineObjectDetector=SimpleNamespace(from_preset=loader),
+        ))
+        with patch.dict(sys.modules, {"keras": backend, "keras_hub": hub}), patch(
+            "klygo.models.detection.detectors.keras_hub_dfine.keras", backend
+        ), patch("klygo.models.detection.detectors.keras_hub_dfine.keras_hub", hub):
+            with self.assertRaisesRegex(ValueError, "KERAS_BACKEND=torch"):
+                models.load("keras-hub/dfine-nano-coco")
+        loader.assert_not_called()
 
     def test_registry_lazy_class_and_geometry_batch_order(self):
         self.assertIn("DFineDetect",detection.__all__)
@@ -54,16 +75,41 @@ class TestDFine(unittest.TestCase):
         images=[Image.new("RGB",(100,50)),Image.new("RGB",(50,100)),Image.new("RGB",(100,50))]
         result=detector.forward(images)
         self.assertEqual([frame.image_size for frame in result],[(100,50),(50,100),(100,50)])
+        self.assertEqual([frame.frame_index for frame in result], [0, 1, 2])
         self.assertEqual(result[0].boxes[0],(25.,0.,75.,50.))
         self.assertEqual(result[1].boxes[0],(0.,25.,50.,75.))
         self.assertEqual(result[0].labels,["person","car"])
         self.assertEqual(native.stages,["preprocess","forward","decode"]*2)
         self.assertEqual((native.prediction_decoder.confidence_threshold,native.prediction_decoder.iou_threshold),(.5,.5))
-        with patch("klygo.models.detection.base.runtime.inference_context",return_value=nullcontext()):
-            managed=detector.predict(images,batch=3,threshold=.5,prompt=["person"],verbose=False)
+        managed = detector.predict(images, batch=3, threshold=.5, prompt=["person"], verbose=False)
         self.assertIsInstance(managed,outputs.Detections)
-        self.assertTrue(all(frame.labels==["person"] for frame in managed))
+        self.assertTrue(all(frame.labels==["person","car"] for frame in managed))
         self.assertEqual(detector.metadata["post"]["threshold"],.25)
+
+    def test_native_returns_model_output_unchanged(self):
+        detector, native = self.detector()
+        image = Image.new("RGB", (64, 64))
+        with patch.object(native, "decode_predictions", side_effect=AssertionError("decoder called")):
+            result = detector.predict(image, native=True, verbose=False)
+
+        self.assertIs(result, native.last_output)
+
+    def test_native_does_not_require_or_touch_prediction_decoder(self):
+        detector, native = self.detector()
+        del native.prediction_decoder
+        with patch.object(native, "decode_predictions", side_effect=AssertionError("decoder called")):
+            raw = detector.predict(Image.new("RGB", (64, 64)), native=True, verbose=False)
+        self.assertIs(raw, native.last_output)
+        self.assertEqual(native.stages, ["preprocess", "forward"])
+
+    def test_native_groups_numpy_images_by_dimensions(self):
+        detector, native = self.detector()
+        images = [np.zeros((32, 40, 3)), np.zeros((40, 32, 3))]
+
+        result = detector.predict(images, native=True, verbose=False)
+
+        self.assertEqual(len(result), 2)
+        self.assertEqual(native.stages, ["preprocess", "forward"] * 2)
 
     def test_errors_propagate_and_decoder_state_is_restored(self):
         detector,native=self.detector()
@@ -77,31 +123,25 @@ class TestDFine(unittest.TestCase):
 
     def test_inverse_resize_crop_pad_and_stretch(self):
         converter=SimpleNamespace(image_size=(64,64),crop_to_aspect_ratio=True,pad_to_aspect_ratio=False)
-        self.assertEqual(_restore_boxes([[0,0,64,64]],(101,50),converter),[[25.,0.,75.,50.]])
+        np.testing.assert_allclose(_restore_keras_boxes(np.array([[0.,0.,64.,64.]]), (101,50), converter), [[25.,0.,75.,50.]])
         converter.crop_to_aspect_ratio=False
-        self.assertEqual(_restore_boxes([[0,0,64,64]],(100,50),converter),[[0.,0.,100.,50.]])
+        np.testing.assert_allclose(_restore_keras_boxes(np.array([[0.,0.,64.,64.]]), (100,50), converter), [[0.,0.,100.,50.]])
         converter.pad_to_aspect_ratio=True
-        self.assertEqual(_restore_boxes([[0,16,64,48]],(100,50),converter),[[0.,0.,100.,50.]])
+        np.testing.assert_allclose(_restore_keras_boxes(np.array([[0.,16.,64.,48.]]), (100,50), converter), [[0.,0.,100.,50.]])
 
     def test_benchmark_factory_and_independent_native_reference(self):
         from benchmarks.gpu_suite.run import build, raw, canonical
         detector, native = self.detector()
         with patch.object(models, "load", return_value=detector) as load:
             self.assertIs(build("d-fine", SimpleNamespace(device="cpu"))[0], detector)
-            load.assert_called_once_with("dfine_nano_coco", device="cpu", threshold=.25, iou=.5)
-        # The raw reference must not call the wrapper's inference implementation.
-        with patch.object(detector, "run_inference", side_effect=AssertionError("wrapper used by raw reference")), patch.dict(sys.modules, {"keras": detector._keras}):
+            load.assert_called_once_with("keras-hub/dfine-nano-coco", device="cpu", threshold=.25, iou=.5)
+        # The raw reference must not call the wrapper's forward implementation.
+        with patch.object(detector, "forward", side_effect=AssertionError("wrapper used by raw reference")), patch.dict(sys.modules, {"keras": detector._keras}):
             detector._keras.ops.convert_to_numpy = np.asarray
             result = raw(detector, "d-fine", [Image.new("RGB", (100,50))], None)
             report = canonical(result[0], "d-fine", True)
         self.assertEqual(report["boxes"][0], [25.,0.,75.,50.])
         self.assertEqual(report["labels"], ["person", "car"])
-
-    def test_runtime_device_uses_keras_variables_before_torch_registration(self):
-        import torch
-        native=SimpleNamespace(parameters=lambda:iter(()),weights=[SimpleNamespace(value=torch.zeros(1))])
-        with patch.object(runtime,"get_active_backend",return_value="torch"), patch.object(torch.cuda,"is_available",return_value=True):
-            self.assertEqual(str(runtime.current_device(native)),"cpu")
 
 
 if __name__ == "__main__": unittest.main()

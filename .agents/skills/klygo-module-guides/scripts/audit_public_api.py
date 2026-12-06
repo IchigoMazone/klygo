@@ -33,6 +33,8 @@ ALL_MODULES = [
     "graphics",
 ]
 
+MODULE_IMPORTS = {"outputs": "klygo.models.detection.results"}
+
 COLAB_BASE = "https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials"
 
 
@@ -168,14 +170,15 @@ def audit_module(module_name: str, root: Path, run_examples: bool = True) -> tup
     failures: list[str] = []
 
     sys.path.insert(0, str(root))
+    public_path = MODULE_IMPORTS.get(module_name, f"klygo.{module_name}")
     try:
-        public_module = importlib.import_module(f"klygo.{module_name}")
+        public_module = importlib.import_module(public_path)
     except Exception as exc:
-        return 0, 0, [f"failed to import klygo.{module_name}: {exc}"]
+        return 0, 0, [f"failed to import {public_path}: {exc}"]
 
     exports = list(getattr(public_module, "__all__", ()))
     if not exports:
-        return 0, 0, [f"klygo.{module_name} has no public __all__ inventory"]
+        return 0, 0, [f"{public_path} has no public __all__ inventory"]
 
     module_dir = root / "klygo" / module_name
     docs_dir = root / "docs" / module_name
@@ -199,7 +202,7 @@ def audit_module(module_name: str, root: Path, run_examples: bool = True) -> tup
         if not doc:
             failures.append(f"missing public docstring: {name}")
         elif _contains_non_english(doc):
-            failures.append(f"public docstring must be in English: klygo.{module_name}.{name}")
+            failures.append(f"public docstring must be in English: {public_path}.{name}")
 
         doc_file = api_docs / f"{name}.md"
         # Support case-insensitive matching for Windows/Linux consistency
@@ -234,7 +237,14 @@ def audit_module(module_name: str, root: Path, run_examples: bool = True) -> tup
             failures.append(f"missing tutorial mention: {name}")
 
     # 2. Submodules and tutorial notebooks alignment
-    submodules = _discover_public_submodules(module_name, module_dir, set(exports))
+    if module_name == "outputs":
+        # Results now share one module; preserve coverage of the existing topic notebooks.
+        submodules = {
+            "detect": [name for name in exports if name != "DetectionGroup"],
+            "detection_group": ["DetectionGroup"],
+        }
+    else:
+        submodules = _discover_public_submodules(module_name, module_dir, set(exports))
     mod_title = _title_stem(module_name)
     if tutorials.exists() and submodules:
         expected_notebooks = {f"Document_{mod_title}_Overview.ipynb"} | {
@@ -353,11 +363,13 @@ def main() -> int:
     print(f"Auditing {len(target_modules)} Klygo module(s)...\n")
 
     for mod in target_modules:
-        print(f"--- klygo.{mod} ---")
+        public_path = MODULE_IMPORTS.get(mod, f"klygo.{mod}")
+        print(f"--- {public_path} ---")
         exports_count, sub_count, failures = audit_module(mod, root, run_examples=not args.skip_examples)
         tut_mod_dir = root / "tutorials" / mod
         tut_count = len(list(tut_mod_dir.glob("*.ipynb"))) if tut_mod_dir.exists() else 0
-        print(f"klygo.{mod}: {exports_count} public APIs across {sub_count} submodules, {tut_count} tutorial notebooks")
+        group_kind = "tutorial groups" if mod == "outputs" else "submodules"
+        print(f"{public_path}: {exports_count} public APIs across {sub_count} {group_kind}, {tut_count} tutorial notebooks")
         if not tut_mod_dir.exists():
             print(f"NOTICE: tutorials/{mod} does not exist yet")
         if failures:

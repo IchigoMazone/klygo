@@ -19,7 +19,8 @@ Raises `TypeError` for unsupported result or argument types. Numeric operations 
 See [`threshold.py`](../../../examples/postprocessing/threshold.py).
 
 ```python
-from klygo import outputs, postprocessing as post
+from klygo import postprocessing as post
+from klygo.models.detection import results as outputs
 
 frame = outputs.Detection(
     [

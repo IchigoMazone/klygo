@@ -52,7 +52,7 @@ Every full release benchmark run must capture and verify **all 7 dimensions**:
      - `preprocessing.compose` (letterbox + autocontrast trace transform)
    - **GPU Compute (CPU vs CUDA/CuPy)**:
      - `klygo.metrics` (`ConfusionMatrix`, `DetectionMetrics`, `evaluate`, `compose` across FP16/FP32/FP64 & packed/unpacked, plus `xlarge_5000_2000` & `batch_100f_10k` under `--large-scale`)
-     - `klygo.outputs` & `klygo.postprocessing` (`group().keep`, `clip`/`threshold`/`nms`/`top`, `combine`, `pack`, `astype(16)`, `cuda(0)`/`cpu()` transfer, scaled to 100 frames × 120 pred under `--large-scale`)
+     - `klygo.models.detection.results` & `klygo.postprocessing` (`group().keep`, `clip`/`threshold`/`nms`/`top`, `combine`, `pack`, `astype(16)`, `cuda(0)`/`cpu()` transfer, scaled to 100 frames × 120 pred under `--large-scale`)
      - `klygo.mining`: CPU vs CUDA `Detections` (`stats`, `score`, `select`, `balance`, `compare`) plus disk-backed `mining.stats(quality=True)`, `mining.find_duplicates`, `mining.cluster` on the real dataset (`coco128` or `--dataset-dir`).
 
 5. **Batch / Workers / Prefetch / Packed Scaling** (`--include-scaling`):

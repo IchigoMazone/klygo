@@ -1,34 +1,28 @@
-# Detector convenience methods and accelerator runtime
+# Native benchmark runtime selection
 
-The `klygo.models.backend` package has been removed. Existing code must stop
-importing its modules. The public Detector convenience methods still work:
+Concrete wrappers own preprocessing, model calls and output conversion. Device,
+dtype and supported device_map are configured through `models.load()`.
 
-| Method | Purpose |
+`Detector.benchmark()` inspects its actual native model once to select a barrier:
+
+| Model type | Synchronization |
 | --- | --- |
-| `current_device()`, `current_dtype()` | Inspect the wrapped model |
-| `cast_inputs(inputs)` | Optional framework-specific input conversion |
-| `run_inference(inputs, **model_kwargs)` | Optional native inference delegate |
-| `format_results(raw_outputs)` | Optional standardized result conversion |
-| `get_output_device(outputs)`, `sync_device(tensor, target_device)` | Output-shard alignment |
-| `clear_cache()` | Release unused accelerator cache blocks |
+| Torch, including nested RF-DETR native models | Torch CUDA/MPS |
+| Keras with Torch | Torch CUDA/MPS |
+| Keras with TensorFlow | TensorFlow sync_devices |
+| TensorFlow SavedModel / Module | TensorFlow sync_devices |
+| Paddle Layer | Parameter's native device |
+| Custom synchronous model | No barrier |
 
-A custom model can instead implement all native preprocessing, inference and
-conversion in `forward`. These convenience methods are not required.
+The selected callback fences warmup and timed samples, including failures.
+Importing an unrelated framework does not select it for a benchmark. No optional
+framework is imported merely to inspect a model. Keras backend selection is fixed
+before import; benchmark never switches it or creates a temporary model.
 
-Accelerator lifecycle helpers live in `models.runtime`:
+The report distinguishes `backend` (wrapper metadata), `runtime_backend` (native
+execution engine), and `load_options` (requested device/dtype/device_map).
+Benchmark does not convert, close, reload or release its borrowed model. Custom
+asynchronous engines must implement their own native timing/barrier behavior.
 
-```python
-from klygo import models
-
-print(models.runtime.current_device(None, backend="Custom"))
-print(models.runtime.current_dtype(None, backend="Custom"))
-models.runtime.synchronize("Custom")
-models.runtime.clear_cache("Custom")
-```
-
-Runtime helpers accept the selected backend name. Unknown runtimes use CPU
-metadata and no-op lifecycle operations. Importing the runtime module does not
-load optional frameworks. Selected Torch or Keras engines are imported lazily.
-Keras uses its configured Torch, JAX or TensorFlow engine.
-
+The former `models.backend` and `models.runtime` namespaces are not exposed.
 See [native execution](../README.md) and [Detector](../../api/Detector.md).

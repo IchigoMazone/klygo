@@ -1,19 +1,75 @@
-"""Common utilities and preprocessing helpers for AI models (`klygo.models.utils`).
-"""
+"""Common utilities and preprocessing helpers for AI models (`klygo.models.utils`)."""
 
 import os
+import sys
 import time
 import logging
 import warnings
 from pathlib import Path
 from typing import Any, List, Dict, Union, Tuple, Optional, Mapping, Sequence
 from copy import deepcopy
+from functools import partial
 import PIL.Image
 from box import Box
 
 from klygo import files
 
 __all__ = ["suppress_warnings"]
+
+
+def _synchronize_torch_benchmark() -> None:
+    """Fence visible Torch accelerators, including sharded/offloaded models."""
+    torch = sys.modules["torch"]
+    if torch.cuda.is_initialized():
+        for device in range(torch.cuda.device_count()):
+            torch.cuda.synchronize(device)
+    if torch.backends.mps.is_available():
+        torch.mps.synchronize()
+
+
+def _benchmark_runtime(model: Any) -> tuple[str, Any]:
+    """Select a native barrier from the actual model without importing frameworks."""
+    keras = sys.modules.get("keras")
+    tensorflow = sys.modules.get("tensorflow")
+    torch = sys.modules.get("torch")
+    paddle = sys.modules.get("paddle")
+    pending, seen = [model], set()
+    while pending:
+        native = pending.pop()
+        if native is None or id(native) in seen:
+            continue
+        seen.add(id(native))
+        if keras is not None and isinstance(native, getattr(keras, "Model", ())):
+            engine = keras.backend.backend()
+            if engine == "torch":
+                return "keras-torch", _synchronize_torch_benchmark
+            if engine == "tensorflow":
+                return "keras-tensorflow", tensorflow.test.experimental.sync_devices
+            raise NotImplementedError(
+                f"Benchmark synchronization is unavailable for Keras {engine}"
+            )
+        if torch is not None and isinstance(
+            native, getattr(getattr(torch, "nn", None), "Module", ())
+        ):
+            return "torch", _synchronize_torch_benchmark
+        if tensorflow is not None and (
+            isinstance(native, getattr(tensorflow, "Module", ()))
+            or type(native).__module__.startswith("tensorflow.")
+        ):
+            return "tensorflow", tensorflow.test.experimental.sync_devices
+        if paddle is not None and isinstance(
+            native, getattr(getattr(paddle, "nn", None), "Layer", ())
+        ):
+            parameter = next(iter(native.parameters()), None)
+            if parameter is not None and not parameter.place.is_cpu_place():
+                return "paddle", partial(paddle.device.synchronize, parameter.place)
+            return "paddle", lambda: None
+        # RF-DETR owns a native model behind its inference facade and model context.
+        pending.extend(
+            getattr(native, name, None)
+            for name in ("model", "_native_model", "inference_model")
+        )
+    return "custom", lambda: None
 
 
 def clone_value(value: Any) -> Any:
@@ -64,8 +120,10 @@ class _SizedStream:
 
 import functools
 
+
 def suppress_warnings(func=None) -> Any:
     """Suppress Python warnings as a context manager or decorator."""
+
     class SuppressContext:
         def __enter__(self):
             suppress_ai_warnings()
@@ -82,6 +140,7 @@ def suppress_warnings(func=None) -> Any:
             def wrapper(*args, **kwargs):
                 with self:
                     return fn(*args, **kwargs)
+
             return wrapper
 
     if func is not None:
@@ -143,14 +202,20 @@ def normalize_flags(value: Mapping[str, bool] | Sequence[str]) -> Dict[str, bool
     if isinstance(value, (str, bytes)):
         raise TypeError("flags must be a mapping or a sequence of group names")
 
-    items = value.items() if isinstance(value, Mapping) else ((name, True) for name in value)
+    items = (
+        value.items()
+        if isinstance(value, Mapping)
+        else ((name, True) for name in value)
+    )
     normalized: Dict[str, bool] = {}
     for raw_name, permission in items:
         name = str(raw_name).strip()
         if not name:
             raise ValueError("parameter group names must not be empty")
         if name in RESERVED_METADATA_KEYS:
-            raise ValueError(f"Reserved metadata key {name!r} cannot be a parameter group")
+            raise ValueError(
+                f"Reserved metadata key {name!r} cannot be a parameter group"
+            )
         if name in normalized:
             raise ValueError(f"Duplicate parameter group {name!r}")
         if not isinstance(permission, bool):
@@ -260,7 +325,17 @@ def normalize_priority(
         for name in names:
             if not name or name.startswith("_") or name.endswith("_"):
                 raise ValueError(f"Invalid priority parameter name {name!r}.")
-            if name in {"stream", "native", "batch", "workers", "prefetch", "vid_stride", "max_frames", "packed", "verbose"}:
+            if name in {
+                "stream",
+                "native",
+                "batch",
+                "workers",
+                "prefetch",
+                "vid_stride",
+                "max_frames",
+                "packed",
+                "verbose",
+            }:
                 raise ValueError(
                     f"Execution control {name!r} cannot be declared as a priority parameter. "
                     f"Model-specific parameters must use prefixed syntax such as '<group>_{name}'."
@@ -343,7 +418,7 @@ def resolve_metadata(
                 prefix = f"{group}_"
                 if name.startswith(prefix) and len(name) > len(prefix):
                     owner = group
-                    parameter = name[len(prefix):]
+                    parameter = name[len(prefix) :]
                     break
 
         if owner is None:
@@ -368,6 +443,7 @@ def resolve_metadata(
     for group, parameters in groups.items():
         resolved[group] = parameters
     return Box(resolved)
+
 
 def resolve_images(
     source: Any,
@@ -405,7 +481,9 @@ def resolve_images(
         elif hasattr(source, "shape") and getattr(source, "ndim", 0) in (2, 3):
             raw_stream = [source]
             total_frames = 1
-        elif getattr(source, "is_stream", False) or (hasattr(source, "__iter__") and not isinstance(source, (list, tuple))):
+        elif getattr(source, "is_stream", False) or (
+            hasattr(source, "__iter__") and not isinstance(source, (list, tuple))
+        ):
             raw_stream = source
             total_frames = None
             fps_val = getattr(source, "fps", 30.0)
@@ -424,12 +502,22 @@ def resolve_images(
                         yield item
                     else:
                         if isinstance(item, (str, Path)):
-                            loaded = media.load(item, backend=pixel_backend, verbose=False)
-                            item = loaded[0] if isinstance(loaded, list) else loaded
+                            loaded = media.load(
+                                item, backend=pixel_backend, verbose=False
+                            )
+                            item = (
+                                loaded[0]
+                                if isinstance(loaded, (list, media.MediaFrames))
+                                else loaded
+                            )
                             if isinstance(item, media.LazyImage):
                                 yield item
                                 continue
-                        if isinstance(item, PIL.Image.Image) and not copy_pil and item.mode == "RGB":
+                        if (
+                            isinstance(item, PIL.Image.Image)
+                            and not copy_pil
+                            and item.mode == "RGB"
+                        ):
                             yield item
                             continue
                         pil_img = media.to_pil(item)
@@ -458,7 +546,9 @@ def resolve_images(
 
     # In-memory list path (standard RAM mode)
     if isinstance(source, (str, Path)):
-        raw_list = media.load(source, backend=pixel_backend, indexed=True, verbose=False)
+        raw_list = media.load(
+            source, backend=pixel_backend, indexed=True, verbose=False
+        )
         is_single = raw_list.source_type == "image"
     elif isinstance(source, media.MediaFrames):
         raw_list = source
@@ -466,7 +556,9 @@ def resolve_images(
     elif isinstance(source, media.LazyImage):
         return [source], True
     elif isinstance(source, PIL.Image.Image):
-        return [source if (not copy_pil and source.mode == "RGB") else source.convert("RGB")], True
+        return [
+            source if (not copy_pil and source.mode == "RGB") else source.convert("RGB")
+        ], True
     elif hasattr(source, "shape"):
         if getattr(source, "ndim", 0) in (2, 3):
             return [media.to_pil(source).convert("RGB")], True
@@ -506,7 +598,9 @@ def resolve_images(
             continue
         if isinstance(item, (str, Path)):
             loaded = media.load(item, backend=pixel_backend, verbose=False)
-            item = loaded[0] if isinstance(loaded, list) else loaded
+            item = (
+                loaded[0] if isinstance(loaded, (list, media.MediaFrames)) else loaded
+            )
             if isinstance(item, media.LazyImage):
                 cleaned_images.append(item)
                 continue
@@ -526,33 +620,10 @@ def resolve_images(
 
 
 def normalize_prompt(text_prompt: Union[str, List[str]]) -> List[str]:
-    """Normalize a text prompt string or sequence into a non-empty ``List[str]``."""
-    import re
-    from klygo.validators import validate_type
-    validate_type(text_prompt, (str, list, tuple), "prompt")
-    if isinstance(text_prompt, str):
-        if not text_prompt.strip():
-            raise ValueError("prompt labels must not be empty or whitespace")
-        if "." in text_prompt or "," in text_prompt:
-            parts = [p.strip() for p in re.split(r"[.,]+", text_prompt) if p.strip()]
-            values = parts if parts else [text_prompt]
-        else:
-            values = [text_prompt]
-    else:
-        values = list(text_prompt)
-    normalized = []
-    for value in values:
-        validate_type(value, str, "prompt label")
-        if not value.strip():
-            raise ValueError("prompt labels must not be empty or whitespace")
-        cleaned = value.strip().rstrip(".").lower()
-        if not cleaned:
-            continue
-        if cleaned not in normalized:
-            normalized.append(cleaned)
-    if not normalized:
-        raise ValueError("prompt must contain at least one label; use None to clear it")
-    return normalized
+    """Normalize label prompts using the same policy as detection prompt hooks."""
+    from klygo.models.detection.hooks import TextPrompt
+
+    return TextPrompt().normalize(text_prompt)
 
 
 def backend_family(backend: Optional[str]) -> str:
@@ -564,7 +635,9 @@ def _native_inputs(source: Any) -> tuple[list[Any], bool]:
     """Normalize in-memory native inputs without invoking Klygo media decoding."""
     from os import PathLike
 
-    if isinstance(source, (str, bytes, PathLike)) or getattr(source, "is_stream", False):
+    if isinstance(source, (str, bytes, PathLike)) or getattr(
+        source, "is_stream", False
+    ):
         raise TypeError(
             "This backend requires in-memory native inputs; use native=False for paths, videos, or MediaFrames"
         )

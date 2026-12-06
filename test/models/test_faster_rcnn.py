@@ -7,7 +7,8 @@ from unittest.mock import patch
 from PIL import Image
 import torch
 
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 from klygo.models import detection
 
 _HAS_TORCHVISION = importlib.util.find_spec("torchvision") is not None
@@ -38,11 +39,11 @@ class TestFasterRCNN(unittest.TestCase):
     def test_registered_model_runs_through_torchvision_backend_on_cpu(self):
         native = FakeFasterRCNN()
         with patch(
-            "klygo.models.detection.faster_rcnn.fasterrcnn_mobilenet_v3_large_fpn",
+            "klygo.models.detection.detectors.torchvision_faster_rcnn.fasterrcnn_mobilenet_v3_large_fpn",
             return_value=native,
         ) as constructor:
             detector = models.load(
-                "torchvision/fasterrcnn_mobilenet_v3_large_fpn",
+                "torchvision/faster-rcnn-mobilenet-v3-large-fpn",
                 device="cpu",
                 model_weights=None,
                 threshold=0.5,
@@ -55,15 +56,15 @@ class TestFasterRCNN(unittest.TestCase):
 
         constructor.assert_called_once_with(weights=None, weights_backbone=None)
         self.assertIsInstance(result, outputs.Detections)
-        self.assertEqual(result[0].labels, ["person"])
-        self.assertEqual(result[0].class_ids, [1])
-        self.assertEqual(str(detector.device), "cpu")
+        self.assertEqual(result[0].labels, ["person", "bicycle"])
+        self.assertEqual(result[0].class_ids, [1, 2])
+        self.assertEqual(str(next(detector.model.parameters()).device), "cpu")
 
     def test_short_and_provider_names_resolve_to_the_same_model(self):
         from klygo.models.load import _resolve
 
-        short = _resolve("fasterrcnn_mobilenet_v3_large_fpn")
-        qualified = _resolve("torchvision/fasterrcnn_mobilenet_v3_large_fpn")
+        short = _resolve('torchvision/faster-rcnn-mobilenet-v3-large-fpn')
+        qualified = _resolve("torchvision/faster-rcnn-mobilenet-v3-large-fpn")
         self.assertEqual(short["model_id"], "fasterrcnn_mobilenet_v3_large_fpn")
         self.assertEqual(qualified, short)
 

@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 import numpy as np
 from PIL import Image
-from klygo import files, media, outputs, preprocessing, graphics
+from klygo import files, media, preprocessing, graphics
+from klygo.models.detection import results as outputs
 
 
 class TestSaveSize(unittest.TestCase):

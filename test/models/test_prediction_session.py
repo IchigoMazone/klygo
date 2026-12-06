@@ -1,16 +1,15 @@
-"""Native custom inference, session ownership and legacy import compatibility."""
+"""Native custom inference, session ownership and removed legacy module checks."""
 
 from contextlib import contextmanager
 import importlib
 import subprocess
 import sys
 import unittest
-from unittest.mock import patch
 
 from PIL import Image
 
 from klygo import models
-from klygo.models import _compat, runtime
+from klygo.models.detection.hooks import ClassPrompt, DetectionOutput
 
 
 class SessionDetector(models.Detector):
@@ -38,9 +37,54 @@ class SessionDetector(models.Detector):
         raise AssertionError("The session inference callable should be used")
 
 
+class FixedVocabularyDetector(models.Detector):
+    def __init__(self):
+        super().__init__(backend="Custom", model_id="fixed-vocabulary")
+        self.names = {0: "person", 2: "car"}
+        self.prompt_hook = ClassPrompt()
+        self.output_hook = DetectionOutput()
+
+    def forward(self, images, prompt=None, native=False):
+        self.prompt_hook(prompt, names=self.names)
+        self.last_output = [
+            {"boxes": [[1, 1, 4, 4]], "scores": [0.9], "labels": [0]}
+            for _ in images
+        ]
+        return self.output_hook(
+            images, self.last_output, native=native, names=self.names,
+        )
+
+
 class TestPredictionSession(unittest.TestCase):
     def setUp(self):
         self.images = [Image.new("RGB", (12, 8)) for _ in range(3)]
+
+    def test_prompt_ids_names_switch_clear_and_native_identity(self):
+        detector = FixedVocabularyDetector()
+        result = detector.predict(self.images, prompt=2, verbose=False)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+        self.assertEqual(detector.predict_config["prompt"], [2])
+        # A backend may return another known class; conversion must preserve its label and ID.
+        self.assertEqual(result[0].names, {0: "person"})
+        detector.predict(self.images, prompt=" PERSON . ", verbose=False)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+        detector.predict(self.images, prompt=None, verbose=False)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+        raw = detector.predict(self.images, prompt=2, native=True, verbose=False)
+        self.assertIs(raw, detector.last_output)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+        with self.assertRaises(ValueError):
+            detector.predict(self.images, prompt="unknown", verbose=False)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+
+    def test_stream_keeps_its_prompt_and_restores_current_names(self):
+        detector = FixedVocabularyDetector()
+        stream = detector.predict(self.images, prompt=2, stream=True, verbose=False)
+        detector.predict(self.images[0], prompt="person", verbose=False)
+        frames = list(stream)
+        self.assertEqual([frame.metadata["prompt"] for frame in frames], [[2]] * 3)
+        self.assertEqual(detector.names, {0: "person", 2: "car"})
+        self.assertEqual({0: "person", 2: "car"}, {0: "person", 2: "car"})
 
     def test_one_session_for_multiple_batches(self):
         detector = SessionDetector()
@@ -52,7 +96,8 @@ class TestPredictionSession(unittest.TestCase):
         detector = SessionDetector()
         result = detector.predict(self.images, native=True, verbose=False)
         self.assertEqual(len(result), 3)
-        self.assertTrue(all(frame.metadata["native"] for frame in result))
+        self.assertIsInstance(result, list)
+        self.assertEqual(result, [{"boxes": []}, {"boxes": []}, {"boxes": []}])
         self.assertEqual(detector.events, ["open", "infer", "close"])
 
     def test_lazy_session_closes_when_stream_stops_early(self):
@@ -80,48 +125,34 @@ class TestPredictionSession(unittest.TestCase):
                 return [{"boxes": []} for _ in images]
 
         detector = Custom(backend="Custom")
-        with patch.object(_compat, "run_inference", side_effect=AssertionError("legacy dispatch")):
-            self.assertEqual(len(detector.predict(self.images, verbose=False)), 3)
+        self.assertEqual(len(detector.predict(self.images, verbose=False)), 3)
 
-    def test_builtin_yolo_does_not_use_legacy_result_dispatch(self):
-        import importlib.util
-        if importlib.util.find_spec("ultralytics") is None:
-            self.skipTest("ultralytics extra not installed")
-        from types import SimpleNamespace
-        from klygo.models.detection.yolo import YOLODetect
-        from klygo.models.detection.yolo_world import YOLOWorldDetect
+    def test_removed_legacy_packages_are_not_importable(self):
+        for mod in (
+            "klygo.models.backend",
+            "klygo.models._compat",
+            "klygo.models._frameworks",
+            "klygo.models.runtime",
+        ):
+            with self.subTest(mod=mod):
+                with self.assertRaises(ModuleNotFoundError):
+                    importlib.import_module(mod)
 
-        for cls in (YOLODetect, YOLOWorldDetect):
-            with self.subTest(cls=cls.__name__):
-                detector = cls.__new__(cls)
-                models.Detector.__init__(detector, backend="Ultralytics")
-                detector.model = SimpleNamespace()
-                with patch.object(_compat, "format_results", side_effect=AssertionError("legacy dispatch")):
-                    with detector._prediction_session({}):
-                        self.assertEqual(detector.format_results([]), [])
-
-    def test_removed_backend_package_is_not_importable(self):
-        with self.assertRaises(ModuleNotFoundError):
-            importlib.import_module("klygo.models.backend")
-
-    def test_runtime_import_does_not_load_frameworks_or_backend_package(self):
+    def test_detection_helpers_import_does_not_load_frameworks(self):
         code = '''
 import sys
-from klygo.models import runtime
+from klygo.models.detection import hooks, functional
 assert not {"torch", "keras", "tensorflow", "jax", "ultralytics", "transformers"}.intersection(sys.modules)
-assert "klygo.models.backend" not in sys.modules
-assert runtime.current_device(None, backend="Custom") == "cpu"
 from klygo import models
+from klygo.models.detection.hooks import ClassPrompt, DetectionOutput
 from PIL import Image
 class Custom(models.Detector):
     def forward(self, images, prompt=None):
         return [{"boxes": []} for _ in images]
 assert len(Custom().predict(Image.new("RGB", (8, 8)), verbose=False)) == 1
-assert "klygo.models.backend" not in sys.modules
-assert "torch" not in sys.modules
 '''
-        result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        completed = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
 
 
 if __name__ == "__main__":

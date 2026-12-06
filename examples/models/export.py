@@ -9,7 +9,7 @@ from klygo import models
 
 output = "artifacts/models/yolo11n.json"
 models.export(
-    "ultralytics/yolo11n.pt",
+    "ultralytics/yolo11n",
     output,
     overwrite=True,
     device="cpu",

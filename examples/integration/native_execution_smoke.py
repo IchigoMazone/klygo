@@ -21,7 +21,8 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
 import numpy as np
 from PIL import Image
 
-from klygo import files, media, models, outputs, graphics
+from klygo import files, media, models, graphics
+from klygo.models.detection import results as outputs
 
 
 class HuggingFaceDetector(models.Detector):
@@ -126,7 +127,7 @@ def run_one(backend, source, root):
                 "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n.pt",
                 files.parent(weights), verbose=False,
             )
-        detector = models.load("yolov8n.pt", model_weights=str(weights), device=device, imgsz=320)
+        detector = models.load("ultralytics/yolov8n", model_weights=str(weights), device=device, imgsz=320)
     elif backend == "huggingface":
         detector = HuggingFaceDetector(device)
     elif backend == "torchvision":

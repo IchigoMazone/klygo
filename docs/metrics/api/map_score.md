@@ -15,7 +15,8 @@ Dictionary: `map`, optional `map_50` and `map_75` when those thresholds are requ
 ## Example
 
 ```python
-from klygo import metrics, outputs, utils
+from klygo import metrics, utils
+from klygo.models.detection import results as outputs
 
 pred = outputs.Detection(
     [outputs.Box((0, 0, 20, 20), label="cat", score=0.9),

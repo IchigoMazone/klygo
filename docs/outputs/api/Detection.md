@@ -6,7 +6,7 @@ Detection(boxes=None, *, source_id=None, frame_index=0, source_path=None, image_
 
 Represents one source frame. It provides positional access, stable UID lookup, atomic box CRUD, frame-level `filter`, `map`, `drop`, `relabel`, and `restore`, three display caption modes, and annotation serialization.
 
-`names` contains only active classes and maps each active `class_id` to its label. Adding, replacing, relabeling, or deleting boxes reconciles this mapping before the mutation commits.
+`names` contains only classes present in this frame, retaining their existing IDs. Empty frames return `{}`. Collection names is the union of detected classes, or consumed frames so far for streams. Model vocabulary and session ID allocation remain independent of this compact output mapping.
 
 Use `preview_box(...)` to display the current frame with a proposed box drawn in red before adding it. The method returns the annotated image and does not mutate the frame.
 
@@ -16,7 +16,7 @@ frame.add_box([20, 30, 160, 190], label="car", score=0.9)
 ```
 
 ```python
-from klygo import outputs
+from klygo.models.detection import results as outputs
 frame = outputs.Detection([], source_id="sample", frame_index=0, image_size=(100, 80))
 frame.add_box([5, 5, 30, 25], label="car", score=0.8)
 frame.keep(["car"])

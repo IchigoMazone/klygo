@@ -7,7 +7,8 @@ sys.path.pop(0)
 
 from PIL import Image
 
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class DemoDetector(models.Detector):
@@ -26,7 +27,7 @@ class DemoDetector(models.Detector):
 
     def forward(self, images, prompt=None):
         labels = prompt or ["object"]
-        self.names = dict(enumerate(labels))
+        names = dict(enumerate(labels))
         predictions = [
             {
                 "boxes": [[1, 2, 10, 12]],
@@ -36,7 +37,7 @@ class DemoDetector(models.Detector):
             }
             for _ in images
         ]
-        return outputs.build_detections(images, predictions, names=self.names)
+        return outputs.build_detections(images, predictions, names=names)
 
 
 detector = DemoDetector()
@@ -58,7 +59,7 @@ print("Remembered configuration:", detector.predict_config)
 print("Original result context:", first[0].metadata)
 print("Second result context:", second[0].metadata)
 print("Packed output:", packed.is_packed, packed.total_objects)
-print("Device / dtype:", detector.device, detector.dtype)
+print("Requested runtime configuration:", detector.metadata["model"])
 report = detector.benchmark(
     image,
     threshold=0.8,

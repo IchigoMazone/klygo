@@ -12,7 +12,8 @@ import unittest
 from PIL import Image
 import numpy as np
 
-from klygo import files, outputs, postprocessing
+from klygo import files, postprocessing
+from klygo.models.detection import results as outputs
 
 
 def make_box(index=0, label="car", score=0.9):

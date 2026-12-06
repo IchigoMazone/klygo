@@ -6,9 +6,10 @@ public facades remain `models` and `outputs`; no additional public module is add
 
 ## Prediction configuration
 
-`detector.device` and `detector.dtype` query the active backend on access. Their
-types remain backend-specific (for example `torch.device`/`torch.dtype` or strings).
-`current_device()` and `current_dtype()` remain available.
+`detector.metadata["model"]` holds the requested `device`, `dtype` and supported
+`device_map`. Wrappers read these values directly without private runtime copies.
+Inspect `detector.model` with its native framework for current placement and
+precision; native changes do not rewrite the requested metadata.
 
 `predict_config` is a defensive, deeply copied snapshot. Defaults come from
 `settings`; remembered overrides are stored separately and resolved through the

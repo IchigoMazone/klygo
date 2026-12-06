@@ -1,6 +1,7 @@
 """Composition and shared execution of detection metrics."""
 from typing import Any
-from klygo import outputs, validators
+from klygo import validators
+from klygo.models.detection import results as outputs
 from klygo.utils.progress import ProgressBar
 from ._core import (_Metric, _Composition, _Context, _summary, _ap, _cat,
                     _host, _Rows, _MatchReport)
@@ -250,10 +251,15 @@ def _run(context, metric):
         scores = _cat([frame.pred['scores'] for frame in context.frames], xp)
         hit = _cat([match.target >= 0 for match in matches], xp, xp.bool_)
         bins = options['bins']
-        indices = xp.minimum((scores*bins).astype(xp.int32), bins-1)
-        counts = xp.bincount(indices, minlength=bins)
-        sums = xp.bincount(indices, weights=scores, minlength=bins)
-        successes = xp.bincount(indices, weights=hit.astype(xp.float64), minlength=bins)
+        if len(scores) == 0:
+            counts = xp.zeros(bins, dtype=xp.int64)
+            sums = xp.zeros(bins, dtype=xp.float64)
+            successes = xp.zeros(bins, dtype=xp.float64)
+        else:
+            indices = xp.minimum((scores*bins).astype(xp.int32), bins-1)
+            counts = xp.bincount(indices, minlength=bins)
+            sums = xp.bincount(indices, weights=scores, minlength=bins)
+            successes = xp.bincount(indices, weights=hit.astype(xp.float64), minlength=bins)
         confidence = xp.where(counts > 0, sums/xp.maximum(counts, 1), xp.nan)
         accuracy = xp.where(counts > 0, successes/xp.maximum(counts, 1), xp.nan)
         ece = xp.sum(xp.abs(sums-successes))/len(scores) if len(scores) else None

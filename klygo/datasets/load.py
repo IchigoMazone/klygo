@@ -10,8 +10,9 @@ from os import PathLike
 from pathlib import Path
 from urllib.parse import unquote
 
-from klygo import files, media, outputs, validators
-from klygo.outputs.detect import Box, Detection, Detections
+from klygo import files, media, validators
+from klygo.models.detection import results as outputs
+from klygo.models.detection.results import Box, Detection, Detections
 from klygo.utils.progress import ProgressBar
 
 from ._structure import read_class_map, scan_dataset_files, validate_dataset_format
@@ -160,7 +161,7 @@ def load(
 
     Returns
     -------
-    klygo.outputs.Detections or klygo.outputs.DetectionGroup
+    klygo.models.detection.results.Detections or klygo.models.detection.results.DetectionGroup
         One ``Detections`` collection when ``labels_dir`` is a string, or a
         named ``DetectionGroup`` supporting shared operations and indexing
         by name or position when multiple label sets are requested. Images are materialized as RGB PIL

@@ -1,7 +1,8 @@
 """Apply shared operations to independent same-source collections."""
 import matplotlib
 from PIL import Image
-from klygo import outputs, metrics
+from klygo import metrics
+from klygo.models.detection import results as outputs
 
 matplotlib.use("Agg", force=True)
 

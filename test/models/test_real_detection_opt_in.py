@@ -7,7 +7,8 @@ The Locate Anything flag explicitly opts into that checkpoint's custom code.
 import os
 import unittest
 
-from klygo import files, models, outputs
+from klygo import files, models
+from klygo.models.detection import results as outputs
 
 
 class TestRealDetectionOptIn(unittest.TestCase):
@@ -36,7 +37,7 @@ class TestRealDetectionOptIn(unittest.TestCase):
         detector = models.load(entry)
         try:
             result = detector(source, prompt=["person"], verbose=False)
-            self.assertIsInstance(result, outputs.detect.Detections)
+            self.assertIsInstance(result, outputs.Detections)
             self.assertEqual(len(result), 1)
             self.assertEqual(result[0].text_prompt, ["person"])
             detector(source, verbose=False)
@@ -47,16 +48,16 @@ class TestRealDetectionOptIn(unittest.TestCase):
             del detector
 
     def test_yolo(self):
-        self.run_checkpoint("YOLO", "yolo11?.pt", "klygo.models.detection.YOLODetect")
+        self.run_checkpoint("YOLO", "ultralytics/yolo11?", "klygo.models.detection.YOLODetect")
 
     def test_yolo_world(self):
-        self.run_checkpoint("WORLD", "yolov8*-world*.pt")
+        self.run_checkpoint("WORLD", "ultralytics/yolov8*-world*")
 
     def test_grounding_dino(self):
-        self.run_checkpoint("DINO", "grounding-dino-*")
+        self.run_checkpoint("DINO", "huggingface/grounding-dino-*")
 
     def test_locate_anything(self):
-        self.run_checkpoint("LOCATE", "locate-anything")
+        self.run_checkpoint("LOCATE", "huggingface/locate-anything-3b")
 
 
 if __name__ == "__main__":

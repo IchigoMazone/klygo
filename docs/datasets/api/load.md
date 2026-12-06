@@ -9,7 +9,7 @@ datasets.load(
     images_dir: str = "images",
     labels_dir: str | collections.abc.Sequence[str] | collections.abc.Mapping[str, str] = "labels",
     yaml_name: str | collections.abc.Sequence[str] | collections.abc.Mapping[str, str] = "data.yaml",
-) -> klygo.outputs.Detections | klygo.outputs.DetectionGroup
+) -> klygo.models.detection.results.Detections | klygo.models.detection.results.DetectionGroup
 ```
 
 Load all images and five-column YOLO detection annotations from a flat dataset directory or archive into a `Detections` collection (or a `DetectionGroup` when multiple label sets are passed).
@@ -40,7 +40,7 @@ For a partitioned dataset (`train`/`val`/`test` folders), call [`datasets.unpart
 
 ## Returns
 
-`klygo.outputs.detect.Detections` (when `labels_dir` is a `str`) or `klygo.outputs.DetectionGroup` (when `labels_dir` is a sequence or mapping), with `source_type="images"`. Each `Detection` item contains:
+`klygo.models.detection.results.Detections` (when `labels_dir` is a `str`) or `klygo.models.detection.results.DetectionGroup` (when `labels_dir` is a sequence or mapping), with `source_type="images"`. Each `Detection` item contains:
 - An in-memory RGB PIL `source_image` (safe to `.show()` or `.crop()` even after temporary workspaces are removed).
 - `Box` objects in pixel `[x1, y1, x2, y2]` coordinates with `score=1.0`, `box.metadata["class_id"]` preserving the original numeric ID (including sparse IDs), and `box.metadata["ground_truth"] = True`.
 - Detection metadata fields: `dataset_source`, `relative_path` (decoded back to the original split-relative path when flattened by `unpartition()`), `split` (`"train"`, `"val"`, `"test"`, or `"raw"`), and `ground_truth=True`.

@@ -4,8 +4,9 @@ from numbers import Real
 import math
 from contextlib import nullcontext
 import numpy as np
-from klygo import outputs, validators
-from klygo.outputs.detect import _array_module
+from klygo import validators
+from klygo.models.detection import results as outputs
+from klygo.models.detection.results import _array_module
 
 _MISSING = object()
 

@@ -2,7 +2,8 @@
 import unittest
 from unittest.mock import patch
 from PIL import Image
-from klygo import outputs, postprocessing as post
+from klygo import postprocessing as post
+from klygo.models.detection import results as outputs
 
 def result():
     frame = outputs.Detection([

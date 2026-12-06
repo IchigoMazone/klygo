@@ -23,7 +23,7 @@ def main():
         raise RuntimeError("CUDA required for the stability run")
     cv2.setNumThreads(1)
     torch.set_num_threads(2)
-    detector = models.load("yolov8n.pt",device="cuda:0",imgsz=640,threshold=0.25,iou=0.7)
+    detector = models.load("ultralytics/yolov8n",device="cuda:0",imgsz=640,threshold=0.25,iou=0.7)
     process = psutil.Process()
 
     def consume():

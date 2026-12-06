@@ -13,7 +13,8 @@ from matplotlib.figure import Figure
 import numpy as np
 from PIL import Image, ImageDraw
 
-from klygo import files, media, outputs, validators
+from klygo import files, media, validators
+from klygo.models.detection import results as outputs
 
 from ._render import _finalize_figure
 from .draw_bboxes import draw as _draw
@@ -281,8 +282,10 @@ def grid(
     return_figure : bool, default=False
         Return the underlying Matplotlib ``Figure`` instead of closing it.
     """
-    validators.validate_type(items, (list, tuple), "items")
-    if not items:
+    if isinstance(items, (str, bytes, bytearray)):
+        raise TypeError(f"items must be a Sequence or MediaFrames, got {type(items).__name__}")
+    validators.validate_type(items, (Sequence, media.MediaFrames), "items")
+    if not len(items):
         raise ValueError("items must not be empty")
 
     cells: list[GridCell] = [

@@ -14,7 +14,7 @@ Resolve any equivalent registered model name accepted by `models.load()`, then w
 
 ## Parameters
 
-- `model`: `str | os.PathLike[str]` — registered short or provider-qualified name, such as `"yolo11n.pt"`, `"ultralytics/yolov8s-worldv2.pt"`, `"locate-anything"`, or `"IDEA-Research/grounding-dino-base"`.
+- `model`: `str | os.PathLike[str]` — registered `backend/model-name` identifier, such as `"ultralytics/yolo11n"`, `"ultralytics/yolov8s-worldv2"`, `"huggingface/locate-anything-3b"`, or `"huggingface/grounding-dino-base"`.
 - `output_path`: `str | os.PathLike[str]`, default `"config.json"` — destination JSON file.
 - `overwrite`: `bool`, default `False` — allow replacement of an existing destination.
 - `**kwargs`: model configuration overrides resolved by [`models.configure()`](configure.md), such as `device="cpu"`, `threshold=0.4`, or checkpoint overrides via `weights="trained.pt"` (or `model_weights="trained.pt"`).
@@ -38,7 +38,7 @@ See [`export.py`](../../../examples/models/export.py) for a standalone executabl
 from klygo import models
 
 path = models.export(
-    "yolo11n.pt",
+    "ultralytics/yolo11n",
     "artifacts/models/yolo11n.json",
     overwrite=True,
     device="cpu",

@@ -60,6 +60,7 @@ temp_*/
 !tutorials/integration/*.ipynb
 *.jpg
 *.png
+!assets/icon/*.png
 !analyzt/*.png
 !benchmarks/analyzt/*.png
 *.mp4

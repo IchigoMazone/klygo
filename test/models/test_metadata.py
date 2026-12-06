@@ -356,11 +356,86 @@ class TestModelMetadata(unittest.TestCase):
         self.assertEqual(resolved["post"]["threshold"], 0.9)
         self.assertNotIn("post", self.definition)
 
+    def test_namespaced_registry_load_and_export_preserve_all_native_ids(self):
+        expected = {'ultralytics/yolov8s-world': 'yolov8s-world.pt',
+         'ultralytics/yolov8s-worldv2': 'yolov8s-worldv2.pt',
+         'ultralytics/yolov8m-world': 'yolov8m-world.pt',
+         'ultralytics/yolov8m-worldv2': 'yolov8m-worldv2.pt',
+         'ultralytics/yolov8l-world': 'yolov8l-world.pt',
+         'ultralytics/yolov8l-worldv2': 'yolov8l-worldv2.pt',
+         'ultralytics/yolov8x-world': 'yolov8x-world.pt',
+         'ultralytics/yolov8x-worldv2': 'yolov8x-worldv2.pt',
+         'ultralytics/yolov8n': 'yolov8n.pt',
+         'ultralytics/yolov8s': 'yolov8s.pt',
+         'ultralytics/yolov8m': 'yolov8m.pt',
+         'ultralytics/yolov8l': 'yolov8l.pt',
+         'ultralytics/yolov8x': 'yolov8x.pt',
+         'ultralytics/yolo11n': 'yolo11n.pt',
+         'ultralytics/yolo11s': 'yolo11s.pt',
+         'ultralytics/yolo11m': 'yolo11m.pt',
+         'ultralytics/yolo11l': 'yolo11l.pt',
+         'ultralytics/yolo11x': 'yolo11x.pt',
+         'ultralytics/yolo26n': 'yolo26n.pt',
+         'ultralytics/yolo26s': 'yolo26s.pt',
+         'ultralytics/yolo26m': 'yolo26m.pt',
+         'ultralytics/yolo26l': 'yolo26l.pt',
+         'ultralytics/yolo26x': 'yolo26x.pt',
+         'huggingface/locate-anything-3b': 'nvidia/LocateAnything-3B',
+         'torchvision/faster-rcnn-mobilenet-v3-large-fpn': 'fasterrcnn_mobilenet_v3_large_fpn',
+         'huggingface/grounding-dino-base': 'IDEA-Research/grounding-dino-base',
+         'huggingface/grounding-dino-tiny': 'IDEA-Research/grounding-dino-tiny',
+         'keras-hub/dfine-nano-coco': 'dfine_nano_coco',
+         'detectron2/faster-rcnn-r50-fpn': 'COCO-Detection/faster_rcnn_R_50_FPN_3x.yaml',
+         'mmdet/rtmdet-tiny': 'rtmdet_tiny_8xb32-300e_coco',
+         'tensorflow/ssd-mobilenet-v2-320-coco': 'ssd_mobilenet_v2_320x320_coco17_tpu-8',
+         'paddledetection/ppyoloe-plus-s-coco': 'ppyoloe/ppyoloe_plus_crn_s_80e_coco',
+         'keras-hub/retinanet-resnet50-fpn-coco': 'retinanet_resnet50_fpn_coco',
+         'keras-cv/yolo-v8-m-pascalvoc': 'yolo_v8_m_pascalvoc',
+         'torch/tiny-yolov2-voc': 'torch-tiny-yolov2-voc',
+         'keras/tiny-yolov2-voc': 'keras-tiny-yolov2-voc',
+         'huggingface/florence-2-base': 'florence-community/Florence-2-base',
+         'super-gradients/yolo-nas-s': 'yolo_nas_s',
+         'super-gradients/yolo-nas-m': 'yolo_nas_m',
+         'super-gradients/yolo-nas-l': 'yolo_nas_l',
+         'rfdetr/nano': 'RFDETRNano',
+         'rfdetr/small': 'RFDETRSmall',
+         'rfdetr/medium': 'RFDETRMedium',
+         'rfdetr/large': 'RFDETRLarge'}
+        self.assertEqual(len(expected), 44)
+        load_module = importlib.import_module("klygo.models.load")
+        registry_names = {
+            variant
+            for name, entry in load_module._get_registry().items()
+            for variant in entry.get("option", {name: entry})
+        }
+        self.assertEqual(registry_names, set(expected))
+        with TemporaryDirectory() as directory, patch.object(
+            load_module, "_resolve_class", return_value=RecordingDetector
+        ):
+            for index, (name, native_id) in enumerate(expected.items()):
+                with self.subTest(name=name):
+                    self.assertRegex(name, r"^[a-z0-9-]+/[a-z0-9-]+$")
+                    detector = models.load(name)
+                    self.assertEqual(detector.model_id, native_id)
+                    destination = files.join(directory, f"model-{index}.json")
+                    models.export(name, destination)
+                    restored = models.load(destination)
+                    self.assertEqual(restored.model_id, native_id)
+                    self.assertEqual(restored.metadata, detector.metadata)
+        for invalid in (
+            "grounding-dino-base", "locate-anything", "dfine_nano_coco",
+            "rfdetr/not-a-variant", "ultralytics/yolo11z",
+            "huggingface/grounding-dino-tiny-extra", "other/yolo11n",
+        ):
+            with self.subTest(invalid=invalid):
+                with self.assertRaisesRegex(ValueError, "does not exist in registry"):
+                    models.load(invalid)
+
     def test_registry_uses_flat_metadata_and_model_specific_groups(self):
-        grounding_dino = _resolve("grounding-dino-base")
-        locate_anything = _resolve("locate-anything")
-        yolo = _resolve("yolo11n.pt")
-        yolo_world = _resolve("yolov8m-worldv2.pt")
+        grounding_dino = _resolve('huggingface/grounding-dino-base')
+        locate_anything = _resolve('huggingface/locate-anything-3b')
+        yolo = _resolve('ultralytics/yolo11n')
+        yolo_world = _resolve('ultralytics/yolov8m-worldv2')
 
         self.assertNotIn("config", grounding_dino)
         self.assertIn("processor", grounding_dino)
@@ -404,7 +479,7 @@ class TestModelMetadata(unittest.TestCase):
 
         for checkpoint in checkpoints:
             with self.subTest(checkpoint=checkpoint):
-                self.assertEqual(_resolve(checkpoint)["model_id"], checkpoint)
+                self.assertEqual(_resolve("ultralytics/" + checkpoint.removesuffix(".pt"))["model_id"], checkpoint)
 
     def test_yolo_registry_lists_current_detection_checkpoints(self):
         expected = {
@@ -422,7 +497,7 @@ class TestModelMetadata(unittest.TestCase):
 
         for checkpoint, num_params in expected.items():
             with self.subTest(checkpoint=checkpoint):
-                entry = _resolve(checkpoint)
+                entry = _resolve("ultralytics/" + checkpoint.removesuffix(".pt"))
                 self.assertEqual(entry["model_id"], checkpoint)
                 self.assertEqual(entry["details"]["num_params"], num_params)
 
@@ -431,17 +506,14 @@ class TestModelMetadata(unittest.TestCase):
 
     def test_registry_equivalent_names_resolve_to_backend_model_ids(self):
         equivalent_names = [
-            ("yolo11n.pt", "yolo11n.pt"),
-            (files.path("yolo11n.pt"), "yolo11n.pt"),
-            ("ultralytics/yolo11n.pt", "yolo11n.pt"),
-            (files.path("ultralytics/yolo11n.pt"), "yolo11n.pt"),
-            ("grounding-dino-base", "IDEA-Research/grounding-dino-base"),
-            (files.path("grounding-dino-base"), "IDEA-Research/grounding-dino-base"),
-            ("IDEA-Research/grounding-dino-base", "IDEA-Research/grounding-dino-base"),
-            ("locate-anything", "nvidia/LocateAnything-3B"),
-            (files.path("locate-anything"), "nvidia/LocateAnything-3B"),
-            ("nvidia/LocateAnything-3B", "nvidia/LocateAnything-3B"),
-            ("yolov8n.pt", "yolov8n.pt"),
+            ("ultralytics/yolo11n", "yolo11n.pt"),
+            (files.path("ultralytics/yolo11n"), "yolo11n.pt"),
+            ("  ultralytics/yolo11n  ", "yolo11n.pt"),
+            ("huggingface/grounding-dino-base", "IDEA-Research/grounding-dino-base"),
+            (files.path("huggingface/grounding-dino-base"), "IDEA-Research/grounding-dino-base"),
+            ("huggingface/locate-anything-3b", "nvidia/LocateAnything-3B"),
+            (files.path("huggingface/locate-anything-3b"), "nvidia/LocateAnything-3B"),
+            ("ultralytics/yolov8n", "yolov8n.pt"),
         ]
         for name, expected_id in equivalent_names:
             with self.subTest(name=str(name)):
@@ -472,7 +544,7 @@ class TestModelMetadata(unittest.TestCase):
             return_value=RecordingDetector,
         ):
             detector = models.load(
-                "ultralytics/yolo11n.pt",
+                "ultralytics/yolo11n",
                 device="cpu",
                 threshold=0.4,
             )
@@ -483,9 +555,9 @@ class TestModelMetadata(unittest.TestCase):
         self.assertEqual(detector.metadata.post.threshold, 0.4)
         self.assertEqual(detector.details.library, "ultralytics")
 
-    def test_load_does_not_auto_detect_local_yolo_weights(self):
+    def test_load_rejects_non_detection_yolo_weights(self):
         with TemporaryDirectory() as directory:
-            weight_path = files.join(directory, "yolo11n.pt")
+            weight_path = files.join(directory, "yolo11n-seg.pt")
             files.copy(__file__, weight_path)
             with self.assertRaisesRegex(ValueError, "does not exist in registry"):
                 models.load(weight_path)
@@ -563,7 +635,7 @@ class TestModelMetadata(unittest.TestCase):
 
         with patch.object(load_module, "_resolve_class", return_value=RecordingDetector):
             detector = models.load(
-                "yolo11n.pt",
+                'ultralytics/yolo11n',
                 device="cpu",
                 threshold=0.55,
             )
@@ -597,7 +669,7 @@ class TestModelMetadata(unittest.TestCase):
         with TemporaryDirectory() as directory:
             output_path = files.join(directory, "yolo.json")
             result = models.export(
-                "ultralytics/yolo11n.pt",
+                "ultralytics/yolo11n",
                 output_path,
                 device="cpu",
                 threshold=0.6,
@@ -634,7 +706,7 @@ class TestModelMetadata(unittest.TestCase):
         with TemporaryDirectory() as directory:
             export_path = files.join(directory, "yolo.json")
             weight_path = files.join(directory, "trained.pt")
-            models.export("yolo11n.pt", export_path)
+            models.export('ultralytics/yolo11n', export_path)
             files.copy(__file__, weight_path)
             edited = config.set(
                 config.load(export_path, verbose=False),
@@ -697,8 +769,8 @@ class TestModelMetadata(unittest.TestCase):
     def test_hugging_face_exports_preserve_weight_sources_in_config(self):
         load_module = importlib.import_module("klygo.models.load")
         cases = (
-            "grounding-dino-base",
-            "locate-anything",
+            "huggingface/grounding-dino-base",
+            "huggingface/locate-anything-3b",
         )
         with TemporaryDirectory() as directory:
             local_path = files.join(directory, "local-model.bin")

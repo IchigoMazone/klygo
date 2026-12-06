@@ -12,7 +12,8 @@ import unittest
 from PIL import Image
 import numpy as np
 
-from klygo import files, media, models, outputs, postprocessing, preprocessing
+from klygo import files, media, models, postprocessing, preprocessing
+from klygo.models.detection import results as outputs
 
 
 DEFAULT_METADATA = {

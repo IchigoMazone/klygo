@@ -16,44 +16,43 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
 `Detector` subclasses [`models.BaseModel`](BaseModel.md) and sets `task="Object-Detection"`. Every detector implements `forward(images, prompt=None)`. Before that method runs, `predict()` resolves priority arguments and `<group>_` prefixes into the active `self.metadata` groups. A wrapper reads those groups explicitly, performs preprocessing, calls its native model, formats the result, and passes it to `outputs.build_detections()`. `run_inference()` remains an optional adapter for framework-specific execution, not a required wrapper pattern.
 
 1. **Persistent Prediction Configuration & Public Properties**:
-   - `self.device`: Query the active accelerator device of `self.model` through `models.runtime`.
-   - `self.dtype`: Query the active numeric dtype of `self.model` through `models.runtime`.
+   - `self.metadata["model"]`: Stores requested `device`, `dtype` and, where supported, `device_map`. Defaults are `None`, preserving native model defaults. Wrappers read this group directly; native model changes do not rewrite it.
+   - `self.names`: Complete fixed native vocabulary for closed models; `{}` for open/generated models. This mapping does not change during prediction. Managed result names contain only detected classes, retaining their IDs; generated labels are local to one predict invocation. See the [vocabulary contract](../execution/README.md#prompt-and-vocabulary-contract).
    - `self.predict_config`: Independent, defensive `deepcopy` snapshot of effective inference options (such as `prompt`, `threshold`, `iou`). External mutation of the returned dictionary does not mutate model state.
-   - Persistent settings: `predict()` automatically retains configured `prompt`, `threshold`, and `iou` across successive calls. Passing `prompt=None` clears the remembered prompt and restores default vocabulary. Execution controls (`batch`, `workers`, `prefetch`, `vid_stride`, `max_frames`, `stream`, `native`, `packed`, `verbose`) are never persisted.
+   - Persistent settings: `predict()` automatically retains configured `prompt`, `threshold`, and `iou` across successive calls. Passing `prompt=None` clears the remembered prompt and restores default vocabulary for models that support it; models requiring a text prompt reject None. Execution controls (`batch`, `workers`, `prefetch`, `vid_stride`, `max_frames`, `stream`, `native`, `packed`, `verbose`) are never persisted.
 2. **Optional Execution Helpers and Native Wrappers**:
    - `self.cast_inputs(inputs)`, `self.run_inference(inputs, **model_kwargs)`, `self.get_output_device(outputs)`, `self.sync_device(tensor, target_device)` and `self.format_results(raw_outputs)` remain compatible for existing custom models.
    - Built-in wrappers implement their framework-specific helpers directly. A new custom model can perform native preprocessing and inference inside `forward` and return frames from [`outputs.build_detections`](../../outputs/api/build_detections.md), without calling any execution dispatcher.
    - `_prediction_session(options)` is an optional private context-manager hook yielding an inference callable. It runs once for a managed prediction and closes when its stream ends, fails or is explicitly closed. The default yields `forward`; YOLO prepares predictor reuse in its own session.
-   - Device, dtype, cache management and benchmark synchronization use lazy shared runtime helpers. The [execution guide](../execution/README.md) explains the compatibility boundary.
+   - Native APIs own device placement, precision and input alignment; benchmark synchronization uses native framework barriers. The [execution guide](../execution/README.md) explains the compatibility boundary.
 3. **Inference Engine (`predict`)**:
    - Resolves single images, lists of images, directories, or video streams through `klygo.media`.
    - Applies call-local parameter overrides (`**kwargs`) validated against `metadata.flags` and `metadata.priority`.
    - Automatically restores bounding-box coordinates to original image dimensions when inputs carry a `klygo.preprocessing` transformation trace.
-   - Supports `stream=True` to return the same `klygo.outputs.Detections` type in lazy one-pass mode, processing long videos in bounded memory. When `media.load(..., stream=True)` already created a stream, `predict(source)` detects `source.is_stream` automatically; callers declare streaming only once. Use materialized media when random access is required.
+   - Supports `stream=True` to return the same `klygo.models.detection.results.Detections` type in lazy one-pass mode, processing long videos in bounded memory. When `media.load(..., stream=True)` already created a stream, `predict(source)` detects `source.is_stream` automatically; callers declare streaming only once. Use materialized media when random access is required.
    - Uses one decode worker and one prefetched batch by default. Preparation of upcoming batches overlaps inference; `prefetch` bounds the batches ahead of the current batch. Higher `workers` values decode independent images and preprocess decoded video frames concurrently; `workers=0` or `prefetch=0` disables background decoding. Video reads stay in source order, preventing worker scheduling from causing backward seeks on a shared reader. For plain OpenCV video sources, the default Ultralytics single-worker path prepares a whole batch on its source producer without a separate decode executor or per-frame Futures. Image inputs and sources with collection-level transforms or filters retain separate source and decode preparation so those stages can overlap. Known single-batch inputs with default workers avoid thread-pool startup. RGB image normalization keeps an independent copy without a second RGB conversion. Temporary decoded video pixels are not retained by output frames.
    - Managed Ultralytics inputs use contiguous BGR arrays, including PIL inputs and lazily transformed images, so compatible initialized predictors can reuse the prepared-input path. Native array outputs remain arrays during result packing; output ownership, validation, precision, coordinate restoration, and public signatures are unchanged.
-   - `native=True` bypasses Klygo media decoding while preserving standardized `Detections` output. Ultralytics may own source decoding; backends without a source loader accept in-memory images directly. `prompt` and registered inference parameters keep their normal public names, such as `threshold` and `iou`. Pipeline controls `stream`, `batch`, `workers`, `prefetch`, `vid_stride`, and `max_frames` are unavailable in native mode. Backend-specific controls use their registered prefix, for example `model_stream=True`.
+   - `native=True` bypasses Klygo media decoding and returns the original native model output without conversion to `Detections`. Ultralytics may own source decoding; backends without a source loader accept in-memory images directly. `prompt` and registered inference parameters keep their normal public names, such as `threshold` and `iou`. Pipeline controls `stream`, `batch`, `workers`, `prefetch`, `vid_stride`, and `max_frames` are unavailable in native mode. Backend-specific controls use their registered prefix, for example `model_stream=True`.
    - `packed=True` returns materialized `Detections` using shared compact arrays and lazy frame facades. It cannot be combined with `stream=True`.
 4. **Lifecycle & Isolated Benchmarking**:
-   - `warmup()`: Run a single 640×640 dummy inference pass to initialize GPU kernels.
-   - `benchmark(source=None, iterations=10, warmup=3, **kwargs)`: Measure mean latency (ms), throughput (FPS), device, and dtype inside accelerator synchronization. Temporary overrides apply only during the benchmark run and are safely restored on completion or failure.
+   - `warmup()`: Run a single 640Ã—640 dummy inference pass to initialize GPU kernels.
+   - `benchmark(source=None, iterations=20, warmup=5, **kwargs)`: Measure completed prepared-input latency (ms) and throughput (FPS) with native accelerator synchronization. Temporary overrides apply only during the benchmark run and are safely restored on completion or failure.
 
 ## Parameters
 
-- `metadata`: `Dict[str, Any] | None`, default `None` — model metadata mapping or `Box`.
-- `backend`: `str | None`, default `None` — runtime backend name (`"Ultralytics"`, `"Hugging Face"`, `"Torchvision"`, `"Keras"`, `"PyTorch"`).
-- `model_id`: `str | None`, default `None` — model identifier or weight path.
-- `**kwargs`: `Any` — forwarded to `BaseModel.__init__`.
+- `metadata`: `Dict[str, Any] | None`, default `None` â€” model metadata mapping or `Box`.
+- `backend`: `str | None`, default `None` â€” runtime backend name (`"Ultralytics"`, `"Hugging Face"`, `"Torchvision"`, `"Keras"`, `"PyTorch"`).
+- `model_id`: `str | None`, default `None` â€” model identifier or weight path.
+- `**kwargs`: `Any` â€” forwarded to `BaseModel.__init__`.
 
 ## Key Methods and Properties
 
-- `device`: Read-only property returning active accelerator device (e.g., `torch.device("cpu")`).
-- `dtype`: Read-only property returning active data type (e.g., `torch.float32`).
+- `metadata["model"]`: Requested runtime configuration. Inspect `detector.model` through its native framework to obtain current device and dtype.
 - `predict_config`: Read-only defensive snapshot dictionary of remembered inference parameters.
 - `predict(source, prompt=None, batch=1, workers=1, prefetch=1, vid_stride=1, max_frames=None, stream=False, native=False, packed=False, verbose=True, **kwargs) -> Detections`: Run Klygo-managed or supported backend-native detection.
-- `forward(images, prompt=None) -> list[Detection]`: Pure inference hook implemented by subclasses on a batch of `PIL.Image.Image` instances.
-- `benchmark(source=None, iterations=10, warmup=3, **kwargs) -> dict[str, Any]`: Measure latency and FPS in isolation without mutating persistent model settings.
-- `warmup() -> None`: Warm up the accelerator pipeline on a 640×640 image.
+- `forward(images, prompt=None, native=False) -> Any`: Subclasses return original model output when `native=True`, or managed `Detection` frames otherwise.
+- `benchmark(source=None, iterations=20, warmup=5, **kwargs) -> dict[str, Any]`: Measure latency and FPS in isolation without mutating persistent model settings.
+- `warmup() -> None`: Warm up the accelerator pipeline on a 640Ã—640 image.
 - `export(output_path="config.json", overwrite=False) -> pathlib.Path`: Export the resolved registry configuration directly to a JSON file.
 - `help() -> None`: Display a Rich guide covering parameters and usage.
 
@@ -125,7 +124,8 @@ results = detector.predict("images/", packed=True)
 """Executable example for klygo.models.Detector."""
 
 from PIL import Image
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class ToyDetector(models.Detector):
@@ -160,3 +160,79 @@ sample = Image.new("RGB", (128, 128), color=(30, 60, 90))
 detections = detector.predict(sample, threshold=0.5)
 print(detector.task, len(detections), len(detections[0].boxes))
 ```
+
+## Benchmark runtime configuration
+
+Configure `device`, `dtype` and supported `device_map` in `models.load()`. The
+benchmark uses the existing native model; runtime requests are not temporary
+inference overrides. `load_options` in the report contains a defensive copy of
+those requested values, including `None`. It does not claim to report current
+parameter placement or precision after native changes.
+
+```python
+from klygo import models
+
+model = models.load("keras/tiny-yolov2-voc", device="cpu", dtype="float32")
+report = model.benchmark("image.jpg", iterations=20, warmup=5)
+print(report["load_options"], report["latency_avg_ms"], report["fps"])
+```
+
+Set `KERAS_BACKEND=torch` or `KERAS_BACKEND=tensorflow` before importing Keras
+for this example. Each timed
+iteration waits for native work before starting the clock and before stopping
+it. TensorFlow uses `tf.test.experimental.sync_devices`; Paddle uses its native
+device barrier. Torch synchronization covers visible CUDA devices so a sharded
+Hugging Face model is not timed using only the default device. Run without
+concurrent accelerator work in this process. Media resolution and warmup are
+excluded; input preparation, inference, conversion and packing are included.
+
+`runtime_backend` is selected from the actual native model type, not metadata:
+`torch`, `keras-torch`, `keras-tensorflow`, `tensorflow`, `paddle`, or `custom`.
+RF-DETR inference facades are inspected through their owned model. Only the
+selected runtime is synchronized, even if other frameworks are imported.
+`custom` uses a synchronous barrier-free path; custom asynchronous engines must
+provide their own benchmark implementation.
+
+### Modular compatibility checks
+
+`benchmark(preset="compatibility", source=images, video_source=video, modules=None,
+seed=42, save=None, resume=False, verbose=True)` requires 16 supplied real images
+and exactly 32 decoded video frames. It preserves the caller's prediction settings
+and uses the existing load-time runtime configuration. For the complete module
+list, checkpoint/resume contract and bounded live logging, see
+[benchmark](benchmark.md).
+
+### Runtime combinations from an instance
+
+`detector.benchmark(device=["cpu", "cuda:0"], dtype=["float32", "float16"],
+device_map=[None], ...)` delegates to the same runtime orchestrator and returns
+an aggregate report. Every configuration reloads a temporary model from effective
+metadata in a fresh worker. Remembered prompts/settings carry over; the original
+model and weights remain resident and unchanged. Unsaved native weight edits are
+not copied into temporary models. Omit runtime arguments to measure the existing
+instance. See [benchmark runtime combinations](benchmark.md) for details.
+
+### Seeds and live display
+
+`benchmark(seed=[42, 123], max_log_lines=30, log_interval=0.5, ...)` supports
+multiple seed runs through temporary workers and the shared orchestrator. A
+scalar seed without runtime choices scopes RNG state around measurement of the
+current model. Log history is bounded by `max_log_lines`; periodic display
+updates use `log_interval` seconds, with immediate initial/final updates.
+
+### Optional rendered results
+
+`save_outputs=False` retains no input media. Set `save_outputs=True` with a save
+directory and compatibility `outputs` cases to keep annotated images and video.
+File-source tests reuse existing directories or disposable staging. See
+[benchmark](benchmark.md#optional-visual-outputs) for the output layout.
+
+### Representative benchmark
+
+`benchmark(preset="representative", source=None, target=None, batch=1,
+workers=1, prefetch=1, stream=[False, True], paths=None, iterations=3, warmup=5)`
+measures raw/native/managed execution, separate stage timing, resources and mAP.
+The displayed counts are resolved preset defaults. Omission of source uses the
+shared real COCO128 cache. A supplied image source requires aligned ground truth;
+labeled collections/directories supply their own targets. Runtime and seed grids
+are supported. See [level-2 scope and accuracy policy](benchmark.md#representative-benchmark-level-2).

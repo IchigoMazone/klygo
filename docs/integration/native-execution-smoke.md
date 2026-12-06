@@ -14,7 +14,7 @@ The workflow runs four real pretrained detectors in isolated child processes:
 | Ultralytics | YOLOv8n | Built-in `models.load` wrapper |
 | Hugging Face | `facebook/detr-resnet-50` | Local Detector with native processor and model calls |
 | Torchvision | SSDLite320 MobileNetV3 Large, COCO weights | Local Detector with native tensor/model calls |
-| Keras, Torch engine | KerasHub `dfine_nano_coco` | Local Detector using optional convenience methods |
+| Keras, Torch engine | KerasHub `keras-hub/dfine-nano-coco` | Local Detector using optional convenience methods |
 
 It downloads the public Ultralytics bus example and official model weights. Supply
 `--source PATH` to use an existing image, `--backend NAME` to run one framework,

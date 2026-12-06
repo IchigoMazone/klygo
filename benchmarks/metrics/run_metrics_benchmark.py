@@ -46,7 +46,8 @@ import numpy as np
 import torch
 
 from benchmarks.gpu_suite.evaluate_release import _md_table, collect_environment
-from klygo import archive, datasets, files, metrics, models, outputs, utils
+from klygo import archive, datasets, files, metrics, models, utils
+from klygo.models.detection import results as outputs
 
 ALL_MODELS = (
     "yolo",
@@ -174,16 +175,16 @@ def _load_detector_for_metrics(
 ) -> tuple[Any, list[str] | None]:
     if model_key in ("yolo", "yolo11", "yolo26", "yolo-world"):
         weights = {
-            "yolo": "yolov8n.pt",
-            "yolo11": "yolo11n.pt",
-            "yolo26": "yolo26n.pt",
-            "yolo-world": "yolov8s-worldv2.pt",
+            "yolo": "ultralytics/yolov8n",
+            "yolo11": "ultralytics/yolo11n",
+            "yolo26": "ultralytics/yolo26n",
+            "yolo-world": "ultralytics/yolov8s-worldv2",
         }[model_key]
         detector = models.load(
             weights,
             device=device,
             imgsz=imgsz,
-            half=False,
+            dtype="float32",
             threshold=threshold,
             iou=0.65,
             model_stream=False,
@@ -195,7 +196,7 @@ def _load_detector_for_metrics(
         return detector, None
 
     if model_key.startswith("grounding-dino"):
-        name = "grounding-dino-base" if model_key.endswith("base") else "grounding-dino-tiny"
+        name = "huggingface/grounding-dino-base" if model_key.endswith("base") else "huggingface/grounding-dino-tiny"
         detector = models.load(
             name,
             size={"shortest_edge": imgsz, "longest_edge": imgsz * 2},
@@ -205,7 +206,7 @@ def _load_detector_for_metrics(
         return detector, prompt_classes
 
     if model_key == "faster-rcnn":
-        detector = models.load("fasterrcnn_mobilenet_v3_large_fpn", device=device, threshold=threshold)
+        detector = models.load("torchvision/faster-rcnn-mobilenet-v3-large-fpn", device=device, threshold=threshold)
         detector.model.transform.min_size = (imgsz,)
         detector.model.transform.max_size = imgsz * 2
         detector.model.to(device=device, dtype=torch.float32).eval()
@@ -214,7 +215,7 @@ def _load_detector_for_metrics(
     if model_key == "d-fine":
         import keras
         keras.mixed_precision.set_global_policy("float32")
-        detector = models.load("dfine_nano_coco", device=device, threshold=threshold, iou=0.5)
+        detector = models.load("keras-hub/dfine-nano-coco", device=device, threshold=threshold, iou=0.5)
         return detector, None
 
     if model_key == "locate-anything":
@@ -222,10 +223,10 @@ def _load_detector_for_metrics(
             raise PermissionError("locate-anything requires --allow-remote-code")
         dtype = torch.float16 if str(device).startswith("cuda") else torch.float32
         detector = models.load(
-            "locate-anything",
+            "huggingface/locate-anything-3b",
             model_trust_remote_code=True,
-            model_device=device,
-            model_torch_dtype=dtype,
+            device=device,
+            dtype=dtype,
             generation_mode="fast",
             max_new_tokens=512,
         )

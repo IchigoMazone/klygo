@@ -32,14 +32,14 @@ from klygo import (
     files,
     media,
     models,
-    outputs,
     postprocessing,
     preprocessing,
     utils,
     graphics,
 )
+from klygo.models.detection import results as outputs
 from klygo.models.detection.base import Detector
-from klygo.outputs.detect import Box, Detection, Detections
+from klygo.models.detection.results import Box, Detection, Detections
 
 
 # =============================================================================
@@ -85,63 +85,6 @@ class LocalYOLODetector(Detector):
             requested = [prompt] if isinstance(prompt, str) else list(prompt)
             inverted = utils.invert(self.names)
             classes = [inverted[name] for name in requested if name in inverted]
-
-        raw_results = self.model(
-            images,
-            conf=conf_thresh,
-            iou=iou_thresh,
-            classes=classes,
-            device=self.device_name,
-            verbose=False,
-        )
-        formatted = self.format_results(raw_results)
-        return outputs.build_detections(images, formatted, names=self.names)
-
-
-class LocalYOLOWorldDetector(Detector):
-    """Local YOLO-World Detector for zero-shot prompt-based detection."""
-
-    def __init__(self, model_id: str = "yolov8s-worldv2.pt", device: str | None = None) -> None:
-        metadata = {
-            "model_id": f"local-yoloworld-{model_id}",
-            "details": {
-                "name": "Local YOLO-World Detector",
-                "task": "Object-Detection",
-                "backend": "Ultralytics",
-                "library": "ultralytics",
-            },
-            "flags": {"model": False, "post": True},
-            "model": {},
-            "priority": {"post": ["threshold", "iou"]},
-            "post": {"threshold": 0.25, "iou": 0.5},
-        }
-        super().__init__(metadata=metadata, backend="Ultralytics")
-        from ultralytics import YOLOWorld
-
-        self.device_name = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = YOLOWorld(model_id)
-        self.names = dict(self.model.names)
-
-    def forward(
-        self,
-        images: List[Any],
-        prompt: List[str] | None = None,
-        **kwargs,
-    ) -> List[Detection]:
-        classes = None
-        if prompt:
-            prompts = [prompt] if isinstance(prompt, str) else list(prompt)
-            clean_prompts = [str(p).strip() for p in prompts if str(p).strip()]
-            inverted = utils.invert(self.names)
-            if all(p in inverted for p in clean_prompts):
-                classes = [inverted[p] for p in clean_prompts]
-            else:
-                self.model.set_classes(clean_prompts)
-                self.names = {i: name for i, name in enumerate(clean_prompts)}
-
-        post_config = dict(self.metadata.get("post", {}))
-        conf_thresh = post_config.get("threshold", 0.25)
-        iou_thresh = post_config.get("iou", 0.5)
 
         raw_results = self.model(
             images,
@@ -433,7 +376,7 @@ def run_four_backend_evaluation(
 
     models_suite: Dict[str, Tuple[Detector, List[str]]] = {
         "YOLO (Ultralytics)": (yolo_det, class_allocation["YOLO (Ultralytics)"]),
-        "YOLO-World (Ultralytics)": (LocalYOLOWorldDetector("yolov8s-worldv2.pt", device=device), class_allocation["YOLO-World (Ultralytics)"]),
+        "YOLO-World (Ultralytics)": (models.load("ultralytics/yolov8s-worldv2", device=device), class_allocation["YOLO-World (Ultralytics)"]),
         "Faster R-CNN (Torchvision)": (LocalTorchvisionDetector(categories=coco_91_categories, device=device), class_allocation["Faster R-CNN (Torchvision)"]),
         "RT-DETR / D-FINE (KerasHub)": (LocalKerasDetector(categories=coco_80_categories, preset="dfine_small_coco", device=device), class_allocation["RT-DETR / D-FINE (KerasHub)"]),
     }

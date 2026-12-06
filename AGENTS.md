@@ -16,7 +16,7 @@ Klygo is a modular, composable Python toolkit (`Python >= 3.10`) organized into 
                                 ├── Hugging Face / PyTorch (Grounding DINO, DETR, custom nn.Module)
                                 ├── Torchvision (Faster R-CNN, RetinaNet, FCOS, SSD)
                                 └── Keras 3 / KerasHub (RT-DETR / D-FINE, RetinaNet on torch/jax/tf)
-4. Outputs, Post, Reports & Graphics : klygo.outputs • klygo.postprocessing • klygo.metrics • klygo.reports • klygo.graphics
+4. Outputs, Post, Reports & Graphics : klygo.models.detection.results • klygo.postprocessing • klygo.metrics • klygo.reports • klygo.graphics
    Shared Foundation          : klygo.utils (ProgressBar, human_size) • klygo.validators
 ```
 
@@ -30,7 +30,7 @@ Klygo is a modular, composable Python toolkit (`Python >= 3.10`) organized into 
 | `media` | `from klygo import media` | Lazy image (`LazyImage`) and unified indexed/streaming frames (`MediaFrames`), frame iteration, and PIL/NumPy/Tensor conversion | [`docs/media/README.md`](docs/media/README.md) |
 | `preprocessing` | `from klygo import preprocessing as p` | 137 lazy transforms, image quality metrics/predicates, and automatic coordinate restoration (`trace`) | [`docs/preprocessing/README.md`](docs/preprocessing/README.md) |
 | `models` | `from klygo import models` | 3-tier model wrappers (`BaseModel`, `Detector`), schema builders (`metadata`, `flags`, `priority`, `details`, `configure`), and `load` | [`docs/models/README.md`](docs/models/README.md) |
-| `outputs` | `from klygo import outputs` | Standardized detection containers (`Box`, `Crops`, `Detection`, `Detections`) and `build_detections` | [`docs/outputs/README.md`](docs/outputs/README.md) |
+| `outputs` | `from klygo.models.detection import results as outputs` | Standardized detection containers (`Box`, `Detection`, `Detections`) and `build_detections` | [`docs/outputs/README.md`](docs/outputs/README.md) |
 | `postprocessing` | `from klygo import postprocessing as post` | Composable and direct box operations (`nms`/`suppress`, `threshold`/`filter_score`, `clip`/`clip_boxes`, `box_iou`, `top`) | [`docs/postprocessing/README.md`](docs/postprocessing/README.md) |
 | `reports` | `from klygo import reports` | Experiment log loading (`load`), `partition_summary`, multi-seed `aggregate_runs`, `threshold_audit`, and `mining_breakdown` | [`docs/reports/README.md`](docs/reports/README.md) |
 | `graphics` | `from klygo import graphics` | Non-destructive rendering (`draw`, `show`, `compare`, `save`), grids (`cell`, `compose`, `grid`), and charts (`dataset_stats`, `partitions`, `curves`, `thresholds`, `mining`, `bars`) | [`docs/graphics/README.md`](docs/graphics/README.md) |
@@ -90,7 +90,8 @@ workflow in a user-facing example.
 ### Rule 1: Always Import Public Package Facades
 Import modules from top-level `klygo`:
 ```python
-from klygo import archive, config, datasets, files, graphics, media, metrics, mining, models, outputs, postprocessing, preprocessing, reports, utils, validators
+from klygo import archive, config, datasets, files, graphics, media, metrics, mining, models, postprocessing, preprocessing, reports, utils, validators
+from klygo.models.detection import results as outputs
 ```
 Never import private internal helpers (`_helper`) in user-facing examples, tutorials, or workflows.
 
@@ -157,7 +158,8 @@ is needed, not to ordinary use of a supported detector.
 When integrating any model from **Ultralytics**, **Hugging Face**, **Torchvision**, or **Keras 3 / KerasHub**:
 
 ```python
-from klygo import models, outputs
+from klygo import models
+from klygo.models.detection import results as outputs
 
 
 class CustomDetector(models.Detector):
@@ -212,7 +214,7 @@ detector = models.load(configured)
 - **Ultralytics (`backend="Ultralytics"`)**: Built-in `YOLODetect` (`yolov8n.pt`) and `YOLOWorldDetect` (`yolov8s-worldv2.pt`). Passing a `.pt` path directly to `models.load("yolov8n.pt")` auto-instantiates `YOLODetect`. See [`docs/models/execution/api/ultralytics.md`](docs/models/execution/api/ultralytics.md).
 - **Hugging Face (`backend="Hugging Face"`)**: Built-in `GroundingDinoDetect`. `self.cast_inputs(batch_feature)` casts float tensors (`pixel_values`) while keeping `input_ids` as `int64`. Use `out_dev = self.get_output_device(raw_outputs)` and `self.sync_device(inputs["input_ids"], out_dev)` for multi-GPU safety. See [`docs/models/execution/api/huggingface.md`](docs/models/execution/api/huggingface.md).
 - **Torchvision (`backend="Torchvision"`)**: Generic adapter for caller-owned models (e.g., `fasterrcnn_mobilenet_v3_large_fpn(weights=FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1)`). Expects `list[Tensor[C, H, W]]` in `[0.0, 1.0]`. See [`docs/models/execution/api/torchvision.md`](docs/models/execution/api/torchvision.md).
-- **Keras 3 / KerasHub (`backend="Keras"`)**: Supports `KERAS_BACKEND="torch"` without requiring TensorFlow (`models.set_backend("Keras", engine="torch")`). Natively handles `keras_hub.models.ObjectDetector.from_preset("dfine_small_coco")` (RT-DETR / D-FINE): `run_inference` resizes inputs to `image_converter.image_size` prior to `model.preprocessor` and calls `model.decode_predictions(raw_preds, inputs)`, while `format_results` filters `-1` padding slots and converts `yxyx` $\rightarrow$ `xyxy` boxes automatically. See [`docs/models/execution/api/keras.md`](docs/models/execution/api/keras.md).
+- **Keras 3 / KerasHub (`backend="Keras"`)**: Set `os.environ["KERAS_BACKEND"] = "torch"` before importing Keras to use the Torch engine. D-FINE uses the model's preprocessing and decoder, then restores box coordinates through its output hook. See [`docs/models/execution/api/keras.md`](docs/models/execution/api/keras.md).
 
 ---
 

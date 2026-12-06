@@ -14,3 +14,8 @@ private beside the concrete wrappers.
 See [execution responsibilities and prediction sessions](../README.md),
 [Detector](../../api/Detector.md), and the
 [four-framework smoke workflow](../../../integration/native-execution-smoke.md).
+
+Requested dtype is applied to model weights at load time through `.to()`.
+Klygo does not override native predictor precision defaults or re-inject device
+and precision arguments during prediction. Ultralytics may choose a different
+inference dtype, including float32. `dtype=None` preserves native defaults.

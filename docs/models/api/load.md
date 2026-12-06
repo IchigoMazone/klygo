@@ -4,7 +4,7 @@
 models.load(model: Union[str, Any], **kwargs) -> klygo.models.base.BaseModel
 ```
 
-Resolve and instantiate a Klygo model wrapper from metadata, a loaded `Config`, an exported model JSON file, a registry identifier, or an in-memory neural network module. Weight files and directories are not auto-detected.
+Resolve and instantiate a Klygo model wrapper from metadata, a loaded `Config`, an exported model JSON file, a registry identifier, or an in-memory neural network module. Custom YOLO `.pt` paths use the Ultralytics fallback; other weight files and directories are not auto-detected.
 
 ## Contract
 
@@ -14,7 +14,7 @@ Resolve and instantiate a Klygo model wrapper from metadata, a loaded `Config`, 
 2. **`klygo.config.Config` or `Mapping` / `box.Box` metadata**: Resolved via `models.configure()` and instantiated using the class declared under `"class"` (or `implementation=`).
 3. **In-memory module with `.parameters()` (e.g., `torch.nn.Module`)**: Wrapped directly into a `READY` [`models.Detector`](Detector.md) instance with `backend="PyTorch (In-Memory)"`.
 4. **Exported JSON file**: Loads files written by `models.export()` or `model.export()` when they contain the exported model schema.
-5. **Built-in registry name (`models.json`)**: Resolves equivalent short and provider-qualified identifiers. For example, `"yolo11n.pt"` and `"ultralytics/yolo11n.pt"` both load `yolo11n.pt`; `"locate-anything"` and `"nvidia/LocateAnything-3B"` both load `nvidia/LocateAnything-3B`; `"grounding-dino-base"` and `"IDEA-Research/grounding-dino-base"` both load `IDEA-Research/grounding-dino-base`; and `"fasterrcnn_mobilenet_v3_large_fpn"` and `"torchvision/fasterrcnn_mobilenet_v3_large_fpn"` both load the registered Torchvision Faster R-CNN wrapper.
+5. **Built-in registry name (`models.json`)**: Uses lowercase `backend/model-name` identifiers, such as `"ultralytics/yolo11n"`, `"huggingface/locate-anything-3b"`, and `"torchvision/faster-rcnn-mobilenet-v3-large-fpn"`. The wrapper keeps its original upstream `model_id` (for example `yolo11n.pt` or `nvidia/LocateAnything-3B`). Old short names and provider aliases are no longer registry identifiers; pass custom checkpoint paths separately with `weights`.
 
 Registered detectors expose an optional `model.weights` override. `model_id` continues to select the model architecture, config, and processor; `weights` selects the backend-native checkpoint source. Klygo passes compatibility checks to Ultralytics or Transformers.
 
@@ -92,6 +92,23 @@ loaded = models.load(configured, threshold=0.6)
 print(loaded.model_id, loaded.metadata.post.threshold)
 ```
 
-Built-in KerasHub detection is available as `models.load("dfine_nano_coco")`.
+Built-in KerasHub detection is available as `models.load("keras-hub/dfine-nano-coco")`.
 See the [Keras execution guide](../execution/api/keras.md) for engine selection, native crop
 geometry, thresholds, and the runnable D-FINE example.
+
+## Runtime requests
+
+`device`, `dtype` and `device_map` remain requested values in `metadata["model"]`;
+wrappers do not cache private copies or rewrite them after native model changes.
+`None` preserves native defaults. Only supported Hugging Face wrappers accept
+`device_map`, and it cannot be combined with an explicit `device`.
+
+Torch wrappers convert a dtype string at their native `.to()` call. APIs that
+accept strings receive them unchanged. YOLO and SuperGradients apply placement
+and dtype during initialization. YOLO leaves native predictor precision
+defaults unchanged; forward calls do not repeat runtime arguments.
+Explicit native prediction options keep their own behavior. RF-DETR creates
+a native precision predictor and releases the construction model.
+Wrappers do not whitelist dtype values; native conversion/loading errors propagate.
+TensorFlow SavedModel has a fixed graph and its native loader does not accept
+an explicit dtype; supplying one raises the native loader error.

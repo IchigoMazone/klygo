@@ -98,3 +98,18 @@ print(wrapper.has_flag("post"), wrapper.supports("predict"))
 print(wrapper.predict("sample"))
 print(wrapper.export("artifacts/models/echo-config.json", overwrite=True))
 ```
+
+## Benchmark implementation contract
+
+`BaseModel.benchmark()` is abstract. `Detector.benchmark()` supplies the concrete
+image-detection benchmark; [`models.benchmark()`](benchmark.md) orchestrates
+the same implementation across model/runtime configurations.
+A custom subclass must wait for native inference to complete before recording a
+sample, preserve remembered settings after temporary overrides or failures, and
+use the device/dtype/device_map configured when loading its model. Timing must
+not silently move or reload the model.
+
+Explicit `device`, `dtype` or `device_map` choices on `Detector.benchmark()` create
+temporary models through the shared orchestrator. They reload effective metadata
+and checkpoints; they never move or overwrite the caller's native model. Without
+runtime choices, the benchmark measures the loaded instance as before.

@@ -74,7 +74,8 @@ def notebook(class_id: int, class_name: str, source_id: int):
         code(f"""
         import json
         import torch
-        from klygo import archive, config, datasets, files, media, models, outputs
+        from klygo import archive, config, datasets, files, media, models
+        from klygo.models.detection import results as outputs
         from klygo import postprocessing, preprocessing, utils, validators, graphics
 
         WORK_ROOT = files.path(WORK_ROOT)
@@ -138,7 +139,7 @@ def notebook(class_id: int, class_name: str, source_id: int):
             lazy_image = media.load(image_path, verbose=False)[0]
             prepared = preprocessing.auto_orient()(lazy_image)
             result = model.predict(prepared, prompt=[TARGET_CLASS], verbose=False)[0]
-            assert isinstance(result, outputs.detect.Detection)
+            assert isinstance(result, outputs.Detection)
             result.transform(postprocessing.threshold(0.25), postprocessing.nms(0.5))
             result.transform(postprocessing.select(labels=[TARGET_CLASS]))
             tp, fp, fn = score_image(truth_by_id[image_id], result)

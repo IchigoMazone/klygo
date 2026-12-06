@@ -14,7 +14,7 @@ from typing import Any, Mapping, Optional
 
 import numpy as np
 
-from klygo.outputs import Detections
+from klygo.models.detection.results import Detections
 from klygo import validators
 from klygo.utils.progress import _iter_progress
 
@@ -198,7 +198,7 @@ def stats(
     Raises
     ------
     TypeError
-        If `data` is not an instance of `klygo.outputs.Detections`.
+        If `data` is not an instance of `klygo.models.detection.results.Detections`.
     ValueError
         If `data` is a streaming generator rather than a materialized collection.
 

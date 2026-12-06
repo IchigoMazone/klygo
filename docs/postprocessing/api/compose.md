@@ -19,7 +19,8 @@ Raises `TypeError` for unsupported result or argument types. Numeric operations 
 See [`compose.py`](../../../examples/postprocessing/compose.py).
 
 ```python
-from klygo import outputs, postprocessing as post
+from klygo import postprocessing as post
+from klygo.models.detection import results as outputs
 
 frame = outputs.Detection(
     [

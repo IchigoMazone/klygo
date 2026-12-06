@@ -10,7 +10,7 @@ except ImportError:
     given = settings = st = None
     RuleBasedStateMachine = invariant = precondition = rule = None
 
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 
 LABELS = ("car", "person", "bus", "truck", "bicycle", "猫", "xe máy")

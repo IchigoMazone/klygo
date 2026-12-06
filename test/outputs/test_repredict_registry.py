@@ -1,7 +1,7 @@
 """Reprediction tests for materialized detections."""
 import unittest
 from PIL import Image
-from klygo import outputs
+from klygo.models.detection import results as outputs
 
 
 def frame(index=0):
