@@ -76,60 +76,77 @@ Klygo integrates across the Python Computer Vision and deep-learning ecosystem w
 
 <table>
   <tr>
-    <td align="center" width="110">
-      <a href="https://pytorch.org/"><img src="https://cdn.simpleicons.org/pytorch/EE4C2C" width="36" height="36" alt="PyTorch"><br><sub><b>PyTorch</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://pytorch.org/"><img src="https://cdn.simpleicons.org/pytorch/EE4C2C" width="36" height="36" alt="PyTorch"></a><br><strong>PyTorch</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://docs.ultralytics.com/"><img src="https://cdn.simpleicons.org/ultralytics/042AFF" width="36" height="36" alt="Ultralytics"><br><sub><b>Ultralytics</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://docs.ultralytics.com/"><img src="https://cdn.simpleicons.org/ultralytics/042AFF" width="36" height="36" alt="Ultralytics"></a><br><strong>Ultralytics</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://huggingface.co/"><img src="https://cdn.simpleicons.org/huggingface/FFD21E" width="36" height="36" alt="Hugging Face"><br><sub><b>Hugging Face</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://huggingface.co/"><img src="https://cdn.simpleicons.org/huggingface/FFD21E" width="36" height="36" alt="Hugging Face"></a><br><strong>Hugging Face</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://keras.io/"><img src="https://cdn.simpleicons.org/keras/D00000" width="36" height="36" alt="Keras 3"><br><sub><b>Keras 3</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://keras.io/"><img src="https://cdn.simpleicons.org/keras/D00000" width="36" height="36" alt="Keras 3"></a><br><strong>Keras 3</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://www.tensorflow.org/"><img src="https://cdn.simpleicons.org/tensorflow/FF6F00" width="36" height="36" alt="TensorFlow"><br><sub><b>TensorFlow</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://www.tensorflow.org/"><img src="https://cdn.simpleicons.org/tensorflow/FF6F00" width="36" height="36" alt="TensorFlow"></a><br><strong>TensorFlow</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://github.com/facebookresearch/detectron2"><img src="https://cdn.simpleicons.org/meta/0467DF" width="36" height="36" alt="Detectron2"><br><sub><b>Detectron2</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://github.com/facebookresearch/detectron2"><img src="https://cdn.simpleicons.org/meta/0467DF" width="36" height="36" alt="Detectron2"></a><br><strong>Detectron2</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://github.com/open-mmlab/mmdetection"><img src="https://avatars.githubusercontent.com/u/40605593?s=80&v=4" width="36" height="36" alt="MMDetection"><br><sub><b>MMDetection</b></sub></a>
-    </td>
-    <td align="center" width="110">
-      <a href="https://github.com/roboflow/rf-detr"><img src="https://cdn.simpleicons.org/roboflow/6706CE" width="36" height="36" alt="RF-DETR"><br><sub><b>RF-DETR</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://github.com/open-mmlab/mmdetection"><img src="https://avatars.githubusercontent.com/u/10245193?s=80&v=4" width="36" height="36" alt="MMDetection"></a><br><strong>MMDetection</strong>
     </td>
   </tr>
   <tr>
-    <td align="center" width="110">
-      <a href="https://github.com/PaddlePaddle/PaddleDetection"><img src="https://cdn.simpleicons.org/paddlepaddle/2932E1" width="36" height="36" alt="PaddleDetection"><br><sub><b>PaddleDet</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://github.com/roboflow/rf-detr"><img src="https://cdn.simpleicons.org/roboflow/6706CE" width="36" height="36" alt="RF-DETR"></a><br><strong>RF-DETR</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://numpy.org/"><img src="https://cdn.simpleicons.org/numpy/4DABCF" width="36" height="36" alt="NumPy"><br><sub><b>NumPy</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://github.com/PaddlePaddle/PaddleDetection"><img src="https://cdn.simpleicons.org/paddlepaddle/2932E1" width="36" height="36" alt="PaddleDetection"></a><br><strong>PaddleDet</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://opencv.org/"><img src="https://cdn.simpleicons.org/opencv/5C3EE8" width="36" height="36" alt="OpenCV"><br><sub><b>OpenCV</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://github.com/Deci-AI/super-gradients"><img src="https://avatars.githubusercontent.com/u/56918593?s=80&v=4" width="36" height="36" alt="SuperGradients"></a><br><strong>SuperGradients</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://python-pillow.org/"><img src="https://avatars.githubusercontent.com/u/2036701?s=80&v=4" width="36" height="36" alt="Pillow"><br><sub><b>Pillow</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://numpy.org/"><img src="https://cdn.simpleicons.org/numpy/4DABCF" width="36" height="36" alt="NumPy"></a><br><strong>NumPy</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://matplotlib.org/"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/matplotlib/matplotlib-original.svg" width="36" height="36" alt="Matplotlib"><br><sub><b>Matplotlib</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://opencv.org/"><img src="https://cdn.simpleicons.org/opencv/5C3EE8" width="36" height="36" alt="OpenCV"></a><br><strong>OpenCV</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://cupy.dev/"><img src="https://avatars.githubusercontent.com/u/23187665?s=80&v=4" width="36" height="36" alt="CuPy"><br><sub><b>CuPy</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://python-pillow.org/"><img src="https://avatars.githubusercontent.com/u/2036701?s=80&v=4" width="36" height="36" alt="Pillow"></a><br><strong>Pillow</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://docs.pydantic.dev/"><img src="https://cdn.simpleicons.org/pydantic/E92063" width="36" height="36" alt="Pydantic"><br><sub><b>Pydantic</b></sub></a>
+    <td align="center" width="120">
+      <a href="https://matplotlib.org/"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/matplotlib/matplotlib-original.svg" width="36" height="36" alt="Matplotlib"></a><br><strong>Matplotlib</strong>
     </td>
-    <td align="center" width="110">
-      <a href="https://github.com/Textualize/rich"><img src="https://avatars.githubusercontent.com/u/92849697?s=80&v=4" width="36" height="36" alt="Rich"><br><sub><b>Rich</b></sub></a>
+  </tr>
+  <tr>
+    <td align="center" width="120">
+      <a href="https://cupy.dev/"><img src="https://avatars.githubusercontent.com/u/23187665?s=80&v=4" width="36" height="36" alt="CuPy"></a><br><strong>CuPy</strong>
+    </td>
+    <td align="center" width="120">
+      <a href="https://docs.pydantic.dev/"><img src="https://cdn.simpleicons.org/pydantic/E92063" width="36" height="36" alt="Pydantic"></a><br><strong>Pydantic</strong>
+    </td>
+    <td align="center" width="120">
+      <a href="https://github.com/Textualize/rich"><img src="https://avatars.githubusercontent.com/u/93378883?s=80&v=4" width="36" height="36" alt="Rich"></a><br><strong>Rich</strong>
+    </td>
+    <td align="center" width="120">
+      <a href="https://pyyaml.org/"><img src="https://cdn.simpleicons.org/yaml/CB171E" width="36" height="36" alt="PyYAML"></a><br><strong>PyYAML</strong>
+    </td>
+    <td align="center" width="120">
+      <a href="https://tomlkit.readthedocs.io/"><img src="https://cdn.simpleicons.org/toml/9C4121" width="36" height="36" alt="TOMLKit"></a><br><strong>TOMLKit</strong>
+    </td>
+    <td align="center" width="120">
+      <a href="https://tqdm.github.io/"><img src="https://avatars.githubusercontent.com/u/12731565?s=80&v=4" width="36" height="36" alt="tqdm"></a><br><strong>tqdm</strong>
+    </td>
+    <td align="center" width="120">
+      <a href="https://py7zr.readthedocs.io/"><img src="https://cdn.simpleicons.org/7zip/64748B" width="36" height="36" alt="py7zr"></a><br><strong>py7zr</strong>
     </td>
   </tr>
 </table>
 
-Also integrated: `torchvision` · `transformers` · `accelerate` · `peft` · `timm` · `keras-hub` · `keras-cv` · `super-gradients` · `pyyaml` · `tomlkit` · `python-box` · `tqdm` · `decord` · `lmdb` · `py7zr` · `rarfile`.
+Also integrated: `torchvision` · `transformers` · `accelerate` · `peft` · `timm` · `keras-hub` · `keras-cv` · `python-box` · `decord` · `lmdb` · `rarfile`.
 
 ---
 
