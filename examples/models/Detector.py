@@ -19,8 +19,9 @@ class DemoDetector(models.Detector):
             backend="Custom",
             metadata={
                 "model_id": "demo",
-                "flags": {"post": True},
+                "flags": {"model": False, "post": True},
                 "priority": {"post": ["threshold"]},
+                "model": {},
                 "post": {"threshold": 0.25},
             },
         )
