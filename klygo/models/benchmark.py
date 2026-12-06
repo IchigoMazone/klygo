@@ -52,6 +52,25 @@ _BENCHMARK_DEFAULTS = {
 benchmark_config = {}
 
 
+def _resolve_benchmark_config(overrides, *, default_preset="compatibility", unset=_UNSET):
+    """Merge explicit call arguments, session benchmark.config, and defaults."""
+    unknown_cfg = set(benchmark_config) - set(_BENCHMARK_DEFAULTS)
+    if unknown_cfg:
+        raise ValueError(
+            f"Unsupported keys in models.benchmark.config: {sorted(unknown_cfg)}"
+        )
+    resolved = {}
+    for key, default in _BENCHMARK_DEFAULTS.items():
+        value = overrides[key]
+        if value is not unset:
+            resolved[key] = value
+        elif key in benchmark_config:
+            resolved[key] = benchmark_config[key]
+        else:
+            resolved[key] = default_preset if key == "preset" else default
+    return resolved
+
+
 def _candidates():
     from .load import _get_registry
 
@@ -429,35 +448,43 @@ def benchmark(
     Python script, call it under an if __name__ == "__main__" guard. The level-3
     application preset is reserved for future implementation.
     """
-    unknown_cfg = set(benchmark_config) - set(_BENCHMARK_DEFAULTS)
-    if unknown_cfg:
-        raise ValueError(
-            f"Unsupported keys in models.benchmark.config: {sorted(unknown_cfg)}"
-        )
-
-    def _cfg(name, value):
-        if value is not _UNSET:
-            return value
-        if name in benchmark_config:
-            return benchmark_config[name]
-        return _BENCHMARK_DEFAULTS[name]
-
-    preset = _cfg("preset", preset)
-    seed = _cfg("seed", seed)
-    device = _cfg("device", device)
-    dtype = _cfg("dtype", dtype)
-    device_map = _cfg("device_map", device_map)
-    allow_remote_code = _cfg("allow_remote_code", allow_remote_code)
-    timeout = _cfg("timeout", timeout)
-    verbose = _cfg("verbose", verbose)
-    max_log_lines = _cfg("max_log_lines", max_log_lines)
-    log_interval = _cfg("log_interval", log_interval)
-    save_outputs = _cfg("save_outputs", save_outputs)
-    save_logs = _cfg("save_logs", save_logs)
-    log_timezone = _cfg("log_timezone", log_timezone)
-    log_color = _cfg("log_color", log_color)
-    cache = _cfg("cache", cache)
-    cache_dir = _cfg("cache_dir", cache_dir)
+    cfg = _resolve_benchmark_config(
+        {
+            "preset": preset,
+            "seed": seed,
+            "device": device,
+            "dtype": dtype,
+            "device_map": device_map,
+            "allow_remote_code": allow_remote_code,
+            "timeout": timeout,
+            "verbose": verbose,
+            "max_log_lines": max_log_lines,
+            "log_interval": log_interval,
+            "save_outputs": save_outputs,
+            "save_logs": save_logs,
+            "log_timezone": log_timezone,
+            "log_color": log_color,
+            "cache": cache,
+            "cache_dir": cache_dir,
+        },
+        default_preset="compatibility",
+    )
+    preset = cfg["preset"]
+    seed = cfg["seed"]
+    device = cfg["device"]
+    dtype = cfg["dtype"]
+    device_map = cfg["device_map"]
+    allow_remote_code = cfg["allow_remote_code"]
+    timeout = cfg["timeout"]
+    verbose = cfg["verbose"]
+    max_log_lines = cfg["max_log_lines"]
+    log_interval = cfg["log_interval"]
+    save_outputs = cfg["save_outputs"]
+    save_logs = cfg["save_logs"]
+    log_timezone = cfg["log_timezone"]
+    log_color = cfg["log_color"]
+    cache = cfg["cache"]
+    cache_dir = cfg["cache_dir"]
 
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)
@@ -558,7 +585,7 @@ def benchmark(
         raise ValueError("Multi-model benchmark requires a reusable finite source")
     if preset == "compatibility":
         source, video_source = _resolve_compatibility_inputs(
-            source, video_source, cache=cache, cache_dir=cache_dir
+            source, video_source, cache=cache, cache_dir=cache_dir, verbose=verbose
         )
         options.update(
             source=source,

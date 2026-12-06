@@ -629,7 +629,20 @@ class Detector(BaseModel):
     def warmup(self) -> None:
         """Warm up with current settings without remembering temporary changes."""
         dummy_img = PIL.Image.new("RGB", (640, 640), color=(100, 100, 100))
-        self.benchmark(dummy_img, iterations=1, warmup=0)
+        self.benchmark(
+            dummy_img,
+            iterations=1,
+            warmup=0,
+            preset=None,
+            device=None,
+            dtype=None,
+            device_map=None,
+            timeout=600,
+            allow_remote_code=False,
+            seed=42,
+            save_outputs=False,
+            verbose=False,
+        )
 
     def benchmark(
         self,
@@ -638,26 +651,26 @@ class Detector(BaseModel):
         iterations: Optional[int] = None,
         warmup: Optional[int] = None,
         *,
-        device: Any = None,
-        dtype: Any = None,
-        device_map: Any = None,
-        timeout: float = 600,
-        allow_remote_code: bool = False,
-        preset: Optional[str] = None,
+        device: Any = _UNSET,
+        dtype: Any = _UNSET,
+        device_map: Any = _UNSET,
+        timeout: Any = _UNSET,
+        allow_remote_code: Any = _UNSET,
+        preset: Any = _UNSET,
         video_source: Any = None,
         modules: Optional[Sequence[str]] = None,
-        seed: Union[int, Sequence[int]] = 42,
+        seed: Any = _UNSET,
         save: Any = None,
         resume: bool = False,
-        verbose: bool = True,
-        max_log_lines: int = 25,
-        log_interval: float = 1,
-        save_outputs: bool = False,
-        save_logs: bool = True,
-        log_timezone: Any = None,
-        log_color: bool = False,
-        cache: bool = True,
-        cache_dir: Any = None,
+        verbose: Any = _UNSET,
+        max_log_lines: Any = _UNSET,
+        log_interval: Any = _UNSET,
+        save_outputs: Any = _UNSET,
+        save_logs: Any = _UNSET,
+        log_timezone: Any = _UNSET,
+        log_color: Any = _UNSET,
+        cache: Any = _UNSET,
+        cache_dir: Any = _UNSET,
         target: Any = None,
         batch: Any = None,
         workers: Any = None,
@@ -744,6 +757,48 @@ class Detector(BaseModel):
         """
         from .._benchmark import _seeds, _seeded, _validate_output_saving
         from .._benchmark_logging import _Progress, _capture, _validate_logging
+        from ..benchmark import _resolve_benchmark_config
+
+        timeout_explicit = timeout is not _UNSET
+        allow_remote_explicit = allow_remote_code is not _UNSET
+        cfg = _resolve_benchmark_config(
+            {
+                "preset": preset,
+                "seed": seed,
+                "device": device,
+                "dtype": dtype,
+                "device_map": device_map,
+                "allow_remote_code": allow_remote_code,
+                "timeout": timeout,
+                "verbose": verbose,
+                "max_log_lines": max_log_lines,
+                "log_interval": log_interval,
+                "save_outputs": save_outputs,
+                "save_logs": save_logs,
+                "log_timezone": log_timezone,
+                "log_color": log_color,
+                "cache": cache,
+                "cache_dir": cache_dir,
+            },
+            default_preset=None,
+            unset=_UNSET,
+        )
+        preset = cfg["preset"]
+        seed = cfg["seed"]
+        device = cfg["device"]
+        dtype = cfg["dtype"]
+        device_map = cfg["device_map"]
+        allow_remote_code = cfg["allow_remote_code"]
+        timeout = cfg["timeout"]
+        verbose = cfg["verbose"]
+        max_log_lines = cfg["max_log_lines"]
+        log_interval = cfg["log_interval"]
+        save_outputs = cfg["save_outputs"]
+        save_logs = cfg["save_logs"]
+        log_timezone = cfg["log_timezone"]
+        log_color = cfg["log_color"]
+        cache = cfg["cache"]
+        cache_dir = cfg["cache_dir"]
 
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         _validate_output_saving(save_outputs, preset, modules, save)
@@ -815,7 +870,9 @@ class Detector(BaseModel):
                     else {}
                 ),
             )
-        if timeout != 600 or allow_remote_code:
+        if (timeout_explicit and timeout != 600) or (
+            allow_remote_explicit and allow_remote_code
+        ):
             raise ValueError("timeout and allow_remote_code require runtime choices")
         if preset == "representative":
             from .._benchmark_performance import representative

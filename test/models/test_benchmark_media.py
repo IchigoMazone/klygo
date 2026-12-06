@@ -334,38 +334,48 @@ class TestBenchmarkMedia(unittest.TestCase):
                     save=files.path(root) / "default_inputs",
                     verbose=False,
                 )
-            loader.assert_called_once_with(cache=True, cache_dir=None)
+            loader.assert_called_once_with(cache=True, cache_dir=None, verbose=False)
             self.assertTrue(report["passed"], report)
 
     def test_compatibility_cache_redownloads_when_corrupted_or_disabled(self):
+        from klygo import archive
         from klygo.models import _benchmark as bm
 
         with tempfile.TemporaryDirectory() as root:
-            cache_root = files.path(root)
+            cache_root = files.path(root) / "cache"
+            files.mkdir(cache_root)
+            sample_zip = files.path(root) / "klygo-compatibility-inputs.zip"
+            bundle = files.path(root) / "klygo-compatibility-inputs"
+            files.mkdir(bundle / "images_16")
+            for i in range(4):
+                self.images[i].save(bundle / "images_16" / f"{i:04d}.png")
+            files.copy(self.video, bundle / "video_32f.mp4", overwrite=True)
+            archive.compress(bundle, sample_zip, overwrite=True, verbose=False)
 
-            def fake_download_folder(*, url, output, quiet=True, use_cookies=False):
-                out_imgs = files.path(output) / "images_16"
-                files.mkdir(out_imgs)
-                for i in range(4):
-                    self.images[i].save(out_imgs / f"{i:04d}.png")
-                files.copy(self.video, files.path(output) / "video_32f.mp4", overwrite=True)
+            def fake_download(url, destination, verbose=True, **kwargs):
+                files.mkdir(destination)
+                dst = files.path(destination) / "klygo-compatibility-inputs.zip"
+                files.copy(sample_zip, dst, overwrite=True)
+                return None
 
-            fake_gdown = type("FakeGdown", (), {"download_folder": staticmethod(fake_download_folder)})
-            with (
-                patch.dict("sys.modules", {"gdown": fake_gdown}),
-                patch.object(fake_gdown, "download_folder", wraps=fake_download_folder) as dl,
-            ):
+            with patch.object(bm.files, "download", side_effect=fake_download) as dl:
                 # 1st call downloads into a new UUIDv4 folder without creating any .json index file
-                imgs1, vid1 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
+                imgs1, vid1 = bm._default_compatibility_inputs(
+                    cache=True, cache_dir=cache_root, verbose=False
+                )
                 self.assertEqual(dl.call_count, 1)
                 self.assertFalse(files.exists(cache_root / "benchmark_cache.json"))
                 # 2nd call reuses the exact cached folder without downloading
-                imgs2, vid2 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
+                imgs2, vid2 = bm._default_compatibility_inputs(
+                    cache=True, cache_dir=cache_root, verbose=False
+                )
                 self.assertEqual(dl.call_count, 1)
                 self.assertEqual((imgs1, vid1), (imgs2, vid2))
                 # Corrupted video triggers a fresh UUIDv4 download
                 files.save(vid1, "corrupted-bytes", overwrite=True, verbose=False)
-                imgs3, vid3 = bm._default_compatibility_inputs(cache=True, cache_dir=cache_root)
+                imgs3, vid3 = bm._default_compatibility_inputs(
+                    cache=True, cache_dir=cache_root, verbose=False
+                )
                 self.assertEqual(dl.call_count, 2)
                 self.assertNotEqual(imgs3.parent, imgs1.parent)
                 # cache=False with cache_dir raises ValueError
@@ -378,7 +388,9 @@ class TestBenchmarkMedia(unittest.TestCase):
                     )
                 # cache=False (without cache_dir) forces another distinct UUIDv4 folder
                 with patch.object(bm, "_COMPAT_DATA_CACHE", str(cache_root)):
-                    imgs4, vid4 = bm._default_compatibility_inputs(cache=False)
+                    imgs4, vid4 = bm._default_compatibility_inputs(
+                        cache=False, verbose=False
+                    )
                 self.assertEqual(dl.call_count, 3)
                 self.assertNotEqual(imgs4.parent, imgs3.parent)
 
@@ -417,5 +429,22 @@ class TestBenchmarkMedia(unittest.TestCase):
                 )
                 self.assertTrue(report2["passed"], report2)
                 self.assertIsNone(report2["manifest"]["jobs"][0]["runtime"]["device"])
+                # Instance model.benchmark() inherits models.benchmark.config too
+                models.benchmark.config.update(
+                    preset="compatibility",
+                    seed=77,
+                    verbose=False,
+                )
+                report3 = self.model.benchmark(
+                    source=self.images,
+                    video_source=self.video,
+                    modules=["loading"],
+                    device=None,
+                    save=files.path(root) / "cfg_instance",
+                )
+                self.assertTrue(report3["passed"], report3)
+                self.assertEqual(report3["seed"], 77)
+                # warmup() stays isolated from session benchmark.config
+                self.model.warmup()
         finally:
             models.benchmark.config.clear()

@@ -18,7 +18,7 @@ import uuid
 import numpy as np
 from PIL import Image
 
-from klygo import files, media, preprocessing, validators
+from klygo import archive, files, media, preprocessing, validators
 from . import utils
 from ._benchmark_logging import _Progress, _capture, _validate_logging
 from .detection.results import Detections
@@ -39,7 +39,7 @@ MODULES = (
 )
 _REUSE = {"PASS", "EXPECTED_ERROR", "SKIP"}
 _COMPAT_DATA_URL = (
-    "https://drive.google.com/drive/folders/19vfKGI1bm1w_3q6gPcbd_UniFE4imIny"
+    "https://github.com/user-attachments/files/35941735/klygo-compatibility-inputs.zip"
 )
 _COMPAT_DATA_CACHE = "."
 _COMPAT_LAST_DIR = None
@@ -64,10 +64,11 @@ def _compatibility_cache_valid(images_dir, video_file):
     return True
 
 
-def _default_compatibility_inputs(*, cache=True, cache_dir=None):
+def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True):
     """Ensure the default compatibility images and video exist and are readable."""
     global _COMPAT_LAST_DIR
     validators.validate_type(cache, bool, "cache")
+    validators.validate_type(verbose, bool, "verbose")
     if not cache and cache_dir is not None:
         raise ValueError("cache_dir cannot be set when cache=False")
     if cache_dir is not None and (
@@ -95,23 +96,29 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None):
             if _compatibility_cache_valid(images_dir, video_file):
                 _COMPAT_LAST_DIR = cached_dir
                 return images_dir, video_file
-    try:
-        import gdown
-    except ImportError as exc:
-        raise ImportError(
-            'Default compatibility inputs require pip install "gdown", '
-            "or pass source and video_source explicitly."
-        ) from exc
     target_dir = cache_root / str(uuid.uuid4())
     images_dir = target_dir / "images_16"
     video_file = target_dir / "video_32f.mp4"
-    files.mkdir(target_dir)
-    gdown.download_folder(
-        url=_COMPAT_DATA_URL,
-        output=str(target_dir),
-        quiet=True,
-        use_cookies=False,
-    )
+    files.mkdir(cache_root)
+    with tempfile.TemporaryDirectory(prefix="klygo-compat-", dir=cache_root) as tmp:
+        download_dir = files.path(tmp) / "download"
+        files.download(
+            _COMPAT_DATA_URL,
+            download_dir,
+            verbose=verbose,
+            retries=2,
+        )
+        downloaded = files.find(download_dir)
+        if len(downloaded) != 1:
+            raise FileNotFoundError(
+                f"Expected one archive from {_COMPAT_DATA_URL}, found {len(downloaded)}"
+            )
+        extract_dir = files.path(tmp) / "extracted"
+        archive.extract(downloaded[0], extract_dir, verbose=False)
+        staged = extract_dir / "klygo-compatibility-inputs"
+        if not files.is_dir(staged / "images_16"):
+            staged = extract_dir
+        files.move(staged, target_dir, overwrite=False)
     if not _compatibility_cache_valid(images_dir, video_file):
         files.remove(target_dir, missing_ok=True)
         raise FileNotFoundError(
@@ -122,7 +129,7 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None):
 
 
 def _resolve_compatibility_inputs(
-    source, video_source, *, cache=True, cache_dir=None
+    source, video_source, *, cache=True, cache_dir=None, verbose=True
 ):
     validators.validate_type(cache, bool, "cache")
     if not cache and cache_dir is not None:
@@ -134,7 +141,7 @@ def _resolve_compatibility_inputs(
             )
         return source, video_source
     default_images, default_video = _default_compatibility_inputs(
-        cache=cache, cache_dir=cache_dir
+        cache=cache, cache_dir=cache_dir, verbose=verbose
     )
     if source is None:
         source = default_images
@@ -1115,7 +1122,7 @@ def compatibility(
         elif "Florence2" in model.class_name:
             options["prompt"] = "<OD>"
     source, video_source = _resolve_compatibility_inputs(
-        source, video_source, cache=cache, cache_dir=cache_dir
+        source, video_source, cache=cache, cache_dir=cache_dir, verbose=verbose
     )
     images = _images(source)
     with tempfile.TemporaryDirectory(prefix="klygo-benchmark-") as temporary:

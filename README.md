@@ -1,4 +1,6 @@
-# Klygo
+<p align="center">
+  <img src="assets/logo.jpg" alt="Klygo" width="420">
+</p>
 
 <p align="center">
   <a href="https://pypi.org/project/klygo/"><img src="https://img.shields.io/pypi/v/klygo.svg" alt="PyPI version"></a>
