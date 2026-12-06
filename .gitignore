@@ -58,6 +58,7 @@ temp_*/
 !tutorials/postprocessing/*.ipynb
 !tutorials/preprocessing/*.ipynb
 !tutorials/integration/*.ipynb
+!benchmarks/compatibility/*.ipynb
 *.jpg
 *.png
 !assets/icon/*.png
