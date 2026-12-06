@@ -74,51 +74,62 @@ Building real-world Computer Vision systems usually forces engineers and researc
 
 Klygo integrates across the Python Computer Vision and deep-learning ecosystem while keeping heavy AI stacks strictly opt-in via extras.
 
-**AI & Object Detection Backends**
+<table>
+  <tr>
+    <td align="center" width="110">
+      <a href="https://pytorch.org/"><img src="https://cdn.simpleicons.org/pytorch/EE4C2C" width="36" height="36" alt="PyTorch"><br><sub><b>PyTorch</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://docs.ultralytics.com/"><img src="https://cdn.simpleicons.org/ultralytics/042AFF" width="36" height="36" alt="Ultralytics"><br><sub><b>Ultralytics</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://huggingface.co/"><img src="https://cdn.simpleicons.org/huggingface/FFD21E" width="36" height="36" alt="Hugging Face"><br><sub><b>Hugging Face</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://keras.io/"><img src="https://cdn.simpleicons.org/keras/D00000" width="36" height="36" alt="Keras 3"><br><sub><b>Keras 3</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://www.tensorflow.org/"><img src="https://cdn.simpleicons.org/tensorflow/FF6F00" width="36" height="36" alt="TensorFlow"><br><sub><b>TensorFlow</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://github.com/facebookresearch/detectron2"><img src="https://cdn.simpleicons.org/meta/0467DF" width="36" height="36" alt="Detectron2"><br><sub><b>Detectron2</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://github.com/open-mmlab/mmdetection"><img src="https://avatars.githubusercontent.com/u/40605593?s=80&v=4" width="36" height="36" alt="MMDetection"><br><sub><b>MMDetection</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://github.com/roboflow/rf-detr"><img src="https://cdn.simpleicons.org/roboflow/6706CE" width="36" height="36" alt="RF-DETR"><br><sub><b>RF-DETR</b></sub></a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="110">
+      <a href="https://github.com/PaddlePaddle/PaddleDetection"><img src="https://cdn.simpleicons.org/paddlepaddle/2932E1" width="36" height="36" alt="PaddleDetection"><br><sub><b>PaddleDet</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://numpy.org/"><img src="https://cdn.simpleicons.org/numpy/4DABCF" width="36" height="36" alt="NumPy"><br><sub><b>NumPy</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://opencv.org/"><img src="https://cdn.simpleicons.org/opencv/5C3EE8" width="36" height="36" alt="OpenCV"><br><sub><b>OpenCV</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://python-pillow.org/"><img src="https://avatars.githubusercontent.com/u/2036701?s=80&v=4" width="36" height="36" alt="Pillow"><br><sub><b>Pillow</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://matplotlib.org/"><img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/matplotlib/matplotlib-original.svg" width="36" height="36" alt="Matplotlib"><br><sub><b>Matplotlib</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://cupy.dev/"><img src="https://avatars.githubusercontent.com/u/23187665?s=80&v=4" width="36" height="36" alt="CuPy"><br><sub><b>CuPy</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://docs.pydantic.dev/"><img src="https://cdn.simpleicons.org/pydantic/E92063" width="36" height="36" alt="Pydantic"><br><sub><b>Pydantic</b></sub></a>
+    </td>
+    <td align="center" width="110">
+      <a href="https://github.com/Textualize/rich"><img src="https://avatars.githubusercontent.com/u/92849697?s=80&v=4" width="36" height="36" alt="Rich"><br><sub><b>Rich</b></sub></a>
+    </td>
+  </tr>
+</table>
 
-<p>
-  <a href="https://pytorch.org/"><img src="https://img.shields.io/badge/PyTorch-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch"></a>
-  <a href="https://pytorch.org/vision/"><img src="https://img.shields.io/badge/Torchvision-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="Torchvision"></a>
-  <a href="https://docs.ultralytics.com/"><img src="https://img.shields.io/badge/Ultralytics-042AFF?style=flat-square&logo=ultralytics&logoColor=white" alt="Ultralytics"></a>
-  <a href="https://huggingface.co/docs/transformers/"><img src="https://img.shields.io/badge/Hugging_Face_Transformers-FFD21E?style=flat-square&logo=huggingface&logoColor=000000" alt="Hugging Face Transformers"></a>
-  <a href="https://huggingface.co/docs/accelerate/"><img src="https://img.shields.io/badge/Accelerate-FFD21E?style=flat-square&logo=huggingface&logoColor=000000" alt="Hugging Face Accelerate"></a>
-  <a href="https://huggingface.co/docs/peft/"><img src="https://img.shields.io/badge/PEFT-FFD21E?style=flat-square&logo=huggingface&logoColor=000000" alt="Hugging Face PEFT"></a>
-  <a href="https://huggingface.co/docs/timm/"><img src="https://img.shields.io/badge/timm-FFD21E?style=flat-square&logo=huggingface&logoColor=000000" alt="timm"></a>
-  <a href="https://keras.io/"><img src="https://img.shields.io/badge/Keras_3-D00000?style=flat-square&logo=keras&logoColor=white" alt="Keras 3"></a>
-  <a href="https://keras.io/keras_hub/"><img src="https://img.shields.io/badge/KerasHub-D00000?style=flat-square&logo=keras&logoColor=white" alt="KerasHub"></a>
-  <a href="https://keras.io/keras_cv/"><img src="https://img.shields.io/badge/KerasCV-D00000?style=flat-square&logo=keras&logoColor=white" alt="KerasCV"></a>
-  <a href="https://www.tensorflow.org/"><img src="https://img.shields.io/badge/TensorFlow-FF6F00?style=flat-square&logo=tensorflow&logoColor=white" alt="TensorFlow"></a>
-  <a href="https://github.com/facebookresearch/detectron2"><img src="https://img.shields.io/badge/Detectron2-0467DF?style=flat-square&logo=meta&logoColor=white" alt="Detectron2"></a>
-  <a href="https://github.com/open-mmlab/mmdetection"><img src="https://img.shields.io/badge/MMDetection-1F6FEB?style=flat-square&logo=github&logoColor=white" alt="MMDetection"></a>
-  <a href="https://github.com/PaddlePaddle/PaddleDetection"><img src="https://img.shields.io/badge/PaddleDetection-2932E1?style=flat-square&logo=paddlepaddle&logoColor=white" alt="PaddleDetection"></a>
-  <a href="https://github.com/roboflow/rf-detr"><img src="https://img.shields.io/badge/RF--DETR-6706CE?style=flat-square&logo=roboflow&logoColor=white" alt="RF-DETR"></a>
-  <a href="https://github.com/Deci-AI/super-gradients"><img src="https://img.shields.io/badge/SuperGradients-0F172A?style=flat-square&logo=github&logoColor=white" alt="SuperGradients"></a>
-</p>
-
-**Core Vision, Compute & Visualization**
-
-<p>
-  <a href="https://numpy.org/"><img src="https://img.shields.io/badge/NumPy-013243?style=flat-square&logo=numpy&logoColor=white" alt="NumPy"></a>
-  <a href="https://opencv.org/"><img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat-square&logo=opencv&logoColor=white" alt="OpenCV"></a>
-  <a href="https://python-pillow.org/"><img src="https://img.shields.io/badge/Pillow-3776AB?style=flat-square&logo=python&logoColor=white" alt="Pillow"></a>
-  <a href="https://matplotlib.org/"><img src="https://img.shields.io/badge/Matplotlib-11557C?style=flat-square&logo=python&logoColor=white" alt="Matplotlib"></a>
-  <a href="https://cupy.dev/"><img src="https://img.shields.io/badge/CuPy-76B900?style=flat-square&logo=nvidia&logoColor=white" alt="CuPy"></a>
-  <a href="https://docs.pydantic.dev/"><img src="https://img.shields.io/badge/Pydantic-E92063?style=flat-square&logo=pydantic&logoColor=white" alt="Pydantic"></a>
-  <a href="https://github.com/Textualize/rich"><img src="https://img.shields.io/badge/Rich-222222?style=flat-square&logo=python&logoColor=white" alt="Rich"></a>
-</p>
-
-**Config, I/O, Video & Archive**
-
-<p>
-  <a href="https://pyyaml.org/"><img src="https://img.shields.io/badge/PyYAML-CB171E?style=flat-square&logo=yaml&logoColor=white" alt="PyYAML"></a>
-  <a href="https://tomlkit.readthedocs.io/"><img src="https://img.shields.io/badge/TOMLKit-9C4121?style=flat-square&logo=toml&logoColor=white" alt="TOMLKit"></a>
-  <a href="https://github.com/cdgriffith/Box"><img src="https://img.shields.io/badge/python--box-3776AB?style=flat-square&logo=python&logoColor=white" alt="python-box"></a>
-  <a href="https://tqdm.github.io/"><img src="https://img.shields.io/badge/tqdm-FFC107?style=flat-square&logo=python&logoColor=000000" alt="tqdm"></a>
-  <a href="https://github.com/dmlc/decord"><img src="https://img.shields.io/badge/Decord-334155?style=flat-square&logo=github&logoColor=white" alt="Decord"></a>
-  <a href="https://lmdb.readthedocs.io/"><img src="https://img.shields.io/badge/LMDB-334155?style=flat-square&logo=databricks&logoColor=white" alt="LMDB"></a>
-  <a href="https://py7zr.readthedocs.io/"><img src="https://img.shields.io/badge/py7zr-475569?style=flat-square&logo=7zip&logoColor=white" alt="py7zr"></a>
-  <a href="https://rarfile.readthedocs.io/"><img src="https://img.shields.io/badge/rarfile-475569?style=flat-square&logo=files&logoColor=white" alt="rarfile"></a>
-</p>
+Also integrated: `torchvision` · `transformers` · `accelerate` · `peft` · `timm` · `keras-hub` · `keras-cv` · `super-gradients` · `pyyaml` · `tomlkit` · `python-box` · `tqdm` · `decord` · `lmdb` · `py7zr` · `rarfile`.
 
 ---
 
