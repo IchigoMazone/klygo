@@ -168,7 +168,7 @@ class TestWorkerProgress(unittest.TestCase):
         self.assertIsNotNone(self.model.predict(self.images[0], verbose=False))
 
     def test_real_inputs_are_required(self):
-        with self.assertRaisesRegex(ValueError, "16 supplied real images"):
+        with self.assertRaisesRegex(ValueError, "supplied real images"):
             self.model.benchmark(preset="compatibility", verbose=False)
         with self.assertRaisesRegex(ValueError, "real video"):
             self.model.benchmark(self.images, preset="compatibility", verbose=False)
@@ -199,6 +199,7 @@ class TestWorkerProgress(unittest.TestCase):
         self.assertRegex(progress.lines[0], r"^\[\d{2}:\d{2}:\d{2}\] 30%$")
         rendered = handle.update.call_args.args[0].data
         self.assertNotIn("<div", rendered)
+        self.assertIn("Elapsed:", rendered)
         self.assertIn("30%", rendered)
 
     def test_store_save_logs_writes_benchmark_log_only_when_enabled(self):
@@ -210,8 +211,36 @@ class TestWorkerProgress(unittest.TestCase):
             self.assertTrue(files.exists(log_path))
             content = files.load(log_path, verbose=False)
             self.assertRegex(
-                content.strip(), r"^\[\d{2}:\d{2}:\d{2}\]\s+custom/step\s+RUNNING$"
+                content.strip(), r"^\[\d{2}:\d{2}:\d{2}\]\s+RUN\s+-\s+custom/step$"
             )
+
+    def test_download_and_progress_bars_replace_in_place_and_flush_final(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = _Store(root, {}, False, False, save_logs=True, log_timezone=7)
+            store.progress.update("[1/2] LOADING ultralytics/yolov8n seed=42 {'device': 'cuda:0', 'dtype': 'float32'}")
+            store.progress.update("Downloading https://example.com/yolov8n.pt: 16% ━ 1/6MB")
+            store.progress.update("Downloading https://example.com/yolov8n.pt: 100% ━ 6/6MB")
+            store.progress.update("RUNNING outputs/video_32")
+            store.progress.update("PROGRESS 8/32 frames")
+            store.progress.update("PROGRESS 32/32 frames")
+            store.progress.update("PASS (5.28s) outputs/video_32")
+            store.progress.update("WARNING:sample: flash_attn missing")
+            store.progress.update("[1/2] COMPLETED {'PASS': 1, 'FAIL': 0}")
+            store.progress.update("COMPLETED {'PASS': 1, 'FAIL': 0}")
+            store.progress.update("SUM Total=1 PASS=1")
+            store.close()
+            lines = files.load(files.path(root) / "benchmark.log", verbose=False).splitlines()
+            dl_lines = [l for l in lines if " DL " in l]
+            prog_lines = [l for l in lines if " PROG " in l]
+            self.assertEqual(len(dl_lines), 1)
+            self.assertIn("100%", dl_lines[0])
+            self.assertEqual(len(prog_lines), 1)
+            self.assertIn("outputs/video_32 - 32/32 frames", prog_lines[0])
+            self.assertTrue(any(" JOB " in l and "seed=42" in l for l in lines))
+            self.assertTrue(any(" WARN " in l for l in lines))
+            self.assertTrue(any("[  1/  2]" in l and " DONE " in l and "PASS=1" in l for l in lines))
+            self.assertTrue(any("[  1/  2]" not in l and " COMP " in l and "PASS=1" in l for l in lines))
+            self.assertTrue(any(" SUM " in l and "Total=1" in l for l in lines))
 
     def test_aligned_counter_and_ansi_free_file_log(self):
         with tempfile.TemporaryDirectory() as root:

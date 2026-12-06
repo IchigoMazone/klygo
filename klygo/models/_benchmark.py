@@ -97,6 +97,17 @@ def _digest(value):
     return hashlib.sha256(repr(_plain(value)).encode("utf-8")).hexdigest()
 
 
+def _summarize_details(value):
+    """Strip bulky raw frame payloads before persisting benchmark checkpoints."""
+    plain = _plain(value)
+    if isinstance(plain, dict) and "payload" in plain:
+        payload = plain.pop("payload")
+        plain["payload_sha256"] = hashlib.sha256(
+            repr(payload).encode("utf-8")
+        ).hexdigest()
+    return plain
+
+
 def _weights(model):
     """Fingerprint loaded values so resume cannot reuse a different checkpoint."""
     backend = getattr(model, "model", None)
@@ -252,6 +263,7 @@ class _Store:
         max_log_lines=25,
         log_interval=1,
         save_logs=False,
+        log_timezone=7,
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -269,7 +281,11 @@ class _Store:
             files.remove(self.root / "completion.log", missing_ok=True)
         log_path = (self.root / "benchmark.log") if save_logs else None
         self.progress = _Progress(
-            verbose, max_log_lines, log_interval, log_path=log_path
+            verbose,
+            max_log_lines,
+            log_interval,
+            log_path=log_path,
+            log_timezone=log_timezone,
         )
 
     def case(self, name, action, *, expected=None, skip=None):
@@ -300,7 +316,7 @@ class _Store:
                 )
             else:
                 with _capture(self.progress):
-                    record["details"] = _plain(action())
+                    record["details"] = _summarize_details(action())
                 record["status"] = "FAIL" if expected else "PASS"
                 if expected:
                     record["reason"] = f"Expected {expected[0].__name__}: {expected[1]}"
@@ -363,7 +379,7 @@ class _Store:
 
 def _images(source):
     if source is None:
-        raise ValueError("Compatibility requires 16 supplied real images")
+        raise ValueError("Compatibility requires supplied real images (at least 2)")
     if hasattr(source, "__next__") or getattr(source, "is_stream", False):
         raise ValueError("Compatibility requires a finite, non-stream image source")
     images, _ = utils.resolve_images(source)
@@ -373,17 +389,17 @@ def _images(source):
         close = getattr(images, "close", None)
         if callable(close):
             close()
-    if len(result) != 16:
-        raise ValueError("Compatibility requires exactly 16 images")
+    if len(result) < 2:
+        raise ValueError("Compatibility requires at least 2 images")
     return result
 
 
-def _video(source):
+def _video(source, *, return_count=False):
     import cv2
 
     if source is None:
         raise ValueError(
-            "Compatibility requires a supplied real video with exactly 32 frames"
+            "Compatibility requires a supplied real video (at least 5 frames)"
         )
     capture = cv2.VideoCapture(str(source))
     count = 0
@@ -393,13 +409,12 @@ def _video(source):
             if not ok:
                 break
             count += 1
-            if count > 32:
-                break
     finally:
         capture.release()
-    if count != 32:
-        raise ValueError("Compatibility video must decode to exactly 32 frames")
-    return files.path(source)
+    if count < 5:
+        raise ValueError("Compatibility video must decode to at least 5 frames")
+    path = files.path(source)
+    return (path, count) if return_count else path
 
 
 def _consume(
@@ -438,8 +453,9 @@ def _consume(
 
         sink = _sink.get()
         track_frames = bool(
-            sink is not None and expected_count and expected_count >= 16
+            sink is not None and expected_count and expected_count >= 2
         )
+        frame_step = max(1, (expected_count or 1) // 4) if track_frames else 1
 
         def checked_frames():
             for frame in result:
@@ -469,7 +485,7 @@ def _consume(
                     }
                 )
                 if track_frames and (
-                    len(frames) % 8 == 0 or len(frames) == expected_count
+                    len(frames) % frame_step == 0 or len(frames) == expected_count
                 ):
                     sink(f"PROGRESS {len(frames)}/{expected_count} frames")
                 yield frame
@@ -518,6 +534,7 @@ def _cases(
     input_root=None,
     modules=None,
     save_outputs=False,
+    video_count=32,
 ):
     """Yield independently selectable contracts; measurement stays in this engine."""
 
@@ -551,9 +568,11 @@ def _cases(
         else "Native backend streaming is not registered for this wrapper"
     )
 
+    image_count = len(images)
+
     def image_outputs():
         target = root / "outputs" / "images" if save_outputs else None
-        details = predict(images, 16, _output_path=target)
+        details = predict(images, image_count, _output_path=target)
         if save_outputs:
             details["artifact"] = "outputs/images"
         return details
@@ -567,7 +586,9 @@ def _cases(
                 fps = info.fps
             finally:
                 info.close()
-        details = predict(video, 32, stream=True, _output_path=target, _video_fps=fps)
+        details = predict(
+            video, video_count, stream=True, _output_path=target, _video_fps=fps
+        )
         if save_outputs:
             details["artifact"] = "outputs/video.mp4"
         return details
@@ -575,7 +596,8 @@ def _cases(
     yield "outputs/images_16", image_outputs, None, None
     yield "outputs/video_32", video_outputs, None, None
 
-    if modules is None or "sources" in modules:
+    first = None
+    if modules is None or "sources" in modules or "preprocessing" in modules:
         # File-source contracts reuse an existing directory or a disposable staging
         # area. Benchmark reports never retain copies of input media.
         if (isinstance(source, str) or hasattr(source, "__fspath__")) and files.is_dir(
@@ -593,10 +615,11 @@ def _cases(
             for index, image in enumerate(images):
                 image.save(folder / f"{index:04}.png")
             first = folder / "0000.png"
+    if modules is None or "sources" in modules:
         yield "sources/pil", lambda: predict(images[0], 1), None, None
         yield "sources/numpy", lambda: predict(np.asarray(images[0]), 1), None, None
         yield "sources/path", lambda: predict(first, 1), None, None
-        yield "sources/directory", lambda: predict(folder, 16), None, None
+        yield "sources/directory", lambda: predict(folder, image_count), None, None
 
         def loaded_source(stream=False, indexed=False):
             from ._benchmark_logging import _sink
@@ -607,7 +630,7 @@ def _cases(
                 sink(f"sources/{kind}: loading media")
             collection = media.load(folder, stream=stream, indexed=indexed)
             try:
-                return predict(collection, 16)
+                return predict(collection, image_count)
             finally:
                 collection.close()
 
@@ -619,10 +642,10 @@ def _cases(
         images[:2], 2, prefetch=2
     ), None, None
     yield "sampling/stride_2", lambda: predict(
-        video, 16, stream=True, vid_stride=2
+        video, (video_count + 1) // 2, stream=True, vid_stride=2
     ), None, None
     yield "sampling/max_frames_5", lambda: predict(
-        video, 5, stream=True, max_frames=5
+        video, min(5, video_count), stream=True, max_frames=5
     ), None, None
     yield "prompts/baseline", lambda: predict(images[:1], 1), None, None
 
@@ -761,7 +784,7 @@ def _cases(
         from ._benchmark_logging import _sink
 
         sink = _sink.get()
-        source = media.load(folder / "0000.png").transform(
+        source = media.load(first).transform(
             preprocessing.resize((64, 64))
         )
         try:
@@ -946,7 +969,9 @@ def compatibility(
     log_interval=1,
     save_outputs=False,
     save_logs=False,
+    log_timezone=7,
 ):
+    _validate_logging(max_log_lines, log_interval, log_timezone)
     _validate_output_saving(save_outputs, preset, modules, save)
     if preset != "compatibility":
         raise ValueError(
@@ -975,7 +1000,7 @@ def compatibility(
         # Validate before generating inputs or opening logs in an existing run.
         if files.exists(root / "checkpoint.json") and not resume:
             raise FileExistsError("Benchmark checkpoint exists; use resume=True")
-        video = _video(video_source)
+        video, video_count = _video(video_source, return_count=True)
         manifest = {
             "preset": preset,
             "save_outputs": save_outputs,
@@ -1009,6 +1034,7 @@ def compatibility(
             max_log_lines,
             log_interval,
             save_logs=save_logs,
+            log_timezone=log_timezone,
         )
         try:
             with model._prediction_lock, model._isolated_prediction_state():
@@ -1023,6 +1049,7 @@ def compatibility(
                     input_root=temporary,
                     modules=selected,
                     save_outputs=save_outputs,
+                    video_count=video_count,
                 ):
                     if name.split("/")[0] in selected:
                         # Every module starts from the caller's original state.

@@ -387,6 +387,13 @@ class TestLoadRuntime(unittest.TestCase):
             )
             self.assertGreater(report["latency_avg_ms"], 0)
             self.assertEqual(report["load_options"]["device"], "cpu")
+            detector_f32 = models.load(
+                "tensorflow/ssd-mobilenet-v2-320-coco",
+                directory=directory,
+                device="cpu",
+                dtype="float32",
+            )
+            self.assertEqual(detector_f32.metadata["model"]["dtype"], "float32")
             with self.assertRaisesRegex(TypeError, "dtype"):
                 models.load(
                     "tensorflow/ssd-mobilenet-v2-320-coco",

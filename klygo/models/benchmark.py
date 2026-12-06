@@ -148,14 +148,26 @@ def _run(model_source, loading, options, allow_remote_code):
         phase = "benchmark"
         call_options = dict(options)
         report = model.benchmark(**call_options)
-        return {
-            "status": "PASS" if report.get("passed", True) else "FAIL",
+        passed = report.get("passed", True)
+        outcome = {
+            "status": "PASS" if passed else "FAIL",
             "report": report,
             "load_seconds": (
                 load_seconds if not isinstance(model_source, BaseModel) else None
             ),
             "seconds": time.perf_counter() - started,
         }
+        if not passed:
+            failed = [
+                f"{item.get('id')}: {item.get('reason') or item.get('status')}"
+                for item in report.get("cases", [])
+                if item.get("status")
+                not in {"PASS", "EXPECTED_ERROR", "UNSUPPORTED", "SKIP"}
+            ]
+            if failed:
+                outcome["phase"] = str(options.get("preset") or "benchmark")
+                outcome["reason"] = "; ".join(failed)
+        return outcome
     except Exception as error:
         status = _status(error)
         if (
@@ -307,6 +319,7 @@ def benchmark(
     log_interval=1,
     save_outputs=False,
     save_logs=False,
+    log_timezone=7,
     **kwargs,
 ):
     """Run each model/runtime configuration sequentially in an isolated worker.
@@ -353,6 +366,8 @@ def benchmark(
         Requires save. No input media copies are retained.
     save_logs : bool, default=False
         Append timestamped progress log lines to ``benchmark.log`` inside ``save``. Requires ``save``.
+    log_timezone : int, float, or tzinfo, default=7
+        UTC hour offset (e.g. ``7`` for Vietnam UTC+7) or ``tzinfo`` for log timestamps.
     **kwargs : object
         Instance arguments, including iterations, warmup and prompt. Representative
         also accepts target, batch, workers, prefetch, stream and paths. Scheduling
@@ -377,7 +392,7 @@ def benchmark(
     Python script, call it under an if __name__ == "__main__" guard. The level-3
     application preset is reserved for future implementation.
     """
-    _validate_logging(max_log_lines, log_interval)
+    _validate_logging(max_log_lines, log_interval, log_timezone)
     _validate_output_saving(save_outputs, preset, modules, save)
     seeds = _seeds(seed)
     if preset not in (None, "compatibility", "representative"):
@@ -521,7 +536,9 @@ def benchmark(
             max_log_lines,
             log_interval,
             save_logs=save_logs,
+            log_timezone=log_timezone,
         )
+        summary_lines = []
         try:
             total_jobs = len(jobs)
             for job_index, (
@@ -610,6 +627,27 @@ def benchmark(
             files.save(
                 root / "summary.json", store.report, overwrite=True, verbose=False
             )
+            counts_str = "  ".join(
+                f"{k}={v}" for k, v in store.report.get("counts", {}).items()
+            )
+            summary_lines = [f"SUM Total={len(store.report['cases'])}  {counts_str}".strip()]
+            for item in store.report["cases"]:
+                dur = f"{float(item.get('seconds') or 0.0):.2f}s"
+                status = item.get("status", "FAIL")
+                reason = str(item.get("reason") or "").strip()
+                if status == "PASS":
+                    summary_lines.append(f"PASS {item.get('model_id', '')} ({dur})")
+                elif reason:
+                    summary_lines.append(
+                        f"{status} {item.get('model_id', '')} ({dur}) {reason}"
+                    )
+                else:
+                    summary_lines.append(f"{status} {item.get('model_id', '')} ({dur})")
+            for line in summary_lines:
+                store.progress.update(line)
             return store.report
         finally:
             store.close()
+            if verbose and len(store.report.get("cases", [])) + 2 > max_log_lines:
+                for line in summary_lines:
+                    print(store.progress._aligned(line))

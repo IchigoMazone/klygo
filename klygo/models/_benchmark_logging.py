@@ -1,8 +1,10 @@
 """Bounded live notebook/terminal display and worker progress transport."""
 
+import ast
 from collections import deque
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from contextvars import ContextVar
+from datetime import datetime, timedelta, timezone, tzinfo
 import math
 import re
 import sys
@@ -12,7 +14,18 @@ import time
 from klygo import files, validators
 
 
-def _validate_logging(max_log_lines, log_interval):
+def _resolve_timezone(log_timezone=7):
+    """Resolve an hour offset or tzinfo into a tzinfo (defaults to UTC+7)."""
+    if isinstance(log_timezone, tzinfo):
+        return log_timezone
+    if isinstance(log_timezone, bool) or not isinstance(log_timezone, (int, float)):
+        raise TypeError("log_timezone must be a numeric UTC hour offset or tzinfo")
+    if not math.isfinite(log_timezone) or not -24 <= log_timezone <= 24:
+        raise ValueError("log_timezone offset must be between -24 and 24 hours")
+    return timezone(timedelta(hours=float(log_timezone)))
+
+
+def _validate_logging(max_log_lines, log_interval, log_timezone=7):
     validators.validate_count(max_log_lines, "max_log_lines")
     validators.validate_type(log_interval, (int, float), "log_interval")
     if (
@@ -21,9 +34,77 @@ def _validate_logging(max_log_lines, log_interval):
         or log_interval <= 0
     ):
         raise ValueError("log_interval must be a finite positive number of seconds")
+    _resolve_timezone(log_timezone)
 
 
 _sink = ContextVar("benchmark_progress_sink", default=None)
+
+_NOISY_PREFIXES = (
+    "Creating new Ultralytics Settings",
+    "View Ultralytics Settings",
+    "Update Settings with",
+)
+
+_CASE_DESCRIPTIONS = {
+    "loading/info": "model metadata and info contract",
+    "modes/native_stream": "native backend streaming iterator",
+    "outputs/images_16": "managed prediction on image batch",
+    "outputs/video_32": "managed streaming on video frames",
+    "outputs/packed_parity": "materialized vs packed output parity",
+    "outputs/empty_input": "empty input handling",
+    "sources/pil": "PIL image input loading",
+    "sources/numpy": "NumPy array input loading",
+    "sources/path": "file path input loading",
+    "sources/directory": "directory input loading and decoding",
+    "sources/indexed": "indexed media collection loading",
+    "sources/lazy_stream": "lazy streaming media collection",
+    "batching/batch_2": "batched inference execution",
+    "scheduling/workers_2": "multi-worker decode scheduling",
+    "scheduling/prefetch_2": "prefetched decode scheduling",
+    "sampling/stride_2": "video frame stride sampling",
+    "sampling/max_frames_5": "video max_frames cap",
+    "prompts/baseline": "default prompt prediction",
+    "prompts/reuse": "remembered prompt reuse",
+    "prompts/clear": "prompt reset handling",
+    "prompts/vocabulary_transitions": "prompt vocabulary isolation",
+    "preprocessing/resize_trace": "traced resize coordinate restoration",
+    "state/latency_isolation": "prediction state isolation across latency",
+    "state/locked_group": "locked model group rejection",
+    "cleanup/early_stream_close": "early stream close cleanup",
+    "device_map/auto": "multi-device placement",
+}
+
+_STATUS_SHORT = {
+    "EXPECTED_ERROR": "EXP",
+    "UNSUPPORTED": "UNSUP",
+    "SKIPPED_ENVIRONMENT": "SKIP",
+    "SKIPPED_NOT_FOUND": "SKIP",
+    "SKIPPED_POLICY": "SKIP",
+    "TIMEOUT": "TIME",
+    "INTERRUPTED": "INT",
+}
+
+_ALL_OUTCOMES = {
+    "PASS",
+    "FAIL",
+    "SKIP",
+    "UNSUPPORTED",
+    "EXPECTED_ERROR",
+    "SKIPPED_ENVIRONMENT",
+    "SKIPPED_NOT_FOUND",
+    "SKIPPED_POLICY",
+    "OOM",
+    "TIMEOUT",
+    "INTERRUPTED",
+}
+
+
+def _describe_case(subject):
+    if subject in _CASE_DESCRIPTIONS:
+        return _CASE_DESCRIPTIONS[subject]
+    if re.match(r"^modes/n[01]s[01]p[01]$", subject):
+        return "native/stream/packed execution mode"
+    return ""
 
 
 @contextmanager
@@ -38,19 +119,32 @@ def _event_sink(callback):
 class _Progress:
     """Plain aligned status lines with bounded history and optional file logging."""
 
-    def __init__(self, enabled, max_log_lines=25, log_interval=1, log_path=None):
-        _validate_logging(max_log_lines, log_interval)
+    def __init__(
+        self,
+        enabled,
+        max_log_lines=25,
+        log_interval=1,
+        log_path=None,
+        log_timezone=7,
+    ):
+        _validate_logging(max_log_lines, log_interval, log_timezone)
         self.enabled, self.log_interval = enabled, log_interval
+        self.tz = _resolve_timezone(log_timezone)
         self.lines = deque(maxlen=max_log_lines)
         self.started = time.monotonic()
-        self.current_task = "Starting benchmark"
-        self.task_started = self.started
+        self.current_job = ""
+        self.current_step = "Starting benchmark"
+        self.current_case = ""
+        self.step_started = self.started
+        self.job_counts = {"PASS": 0, "FAIL": 0}
+        self._active_bar = None
+        self._bar_started = self.started
+        self._pending_file_bar = None
         self._next_slow_warn = 60
         self.output, self.sink = sys.stdout, _sink.get()
         self.lock, self.stop = threading.RLock(), threading.Event()
         self.handle = self.thread = self._log_file = None
         self._rendered = None
-        self._last_render = -float("inf")
         if log_path is not None:
             resolved = files.path(log_path)
             files.mkdir(files.parent(resolved))
@@ -76,35 +170,186 @@ class _Progress:
             self.update(f"{error_type.__name__}: {error}")
         self.close()
 
+    def _stamp(self):
+        return datetime.now(self.tz).strftime("%H:%M:%S")
+
     @staticmethod
-    def _aligned(line):
-        counter = re.match(r"^\[(\d+)/(\d+)\]\s*", line)
-        prefix = ""
+    def _format_duration(seconds):
+        total = max(0, int(seconds))
+        mins, secs = divmod(total, 60)
+        hours, mins = divmod(mins, 60)
+        if hours:
+            return f"{hours:02d}h{mins:02d}m{secs:02d}s"
+        return f"{mins:02d}m{secs:02d}s"
+
+    @staticmethod
+    def _is_download_bar(line):
+        if line.startswith(("Fetching ", "Loading checkpoint shards:")):
+            return True
+        if line.startswith("Downloading ") and (
+            "%" in line or "it/s" in line or "B/s" in line
+        ):
+            return True
+        return bool(re.search(r"\d+%[|\s\u2500-\u259f]", line))
+
+    def _flush_pending_bar(self):
+        if self._pending_file_bar is not None and self._log_file is not None:
+            self._log_file.write(self._pending_file_bar + "\n")
+            self._log_file.flush()
+        self._pending_file_bar = None
+        self._active_bar = None
+
+    def _track_state(self, line):
+        counter = re.match(r"^\[(\d+)/(\d+)\]\s*(.+)$", line)
         if counter:
-            prefix = f"[{int(counter[1]):3}/{int(counter[2]):3}]  "
+            idx, total, rest = int(counter[1]), int(counter[2]), counter[3]
+            if rest.startswith("LOADING "):
+                body = rest[len("LOADING ") :].strip()
+                m = re.match(r"^(\S+)\s+seed=(\S+)\s+(\{.*\})$", body)
+                if m:
+                    model_name, seed_val = m[1], m[2]
+                    try:
+                        rt = ast.literal_eval(m[3])
+                        dev = rt.get("device") or rt.get("device_map") or "auto"
+                        dt = rt.get("dtype") or "default"
+                        self.current_job = (
+                            f"JOB {idx}/{total}: {model_name} ({dev}, {dt}, seed={seed_val})"
+                        )
+                    except (SyntaxError, ValueError):
+                        self.current_job = f"JOB {idx}/{total}: {model_name}"
+                self.current_case = ""
+                self.current_step = "LOADING"
+                self.step_started = time.monotonic()
+                return
+            status = rest.split(maxsplit=1)[0]
+            if status in _ALL_OUTCOMES:
+                key = "PASS" if status == "PASS" else "FAIL"
+                self.job_counts[key] = self.job_counts.get(key, 0) + 1
+                self.current_case = ""
+                self.current_step = status
+                self.step_started = time.monotonic()
+                return
+            line = rest
+        if line.startswith("RUNNING "):
+            self.current_case = line[len("RUNNING ") :].strip()
+            self.current_step = f"RUN {self.current_case}"
+            self.step_started = time.monotonic()
+            self._next_slow_warn = 60
+        elif line.startswith("PROGRESS "):
+            self.current_step = f"PROG {line[len('PROGRESS '):].strip()}"
+            self.step_started = time.monotonic()
+        elif line.startswith(("SUM ", "COMPLETED ")):
+            self.current_step = "DONE"
+            self.step_started = time.monotonic()
+
+    def _aligned(self, line):
+        counter = re.match(r"^\[(\d+)/(\d+)\]\s*", line)
+        job_num = f"{int(counter[1]):>2}/{int(counter[2]):<2}".strip() if counter else ""
+        if counter:
             line = line[counter.end() :]
+        if line.startswith("COMPLETED {"):
+            try:
+                counts = ast.literal_eval(line[len("COMPLETED ") :])
+                if isinstance(counts, dict):
+                    summary = "  ".join(
+                        f"{_STATUS_SHORT.get(k, k)}={v}" for k, v in counts.items()
+                    )
+                    tag = "DONE" if counter else "COMP"
+                    return f"{tag:<5}      -  {summary}".rstrip()
+            except (SyntaxError, ValueError):
+                pass
         parts = line.split(maxsplit=2)
         status = parts[0] if parts else "INFO"
-        if status in {
-            "RUNNING",
-            "LOADING",
-            "PASS",
-            "FAIL",
-            "SKIP",
-            "UNSUPPORTED",
-            "EXPECTED_ERROR",
-            "OOM",
-            "TIMEOUT",
-            "INTERRUPTED",
-            "COMPLETED",
-        }:
-            subject = parts[1] if len(parts) > 1 else ""
-            rest = parts[2] if len(parts) > 2 else ""
-            return f"{prefix}{subject:<40}  {status:<16}  {rest}".rstrip()
-        return prefix + line
+        subject = parts[1] if len(parts) > 1 else ""
+        rest = parts[2] if len(parts) > 2 else ""
+        if counter and status == "LOADING":
+            m = re.match(r"^seed=(\S+)\s+(\{.*\})$", rest)
+            if m:
+                try:
+                    rt = ast.literal_eval(m[2])
+                    dev = rt.get("device") or rt.get("device_map") or "auto"
+                    dt = rt.get("dtype") or "default"
+                    return f"JOB   {job_num:>6}  {subject} | {dev} | {dt} | seed={m[1]}"
+                except (SyntaxError, ValueError):
+                    pass
+            return f"JOB   {job_num:>6}  {subject}".rstrip()
+        if status == "LOADING":
+            return f"LOAD       -  {subject} {rest}".rstrip()
+        if status == "LOADED":
+            dur = re.match(r"^\(([^)]+)\)\s*(.*)$", rest)
+            if dur:
+                return f"LOAD  {dur[1]:>6}  {subject} {dur[2]}".rstrip()
+            return f"LOAD       -  {subject} {rest}".rstrip()
+        if status == "RUNNING":
+            desc = _describe_case(subject)
+            full = f"{subject} {rest}".strip()
+            return (
+                f"RUN        -  {full} - {desc}" if desc and not rest else f"RUN        -  {full}"
+            )
+        if status == "PROGRESS":
+            elapsed_s = f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
+            prog_text = f"{subject} {rest}".strip()
+            if self.current_case:
+                desc = _describe_case(self.current_case)
+                suffix = f" ({desc})" if desc else ""
+                return f"PROG  {elapsed_s:>6}  {self.current_case} - {prog_text}{suffix}"
+            return f"PROG  {elapsed_s:>6}  {prog_text}"
+        if status == "COMPLETED":
+            return f"{subject:<36}  COMPLETED  {rest}".rstrip()
+        if status == "SUM":
+            return f"SUM        -  {subject} {rest}".strip()
+        if status in _ALL_OUTCOMES:
+            tag = _STATUS_SHORT.get(status, status)
+            dur = re.match(r"^\(([^)]+)\)\s*(.*)$", rest)
+            if dur:
+                time_col, reason = dur[1], dur[2].strip()
+            else:
+                dur_sub = re.match(r"^\(([^)]+)\)$", subject)
+                if dur_sub:
+                    time_col = dur_sub[1]
+                    sub_parts = rest.split(maxsplit=1)
+                    subject = sub_parts[0] if sub_parts else ""
+                    reason = sub_parts[1].strip() if len(sub_parts) > 1 else ""
+                else:
+                    time_col, reason = "-", rest.strip()
+            if counter:
+                tag = "DONE" if status == "PASS" else tag
+                reason = re.sub(r"^seed=\S+\s+\{[^}]*\}\s*", "", reason).strip()
+                base = f"{tag:<5} {job_num:>6}  {subject}".rstrip()
+                return f"{base} - {reason}" if reason else base
+            desc = _describe_case(subject) if not reason else ""
+            base = f"{tag:<5} {time_col:>6}  {subject}".rstrip()
+            tail = reason or desc
+            return f"{base} - {tail}" if tail else base
+        if line.startswith(("WARNING:", "WARNING ")):
+            return f"WARN       -  {line}"
+        return f"INFO       -  {line}"
 
     def _heartbeat(self):
         while not self.stop.wait(self.log_interval):
+            with self.lock:
+                if (
+                    (self.enabled or self._log_file is not None)
+                    and self.current_case
+                    and time.monotonic() - self.step_started >= self._next_slow_warn
+                ):
+                    elapsed_s = f"{float(self._next_slow_warn):.2f}s"
+                    desc = _describe_case(self.current_case)
+                    suffix = f" ({desc})" if desc else ""
+                    entry = (
+                        f"[{self._stamp()}] PROG  {elapsed_s:>6}  "
+                        f"{self.current_case} - still running{suffix}"
+                    )[:2048]
+                    bar_key = ("PROG", self.current_case)
+                    if self._active_bar != bar_key or not self.lines:
+                        self._flush_pending_bar()
+                        self._active_bar = bar_key
+                        self._bar_started = self.step_started
+                        self.lines.append(entry)
+                    else:
+                        self.lines[-1] = entry
+                    self._pending_file_bar = entry
+                    self._next_slow_warn += 60
             self._render()
 
     def update(self, message):
@@ -118,14 +363,42 @@ class _Progress:
             first = not self.lines
             for raw in message.replace("\r\n", "\n").splitlines():
                 line = raw.rsplit("\r", 1)[-1].strip()
-                if not line:
+                if not line or line.startswith(_NOISY_PREFIXES):
                     continue
-                entry = f"[{time.strftime('%H:%M:%S')}] {self._aligned(line)}"[:2048]
+                self._track_state(line)
+                clean_line = re.sub(r"^\[(\d+)/(\d+)\]\s*", "", line)
+                is_prog = clean_line.startswith("PROGRESS ")
+                is_dl = self._is_download_bar(clean_line)
+                bar_key = None
+                if is_prog:
+                    bar_key = ("PROG", self.current_case)
+                elif is_dl:
+                    bar_key = ("DL", clean_line.split(":", 1)[0])
+                if bar_key is not None:
+                    if self._active_bar != bar_key:
+                        self._flush_pending_bar()
+                        self._active_bar = bar_key
+                        self._bar_started = time.monotonic()
+                        append_bar = True
+                    else:
+                        append_bar = False
+                    if is_dl:
+                        elapsed_s = f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
+                        formatted = f"DL    {elapsed_s:>6}  {clean_line}"
+                    else:
+                        formatted = self._aligned(line)
+                    entry = f"[{self._stamp()}] {formatted}"[:2048]
+                    if append_bar or not self.lines:
+                        self.lines.append(entry)
+                    else:
+                        self.lines[-1] = entry
+                    self._pending_file_bar = entry
+                    continue
+                self._flush_pending_bar()
+                entry = f"[{self._stamp()}] {self._aligned(line)}"[:2048]
                 if self.lines and self.lines[-1] == entry:
                     continue
                 self.lines.append(entry)
-                self.current_task = line[:160]
-                self.task_started = time.monotonic()
                 if self._log_file is not None:
                     self._log_file.write(entry + "\n")
                     self._log_file.flush()
@@ -136,15 +409,28 @@ class _Progress:
         with self.lock:
             if not self.enabled or not self.lines:
                 return
-            current = "\n".join(self.lines)
-            if current == self._rendered:
-                return
-            self._rendered = current
+            elapsed = self._format_duration(time.monotonic() - self.started)
+            step_s = int(max(0, time.monotonic() - self.step_started))
+            job_part = f" | {self.current_job}" if self.current_job else ""
+            counts_part = (
+                f" | PASS={self.job_counts['PASS']} FAIL={self.job_counts['FAIL']}"
+                if self.current_job
+                else ""
+            )
+            header = f"Elapsed: {elapsed}{job_part} | {self.current_step} ({step_s}s){counts_part}"
+            body = "\n".join(self.lines)
             if self.handle is not None:
                 from IPython.display import Pretty
 
+                current = f"{header}\n{body}"
+                if current == self._rendered:
+                    return
+                self._rendered = current
                 self.handle.update(Pretty(current))
             else:
+                if body == self._rendered:
+                    return
+                self._rendered = body
                 last = self.lines[-1]
                 if getattr(self.output, "isatty", lambda: False)():
                     color = (
@@ -152,7 +438,7 @@ class _Progress:
                         if "FAIL" in last
                         else (
                             "\x1b[32m"
-                            if "PASS" in last or "COMPLETED" in last
+                            if "PASS" in last or "COMPLETED" in last or "DONE" in last
                             else "\x1b[33m"
                         )
                     )
@@ -165,6 +451,8 @@ class _Progress:
         self.stop.set()
         if self.thread is not None:
             self.thread.join(timeout=2)
+        with self.lock:
+            self._flush_pending_bar()
         self._render()
         if (
             self.enabled

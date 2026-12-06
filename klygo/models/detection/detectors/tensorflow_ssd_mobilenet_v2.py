@@ -89,11 +89,13 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
             if options["device"] is None
             else tf.device(str(options["device"]).replace("cuda", "gpu", 1))
         )
-        loading_options = (
-            {} if options["dtype"] is None else {"dtype": options["dtype"]}
-        )
+        dtype = options["dtype"]
+        if dtype not in (None, "float32", tf.float32):
+            raise TypeError(
+                f"TensorFlow SavedModel does not support dtype={dtype!r}"
+            )
         with scope:
-            self.model = tf.saved_model.load(str(directory), **loading_options)
+            self.model = tf.saved_model.load(str(directory))
         self.signature = self.model.signatures[options["signature"]]
         positional, keywords = self.signature.structured_input_signature
         if positional or len(keywords) != 1:

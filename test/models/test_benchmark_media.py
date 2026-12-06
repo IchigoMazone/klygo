@@ -252,3 +252,48 @@ class TestBenchmarkMedia(unittest.TestCase):
             self.assertTrue(model.seen)
             self.assertTrue(all(value == native_option for value in model.seen))
             self.assert_no_media(root)
+
+    def test_preprocessing_trace_reuses_arbitrary_directory_filename(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = files.path(root) / "originals"
+            files.mkdir(folder)
+            for i, image in enumerate(self.images):
+                image.save(folder / f"frame_{i:02}.jpg")
+            report = self.model.benchmark(
+                source=folder,
+                video_source=self.video,
+                preset="compatibility",
+                modules=["preprocessing"],
+                save=files.path(root) / "benchmark",
+                verbose=False,
+            )
+            self.assertTrue(report["passed"], report)
+
+    def test_compatibility_accepts_arbitrary_image_and_video_counts(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = files.path(root) / "imgs"
+            files.mkdir(folder)
+            for i in range(4):
+                self.images[i].save(folder / f"sample_{i}.jpg")
+            video = files.path(root) / "clip_10f.mp4"
+            writer = cv2.VideoWriter(
+                str(video), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (32, 24)
+            )
+            for i in range(10):
+                writer.write(np.full((24, 32, 3), i * 20, dtype=np.uint8))
+            writer.release()
+            report = self.model.benchmark(
+                source=folder,
+                video_source=video,
+                preset="compatibility",
+                modules=["outputs", "sources", "sampling", "preprocessing"],
+                save=files.path(root) / "benchmark",
+                verbose=False,
+            )
+            self.assertTrue(report["passed"], report)
+            cases = {c["id"]: c for c in report["cases"]}
+            self.assertEqual(cases["outputs/images_16"]["details"]["frames"], 4)
+            self.assertEqual(cases["outputs/video_32"]["details"]["frames"], 10)
+            self.assertEqual(cases["sampling/stride_2"]["details"]["frames"], 5)
+            self.assertNotIn("payload", cases["outputs/images_16"]["details"])
+            self.assertIn("payload_sha256", cases["outputs/images_16"]["details"])

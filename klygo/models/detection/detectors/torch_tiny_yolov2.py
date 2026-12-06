@@ -162,8 +162,8 @@ class TorchTinyYOLOV2Detect(Detector):
 
         processor = transforms.Compose([
             transforms.ToImage(),
-            transforms.ToDtype(torch.float32, scale=True),
             transforms.Resize((size, size), antialias=False),
+            transforms.ToDtype(torch.float32, scale=True),
         ])
 
         self.transform_hook = TorchImageBatchTransform(processor=processor)
