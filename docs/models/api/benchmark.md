@@ -17,10 +17,17 @@ models.benchmark(
 ```
 
 `model_ids` accepts load names, reloadable metadata mappings, or loaded `BaseModel` wrappers implementing the
-benchmark contract. Omission expands the current registry into 44 concrete
+benchmark contract. Omission expands the current registry into 67 concrete
 candidates for compatibility; representative selects 13 concrete models, one per
 library. Wildcard patterns and arbitrary checkpoint paths are not enumerated.
 Registry presence does not guarantee upstream checkpoint availability.
+
+Session-wide defaults can be configured optionally via `models.benchmark.config`
+(shared by both `models.benchmark(...)` and `detector.benchmark(...)`; explicit
+call arguments, including `None`, always take precedence). When `source` and
+`video_source` are omitted in compatibility mode, Klygo downloads the default
+compatibility archive via `files.download()` and caches it under `cache_dir`
+(default `"."`) when `cache=True`.
 
 String model sources and metadata mappings run in sequential spawned processes. `timeout` is a finite
 positive deadline per job, including loading. Loaded wrappers run in the caller;

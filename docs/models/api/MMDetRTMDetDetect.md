@@ -7,10 +7,11 @@ detector = models.load("mmdet/rtmdet-tiny")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
+Registered names: `mmdet/rtmdet-tiny`, `mmdet/rtmdet-s`, `mmdet/rtmdet-m`, `mmdet/rtmdet-l`, `mmdet/rtmdet-x`.
+
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
-load official pretrained weights. Keras models require KERAS_BACKEND to be set
-before imports and the selected engine to be installed.
+load official pretrained weights.
 
 ## Contract
 

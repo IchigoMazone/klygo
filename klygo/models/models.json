@@ -1303,6 +1303,43 @@
       "iou": 0.5
     }
   },
+  "keras-hub/retinanet-resnet50-fpn-v2-coco": {
+    "class": "klygo.models.detection.KerasHubRetinaNetDetect",
+    "model_id": "retinanet_resnet50_fpn_v2_coco",
+    "details": {
+      "name": "KerasHub RetinaNet ResNet50-FPN v2 COCO",
+      "task": "Object-Detection",
+      "backend": "Keras",
+      "library": "keras_hub",
+      "num_params": "31.6M"
+    },
+    "flags": {
+      "model": false,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "weights",
+        "load_weights"
+      ],
+      "post": [
+        "threshold",
+        "iou"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "load_weights": true,
+      "device": null,
+      "dtype": null
+    },
+    "post": {
+      "threshold": 0.25,
+      "iou": 0.5
+    }
+  },
   "keras-cv/yolo-v8-m-pascalvoc": {
     "class": "klygo.models.detection.KerasCVYOLOV8Detect",
     "model_id": "yolo_v8_m_pascalvoc",

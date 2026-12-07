@@ -364,7 +364,7 @@ rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 | TensorFlow SSD MobileNet | `tensorflow/ssd-mobilenet-v2-320-coco` (also `fpnlite-320`, `fpnlite-640`, `v1-fpn-640`) |
 | PaddleDetection PP-YOLOE+ | `paddledetection/ppyoloe-plus-s-coco` (also `-m-coco`, `-l-coco`, `-x-coco`) |
 | KerasHub D-FINE | `keras-hub/dfine-nano-coco` (also `small`, `medium`, `large`, `xlarge`) |
-| KerasHub RetinaNet | `keras-hub/retinanet-resnet50-fpn-coco` |
+| KerasHub RetinaNet | `keras-hub/retinanet-resnet50-fpn-coco` (also `retinanet-resnet50-fpn-v2-coco`) |
 | KerasCV YOLOv8 | `keras-cv/yolo-v8-m-pascalvoc` |
 | SuperGradients YOLO-NAS | `super-gradients/yolo-nas-s` (also `-m`, `-l`) |
 | Roboflow RF-DETR | `rfdetr/nano` (also `rfdetr/base`, `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`) |
@@ -373,7 +373,8 @@ rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 
 The native Tiny YOLOv2 entries build random weights by default and require
 compatible trained checkpoints for useful predictions. Locate Anything requires
-CUDA and its pinned dependency extra. See the [additional backend setup](docs/models/execution/additional-backends.md),
+CUDA and its pinned dependency extra. See [adding and loading additional models](docs/models/adding-models.md),
+the [additional backend setup](docs/models/execution/additional-backends.md),
 [VLM setup](docs/models/locate-anything.md), and
 [native architecture guide](docs/models/execution/native-architectures.md).
 

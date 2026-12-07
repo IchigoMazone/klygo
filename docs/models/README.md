@@ -18,6 +18,7 @@ Local Tutorial Notebooks (`tutorials/models/`, 1-to-1 with `klygo/models/` submo
 
 Focused guides:
 
+- [Adding and loading additional models](adding-models.md)
 - [Persistent detector configuration and atomic output replacement](detector-output-refactor.md)
 - [Hugging Face Grounding DINO](api/GroundingDinoDetect.md)
 - [NVIDIA Locate Anything adapter](locate-anything.md)
@@ -56,12 +57,12 @@ useful predictions; their defaults build random weights. See the
 
 | Backend Family | Dedicated Guide | `backend` Identifier | Upstream Libraries | Representative Models | Built-in / Adapter Capabilities |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| Ultralytics | [Guide](execution/api/ultralytics.md) | `Ultralytics` | `ultralytics` | YOLOv8, YOLO11, YOLO26, YOLO-World | Native source loader and optional prompt classes |
-| Hugging Face | [VLM guide](execution/native-architectures.md) | `Hugging Face` | `transformers`, `torch` | Grounding DINO, Locate Anything, Florence-2 | Label prompts or task prompts; raw native outputs |
-| Torchvision | [Guide](execution/api/torchvision.md) | `Torchvision` | `torchvision`, `torch` | Faster R-CNN MobileNetV3 | List-of-tensor native inputs |
-| KerasHub / KerasCV | [Guide](execution/additional-backends.md) | `Keras` | `keras-hub`, `keras-cv` | D-FINE, RetinaNet, YOLOv8 | Native Keras engines and geometry restoration |
-| Detectron2 / MMDetection | [Guide](execution/additional-backends.md) | `Detectron2` / `MMDetection` | `detectron2`, `mmdet` | Faster R-CNN, RTMDet | Externally configured native transforms |
-| TensorFlow / PaddleDetection | [Guide](execution/additional-backends.md) | `TensorFlow` / `PaddleDetection` | `tensorflow`, `ppdet` | SSD MobileNet V2, PP-YOLOE+ | Native preprocessing and payload conversion |
+| Ultralytics | [Guide](execution/api/ultralytics.md) | `Ultralytics` | `ultralytics` | YOLOv8, YOLO11, YOLO26, YOLO-World, RT-DETR | Native source loader and optional prompt classes |
+| Hugging Face | [VLM guide](execution/native-architectures.md) | `Hugging Face` | `transformers`, `torch` | Grounding DINO, Locate Anything, Florence-2 (Base/Large) | Label prompts or task prompts; raw native outputs |
+| Torchvision | [Guide](execution/api/torchvision.md) | `Torchvision` | `torchvision`, `torch` | Faster R-CNN (MobileNetV3 320/FPN, ResNet50-FPN v2) | List-of-tensor native inputs |
+| KerasHub / KerasCV | [Guide](execution/additional-backends.md) | `Keras` | `keras-hub`, `keras-cv` | D-FINE (Nano–XLarge), RetinaNet (v1/v2), YOLOv8 | Native Keras engines and geometry restoration |
+| Detectron2 / MMDetection | [Guide](execution/additional-backends.md) | `Detectron2` / `MMDetection` | `detectron2`, `mmdet` | Faster R-CNN (R50/R101/X101), RTMDet (Tiny–X) | Externally configured native transforms |
+| TensorFlow / PaddleDetection | [Guide](execution/additional-backends.md) | `TensorFlow` / `PaddleDetection` | `tensorflow`, `ppdet` | SSD MobileNet (4 variants), PP-YOLOE+ (S/M/L/X) | Native preprocessing and payload conversion |
 | Native Torch / Keras | [Guide](execution/native-architectures.md) | `PyTorch` / `Keras` | `torch`, `keras` | Tiny YOLOv2 | Architecture built without Hub/CV models; trained weights supplied separately |
 
 </details>

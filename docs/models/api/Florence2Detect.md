@@ -1,8 +1,11 @@
 # `Florence2Detect`
 
 Loads the built-in Transformers Florence-2 model and native processor from
-`florence-community/Florence-2-base`, using the converted checkpoint recommended
-by Transformers documentation. No remote-code model implementation is required.
+`florence-community/Florence-2-base` or `florence-community/Florence-2-large`,
+using the converted checkpoints recommended by Transformers documentation. No
+remote-code model implementation is required.
+
+Registered names: `huggingface/florence-2-base`, `huggingface/florence-2-large`.
 
 ```python
 from klygo import models

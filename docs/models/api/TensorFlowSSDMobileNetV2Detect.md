@@ -7,6 +7,8 @@ detector = models.load("tensorflow/ssd-mobilenet-v2-320-coco")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
+Registered names: `tensorflow/ssd-mobilenet-v2-320-coco`, `tensorflow/ssd-mobilenet-v2-fpnlite-320-coco`, `tensorflow/ssd-mobilenet-v2-fpnlite-640-coco`, `tensorflow/ssd-mobilenet-v1-fpn-640-coco`.
+
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
 load official pretrained weights and require TensorFlow. `transform_hook` is a

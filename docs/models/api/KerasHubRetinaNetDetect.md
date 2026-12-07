@@ -7,6 +7,8 @@ detector = models.load("keras-hub/retinanet-resnet50-fpn-coco")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
+Registered names: `keras-hub/retinanet-resnet50-fpn-coco`, `keras-hub/retinanet-resnet50-fpn-v2-coco`.
+
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
 load official pretrained weights. Built-in Keras models support `KERAS_BACKEND=torch` and `KERAS_BACKEND=tensorflow`,

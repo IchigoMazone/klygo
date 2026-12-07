@@ -422,8 +422,9 @@ class TestModelMetadata(unittest.TestCase):
          'mmdet/rtmdet-x': 'rtmdet_x_8xb32-300e_coco',
          'paddledetection/ppyoloe-plus-m-coco': 'ppyoloe/ppyoloe_plus_crn_m_80e_coco',
          'paddledetection/ppyoloe-plus-l-coco': 'ppyoloe/ppyoloe_plus_crn_l_80e_coco',
-         'paddledetection/ppyoloe-plus-x-coco': 'ppyoloe/ppyoloe_plus_crn_x_80e_coco'}
-        self.assertEqual(len(expected), 66)
+         'paddledetection/ppyoloe-plus-x-coco': 'ppyoloe/ppyoloe_plus_crn_x_80e_coco',
+         'keras-hub/retinanet-resnet50-fpn-v2-coco': 'retinanet_resnet50_fpn_v2_coco'}
+        self.assertEqual(len(expected), 67)
         load_module = importlib.import_module("klygo.models.load")
         registry_names = {
             variant

@@ -7,6 +7,8 @@ detector = models.load("detectron2/faster-rcnn-r50-fpn", device="cpu", dtype="fl
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
+Registered names: `detectron2/faster-rcnn-r50-fpn`, `detectron2/faster-rcnn-r101-fpn`, `detectron2/faster-rcnn-x101-fpn`.
+
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
 load official pretrained weights.

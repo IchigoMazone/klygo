@@ -7,10 +7,11 @@ detector = models.load("paddledetection/ppyoloe-plus-s-coco")
 results = detector.predict("image.jpg", threshold=0.4)
 ```
 
+Registered names: `paddledetection/ppyoloe-plus-s-coco`, `paddledetection/ppyoloe-plus-m-coco`, `paddledetection/ppyoloe-plus-l-coco`, `paddledetection/ppyoloe-plus-x-coco`.
+
 This Detector subclass builds the concrete architecture described in the
 [backend guide](../execution/additional-backends.md). Its registered defaults
-load official pretrained weights. Keras models require KERAS_BACKEND to be set
-before imports and the selected engine to be installed.
+load official pretrained weights.
 
 ## Contract
 
