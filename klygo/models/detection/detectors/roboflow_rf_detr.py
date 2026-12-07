@@ -5,7 +5,13 @@ from collections.abc import Mapping
 from typing import Any
 
 try:
-    from rfdetr import RFDETRNano, RFDETRSmall, RFDETRMedium, RFDETRLarge
+    from rfdetr import (
+        RFDETRBase,
+        RFDETRNano,
+        RFDETRSmall,
+        RFDETRMedium,
+        RFDETRLarge,
+    )
 except ImportError as exc:
     raise ImportError('RF-DETR requires pip install "klygo[rfdetr]".') from exc
 
@@ -34,6 +40,7 @@ class RFDETRDetect(Detector):
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="RF-DETR", **kwargs)
         architectures = {
+            "RFDETRBase": RFDETRBase,
             "RFDETRNano": RFDETRNano,
             "RFDETRSmall": RFDETRSmall,
             "RFDETRMedium": RFDETRMedium,

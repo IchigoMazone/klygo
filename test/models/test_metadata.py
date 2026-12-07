@@ -400,8 +400,30 @@ class TestModelMetadata(unittest.TestCase):
          'rfdetr/nano': 'RFDETRNano',
          'rfdetr/small': 'RFDETRSmall',
          'rfdetr/medium': 'RFDETRMedium',
-         'rfdetr/large': 'RFDETRLarge'}
-        self.assertEqual(len(expected), 44)
+         'rfdetr/large': 'RFDETRLarge',
+         'rfdetr/base': 'RFDETRBase',
+         'ultralytics/rtdetr-l': 'rtdetr-l.pt',
+         'ultralytics/rtdetr-x': 'rtdetr-x.pt',
+         'keras-hub/dfine-small-coco': 'dfine_small_coco',
+         'keras-hub/dfine-medium-coco': 'dfine_medium_coco',
+         'keras-hub/dfine-large-coco': 'dfine_large_coco',
+         'keras-hub/dfine-xlarge-coco': 'dfine_xlarge_coco',
+         'huggingface/florence-2-large': 'florence-community/Florence-2-large',
+         'tensorflow/ssd-mobilenet-v2-fpnlite-320-coco': 'ssd_mobilenet_v2_fpnlite_320x320_coco17_tpu-8',
+         'tensorflow/ssd-mobilenet-v2-fpnlite-640-coco': 'ssd_mobilenet_v2_fpnlite_640x640_coco17_tpu-8',
+         'tensorflow/ssd-mobilenet-v1-fpn-640-coco': 'ssd_mobilenet_v1_fpn_640x640_coco17_tpu-8',
+         'torchvision/faster-rcnn-mobilenet-v3-large-320-fpn': 'fasterrcnn_mobilenet_v3_large_320_fpn',
+         'torchvision/faster-rcnn-resnet50-fpn-v2': 'fasterrcnn_resnet50_fpn_v2',
+         'detectron2/faster-rcnn-r101-fpn': 'COCO-Detection/faster_rcnn_R_101_FPN_3x.yaml',
+         'detectron2/faster-rcnn-x101-fpn': 'COCO-Detection/faster_rcnn_X_101_32x8d_FPN_3x.yaml',
+         'mmdet/rtmdet-s': 'rtmdet_s_8xb32-300e_coco',
+         'mmdet/rtmdet-m': 'rtmdet_m_8xb32-300e_coco',
+         'mmdet/rtmdet-l': 'rtmdet_l_8xb32-300e_coco',
+         'mmdet/rtmdet-x': 'rtmdet_x_8xb32-300e_coco',
+         'paddledetection/ppyoloe-plus-m-coco': 'ppyoloe/ppyoloe_plus_crn_m_80e_coco',
+         'paddledetection/ppyoloe-plus-l-coco': 'ppyoloe/ppyoloe_plus_crn_l_80e_coco',
+         'paddledetection/ppyoloe-plus-x-coco': 'ppyoloe/ppyoloe_plus_crn_x_80e_coco'}
+        self.assertEqual(len(expected), 66)
         load_module = importlib.import_module("klygo.models.load")
         registry_names = {
             variant

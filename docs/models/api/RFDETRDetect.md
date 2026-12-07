@@ -7,7 +7,7 @@ detector = models.load("rfdetr/nano", device="cpu")
 results = detector.predict("image.jpg", prompt=" PERSON . ", verbose=False)
 ```
 
-Registered names: `rfdetr/nano`, `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`.
+Registered names: `rfdetr/base`, `rfdetr/nano`, `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`.
 
 ## Contract
 

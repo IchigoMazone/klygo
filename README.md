@@ -353,21 +353,21 @@ rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 
 | Family | Representative `models.load()` name |
 | --- | --- |
-| Ultralytics YOLO | `ultralytics/yolo11n` (also YOLOv8 and YOLO26 variants) |
+| Ultralytics YOLO | `ultralytics/yolo11n` (also YOLOv8, YOLO26, and RT-DETR `rtdetr-l`/`rtdetr-x` variants) |
 | Ultralytics YOLO-World | `ultralytics/yolov8s-worldv2` |
 | Hugging Face Grounding DINO | `huggingface/grounding-dino-tiny` |
 | Hugging Face Locate Anything | `huggingface/locate-anything-3b` |
-| Hugging Face Florence-2 | `huggingface/florence-2-base` |
-| Torchvision Faster R-CNN | `torchvision/faster-rcnn-mobilenet-v3-large-fpn` |
-| Detectron2 Faster R-CNN | `detectron2/faster-rcnn-r50-fpn` |
-| MMDetection RTMDet | `mmdet/rtmdet-tiny` |
-| TensorFlow SSD MobileNet V2 | `tensorflow/ssd-mobilenet-v2-320-coco` |
-| PaddleDetection PP-YOLOE+ | `paddledetection/ppyoloe-plus-s-coco` |
-| KerasHub D-FINE | `keras-hub/dfine-nano-coco` |
+| Hugging Face Florence-2 | `huggingface/florence-2-base` (also `huggingface/florence-2-large`) |
+| Torchvision Faster R-CNN | `torchvision/faster-rcnn-mobilenet-v3-large-fpn` (also `mobilenet-v3-large-320-fpn`, `resnet50-fpn-v2`) |
+| Detectron2 Faster R-CNN | `detectron2/faster-rcnn-r50-fpn` (also `r101-fpn`, `x101-fpn`) |
+| MMDetection RTMDet | `mmdet/rtmdet-tiny` (also `rtmdet-s`, `rtmdet-m`, `rtmdet-l`, `rtmdet-x`) |
+| TensorFlow SSD MobileNet | `tensorflow/ssd-mobilenet-v2-320-coco` (also `fpnlite-320`, `fpnlite-640`, `v1-fpn-640`) |
+| PaddleDetection PP-YOLOE+ | `paddledetection/ppyoloe-plus-s-coco` (also `-m-coco`, `-l-coco`, `-x-coco`) |
+| KerasHub D-FINE | `keras-hub/dfine-nano-coco` (also `small`, `medium`, `large`, `xlarge`) |
 | KerasHub RetinaNet | `keras-hub/retinanet-resnet50-fpn-coco` |
 | KerasCV YOLOv8 | `keras-cv/yolo-v8-m-pascalvoc` |
 | SuperGradients YOLO-NAS | `super-gradients/yolo-nas-s` (also `-m`, `-l`) |
-| Roboflow RF-DETR | `rfdetr/nano` (also `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`) |
+| Roboflow RF-DETR | `rfdetr/nano` (also `rfdetr/base`, `rfdetr/small`, `rfdetr/medium`, `rfdetr/large`) |
 | Native PyTorch Tiny YOLOv2 | `torch/tiny-yolov2-voc` |
 | Native Keras Tiny YOLOv2 | `keras/tiny-yolov2-voc` |
 

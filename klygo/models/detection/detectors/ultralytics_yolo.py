@@ -5,6 +5,11 @@ from typing import Any, Dict
 try:
     import torch
     from ultralytics import YOLO
+
+    try:
+        from ultralytics import RTDETR
+    except ImportError:
+        RTDETR = None
 except ImportError as exc:
     raise ImportError(
         "YOLO requires the Ultralytics model extra. "
@@ -27,7 +32,12 @@ class YOLODetect(Detector):
 
         options = self.metadata["model"]
         weights = options.get("weights")
-        self.model = YOLO(weights or self.model_id)
+        loader = (
+            RTDETR
+            if RTDETR is not None and str(self.model_id).lower().startswith("rtdetr")
+            else YOLO
+        )
+        self.model = loader(weights or self.model_id)
         if options["device"] is not None or options["dtype"] is not None:
             self.model.to(
                 device=options["device"],

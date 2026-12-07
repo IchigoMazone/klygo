@@ -38,6 +38,7 @@ def rf_module():
         "sys.modules",
         {
             "rfdetr": SimpleNamespace(
+                RFDETRBase=Mock(),
                 RFDETRNano=Mock(),
                 RFDETRSmall=Mock(),
                 RFDETRMedium=Mock(),
@@ -193,6 +194,7 @@ class TestPredictionBackends(unittest.TestCase):
         constructors = {
             name: Mock(side_effect=NativeRF)
             for name in (
+                "RFDETRBase",
                 "RFDETRNano",
                 "RFDETRSmall",
                 "RFDETRMedium",
@@ -200,7 +202,7 @@ class TestPredictionBackends(unittest.TestCase):
             )
         }
         with patch.multiple(rf, **constructors):
-            for size in ("nano", "small", "medium", "large"):
+            for size in ("base", "nano", "small", "medium", "large"):
                 detector = models.load(f"rfdetr/{size}")
                 self.assertIsInstance(detector, rf.RFDETRDetect)
                 constructors[f"RFDETR{size.capitalize()}"].assert_called_once_with()

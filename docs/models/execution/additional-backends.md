@@ -324,7 +324,7 @@ bboxes_xyxy, confidence and labels through the standard detection builder.
 ## Roboflow RF-DETR
 
 Install `pip install "klygo[rfdetr]"` for RF-DETR 1.13.x. Supported IDs are
-`rfdetr/nano`, `rfdetr/small`, `rfdetr/medium` and `rfdetr/large`.
+`rfdetr/base`, `rfdetr/nano`, `rfdetr/small`, `rfdetr/medium` and `rfdetr/large`.
 
 ```python
 from klygo import models

@@ -8,8 +8,12 @@ try:
     import torch
     from torchvision.transforms import Compose, ToTensor
     from torchvision.models.detection import (
+        FasterRCNN_MobileNet_V3_Large_320_FPN_Weights,
         FasterRCNN_MobileNet_V3_Large_FPN_Weights,
+        FasterRCNN_ResNet50_FPN_V2_Weights,
+        fasterrcnn_mobilenet_v3_large_320_fpn,
         fasterrcnn_mobilenet_v3_large_fpn,
+        fasterrcnn_resnet50_fpn_v2,
     )
 except (ImportError, RuntimeError) as exc:
     raise ImportError(
@@ -37,6 +41,28 @@ class FasterRCNNDetect(Detector):
         options = self.metadata["model"]
         weights_source = options.get("weights", "DEFAULT")
 
+        variants = {
+            "fasterrcnn_mobilenet_v3_large_fpn": (
+                fasterrcnn_mobilenet_v3_large_fpn,
+                FasterRCNN_MobileNet_V3_Large_FPN_Weights,
+            ),
+            "fasterrcnn_mobilenet_v3_large_320_fpn": (
+                fasterrcnn_mobilenet_v3_large_320_fpn,
+                FasterRCNN_MobileNet_V3_Large_320_FPN_Weights,
+            ),
+            "fasterrcnn_resnet50_fpn_v2": (
+                fasterrcnn_resnet50_fpn_v2,
+                FasterRCNN_ResNet50_FPN_V2_Weights,
+            ),
+        }
+        builder, weights_enum = variants.get(
+            self.model_id,
+            (
+                fasterrcnn_mobilenet_v3_large_fpn,
+                FasterRCNN_MobileNet_V3_Large_FPN_Weights,
+            ),
+        )
+
         constructor_options: Dict[str, Any] = {}
         local_weights = isinstance(weights_source, (str, PathLike)) and files.is_file(
             weights_source
@@ -44,11 +70,9 @@ class FasterRCNNDetect(Detector):
         if weights_source is None or local_weights:
             constructor_options.update(weights=None, weights_backbone=None)
         else:
-            constructor_options["weights"] = (
-                FasterRCNN_MobileNet_V3_Large_FPN_Weights.verify(weights_source)
-            )
+            constructor_options["weights"] = weights_enum.verify(weights_source)
 
-        self.model = fasterrcnn_mobilenet_v3_large_fpn(**constructor_options)
+        self.model = builder(**constructor_options)
         if local_weights:
             self.model.load_state_dict(
                 torch.load(weights_source, map_location="cpu", weights_only=True)
@@ -63,7 +87,7 @@ class FasterRCNNDetect(Detector):
             ),
         ).eval()
 
-        categories = FasterRCNN_MobileNet_V3_Large_FPN_Weights.DEFAULT.meta["categories"]
+        categories = weights_enum.DEFAULT.meta["categories"]
         self.names = {
             cid: name for cid, name in enumerate(categories) if name not in ("__background__", "N/A")
         }
