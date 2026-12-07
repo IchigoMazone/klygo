@@ -234,7 +234,7 @@ flowchart TD
 | **Media** | `media` | `from klygo import media` | Lazy image loading (`LazyImage`), unified indexed/streaming frames (`MediaFrames`), and `VideoReader` | [Guide](docs/media/README.md) |
 | **Preprocessing** | `preprocessing` | `from klygo import preprocessing as p` | 134+ lazy transforms, image quality metrics/predicates, and automatic coordinate restoration (`trace`) | [Guide](docs/preprocessing/README.md) |
 | **Models** | `models` | `from klygo import models` | 3-tier model hierarchy (`BaseModel`, `Detector`), schema builders, warmup, and multi-backend `load` | [Guide](docs/models/README.md) |
-| **Outputs** | `models.detection.results` | `from klygo.models.detection import results as outputs` | Standardized detection containers (`Box`, `Detection`, `Detections`, `DetectionGroup`) & `build_detections` | [Guide](docs/outputs/README.md) |
+| **Outputs** | `results` | `from klygo.models.detection import results` | Standardized detection containers (`Box`, `Detection`, `Detections`, `DetectionGroup`) & `build_detections` | [Guide](docs/outputs/README.md) |
 | **Postprocessing** | `postprocessing` | `from klygo import postprocessing as post` | Composable and direct box operations (`nms`, `threshold`, `clip`, `box_iou`, `top`) | [Guide](docs/postprocessing/README.md) |
 | **Metrics** | `metrics` | `from klygo import metrics` | 13 detection evaluation tools (COCO mAP, Precision/Recall/F1, PR curves, confusion matrix, sweeps, error analysis) | [Guide](docs/metrics/README.md) |
 | **Reports** | `reports` | `from klygo import reports` | Load training logs (`load`), `partition_summary`, multi-seed `aggregate_runs`, `threshold_audit`, `mining_breakdown` | [Guide](docs/reports/README.md) |
