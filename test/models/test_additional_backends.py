@@ -63,8 +63,10 @@ class TestAdditionalBackends(unittest.TestCase):
         self.assertEqual(managed[0].image_size, (20, 10))
         self.assertIn(label, detector.names.values())
         original = dict(detector.names)
-        native = detector.predict(self.images, native=True, verbose=False)
+        native = detector.predict(self.images, native=True, batch=len(self.images), verbose=False)
         self.assertIs(native, backend.last_output)
+        raw = detector.predict(self.images, raw=True, verbose=False)
+        self.assertIs(raw, backend.last_output)
         other_id = next(cid for cid, name in original.items() if name != label)
         other = detector.predict(self.images, prompt=other_id, batch=2, verbose=False)
         self.assertEqual(detector.names, original)
@@ -78,7 +80,7 @@ class TestAdditionalBackends(unittest.TestCase):
     def test_detectron2_load_pipeline_and_native_identity(self):
         backend = TorchDetector("d2")
         cfg = SimpleNamespace(
-            MODEL=SimpleNamespace(DEVICE="cpu", WEIGHTS=""),
+            MODEL=SimpleNamespace(DEVICE="cpu", WEIGHTS="", ROI_HEADS=SimpleNamespace(NUM_CLASSES=80)),
             INPUT=SimpleNamespace(MIN_SIZE_TEST=10, MAX_SIZE_TEST=20, FORMAT="BGR"),
             DATASETS=SimpleNamespace(TEST=("coco",)),
             merge_from_file=Mock(),
@@ -137,7 +139,8 @@ class TestAdditionalBackends(unittest.TestCase):
                         self.assertEqual(backend.seen[0]["image"][:, 0, 0].tolist(), [30, 20, 10])
             checkpoint_lookups = zoo.get_checkpoint_url.call_count
             custom = models.load(
-                "detectron2/faster-rcnn-r50-fpn", device="cpu", weights="custom.pth"
+                "detectron2/faster-rcnn-r50-fpn", device="cpu", weights=files.path("custom.pth"),
+                model_config="config.yaml", class_names={0: "cat", 1: "dog"}
             )
             self.assertEqual(zoo.get_checkpoint_url.call_count, checkpoint_lookups)
             checkpointer.load.assert_called_with("custom.pth")
@@ -161,7 +164,7 @@ class TestAdditionalBackends(unittest.TestCase):
 
     def test_mmdetection_uses_test_step_and_does_not_mutate_config(self):
         backend = TorchDetector("mm")
-        config = [{"type": "LoadImageFromFile"}, {"type": "PackDetInputs"}]
+        config = [{"type": "mmdet.InferencerLoader"}, {"type": "PackDetInputs"}]
         pipelines = []
 
         def compose(steps):
@@ -180,12 +183,12 @@ class TestAdditionalBackends(unittest.TestCase):
             path = files.join(directory, "model.json")
             models.export("mmdet/rtmdet-tiny", path)
             definition = models.configure("model.py", metadata=files.load(path, verbose=False))
-            detector = models.load(definition, weights="weights.pth")
+            detector = models.load(definition, weights=files.path("weights.pth"))
             self.check_modes(detector, backend)
         loader.assert_called_once_with(
             model="model.py", weights="weights.pth", device=None, show_progress=False
         )
-        self.assertEqual(config[0]["type"], "LoadImageFromFile")
+        self.assertEqual(config[0]["type"], "mmdet.InferencerLoader")
         self.assertEqual(pipelines[0][0]["type"], "mmdet.LoadImageFromNDArray")
 
     def test_mmdetection_accepts_an_already_built_processor(self):
@@ -269,7 +272,7 @@ class TestAdditionalBackends(unittest.TestCase):
                 to_tensor=lambda value, place: value,
             ),
             "ppdet": SimpleNamespace(model_zoo=zoo),
-            "ppdet.core.workspace": SimpleNamespace(load_config=lambda path: config),
+            "ppdet.core.workspace": SimpleNamespace(load_config=lambda path: config, create=Mock(return_value=backend)),
             "ppdet.data.reader": SimpleNamespace(
                 Compose=compose,
                 BatchCompose=batch_compose,
@@ -318,7 +321,7 @@ class TestAdditionalBackends(unittest.TestCase):
                 local, directory, signatures={"serving_default": local.serve}
             )
             detector = models.load(
-                'tensorflow/ssd-mobilenet-v2-320-coco', directory=directory
+                'tensorflow/ssd-mobilenet-v2-320-coco', directory=directory, class_names={1: 'person'}
             )
             managed = detector.predict(
                 self.images, batch=2, prompt="person", verbose=False
@@ -330,7 +333,7 @@ class TestAdditionalBackends(unittest.TestCase):
             original = signature(**detector.input_hook(self.images))
             with patch.object(detector, "signature", return_value=original) as call:
                 self.assertIs(
-                    detector.predict(self.images, native=True, verbose=False), original
+                    detector.predict(self.images, native=True, batch=len(self.images), verbose=False), original
                 )
                 call.assert_called_once()
             self.assertEqual(
@@ -377,18 +380,18 @@ class TestAdditionalBackends(unittest.TestCase):
             native = LocalModel()
             tf.saved_model.save(native, directory, signatures={"serving_default": native.serve})
             detector = models.load(
-                'tensorflow/ssd-mobilenet-v2-320-coco', directory=directory,
+                'tensorflow/ssd-mobilenet-v2-320-coco', directory=directory, class_names={1: 'person'},
             )
             self.assertIsInstance(detector.transform_hook.processor, tf.keras.Sequential)
             images = [Image.new("RGB", (5, 9), "white"), Image.new("L", (17, 7), 255)]
-            raw = detector.predict(images, native=True, verbose=False)
+            raw = detector.predict(images, native=True, batch=len(images), verbose=False)
             np.testing.assert_array_equal(raw["input_shape"].numpy(), [2, 8, 12, 3])
             np.testing.assert_allclose(raw["detection_scores"].numpy(), 1)
             result = detector.predict(images, batch=2, verbose=False)
             np.testing.assert_allclose(result[0].boxes, [[0, 0, 5, 9]])
             np.testing.assert_allclose(result[1].boxes, [[0, 0, 17, 7]])
             with patch.object(detector, "signature", return_value=raw) as signature:
-                self.assertIs(detector.predict(images, native=True, verbose=False), raw)
+                self.assertIs(detector.predict(images, native=True, batch=len(images), verbose=False), raw)
                 signature.assert_called_once()
 
     def test_keras_presets_build_concrete_classes_and_preserve_raw_outputs(self):
@@ -451,7 +454,7 @@ class TestAdditionalBackends(unittest.TestCase):
                         "decode_predictions",
                         side_effect=AssertionError("decoded native"),
                     ):
-                        raw = detector.predict(self.images, native=True, verbose=False)
+                        raw = detector.predict(self.images, native=True, batch=len(self.images), verbose=False)
                     self.assertIs(raw, backend.last_output)
                 self.assertEqual(loader.call_args.args[0], detector.model_id)
                 self.assertTrue(loader.call_args.kwargs["load_weights"])

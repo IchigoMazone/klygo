@@ -14,6 +14,7 @@ except ImportError as exc:
     ) from exc
 
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from .._labels import PASCAL_VOC
 from ..hooks import (
     ClassPrompt,
@@ -29,7 +30,7 @@ __all__ = ["TinyYOLOV2", "KerasTinyYOLOV2Detect"]
 class TinyYOLOV2(keras.Model):
     """Explicit nine-convolution VOC model with native dense box decoding."""
 
-    def __init__(self, anchors, **kwargs):
+    def __init__(self, anchors, num_classes=20, class_names=None, **kwargs):
         super().__init__(**kwargs)
 
         anchors = np.asarray(anchors, dtype=np.float32)
@@ -40,6 +41,8 @@ class TinyYOLOV2(keras.Model):
         ):
             raise ValueError("Expected five finite positive anchor pairs")
 
+        self.num_classes = num_classes
+        self.class_names = class_names
         self.anchor_config = anchors.tolist()
         self.anchors = self.add_weight(
             name="anchors",
@@ -154,7 +157,7 @@ class TinyYOLOV2(keras.Model):
                     epsilon=1e-5, momentum=0.9, name="bn_7", dtype=self.dtype_policy
                 ),
                 layers.LeakyReLU(negative_slope=0.1, dtype=self.dtype_policy),
-                layers.Conv2D(125, 1, name="region_logits", dtype=self.dtype_policy),
+                layers.Conv2D(5 * (5 + num_classes), 1, name="region_logits", dtype=self.dtype_policy),
             ],
             name="features",
         )
@@ -167,7 +170,9 @@ class TinyYOLOV2(keras.Model):
         logits = self.model(inputs, training=training)
 
         batch, height, width, _ = ops.shape(logits)
-        x = ops.reshape(logits, (batch, height, width, 5, 25))
+        x = ops.reshape(logits, (batch, height, width, 5, 5 + self.num_classes))
+        if training is True:
+            return x
 
         # Grid
         cells = ops.ones_like(x[..., 0, 0])
@@ -207,7 +212,7 @@ class TinyYOLOV2(keras.Model):
 
         return ops.reshape(
             ops.concatenate([boxes, scores], axis=-1),
-            (batch, height * width * 5, 24),
+            (batch, height * width * 5, 4 + self.num_classes),
         )
 
     def call(self, inputs, training=None):
@@ -217,6 +222,8 @@ class TinyYOLOV2(keras.Model):
         return {
             **super().get_config(),
             "anchors": self.anchor_config,
+            "num_classes": self.num_classes,
+            "class_names": self.class_names,
         }
 
 
@@ -236,7 +243,10 @@ class KerasTinyYOLOV2Detect(Detector):
             raise ValueError(
                 "Select KERAS_BACKEND=torch or tensorflow before importing Keras"
             )
+        saved = checkpoint_metadata(options)
         size = options["image_size"]
+        if size is None:
+            size = saved.get("preprocessing", {}).get("image_size", 416)
 
         if (
             isinstance(size, bool)
@@ -251,18 +261,25 @@ class KerasTinyYOLOV2Detect(Detector):
             if engine == "tensorflow" and options["device"] is not None
             else nullcontext()
         )
+        weights = options["weights"]
         with scope:
-            self.model = TinyYOLOV2(
-                options["anchors"], name="tiny_yolov2_voc", dtype=options["dtype"]
-            )
-            self.model.build((None, None, None, 3))
-
-            if options["weights"] is not None:
-                self.model.load_weights(options["weights"])
+            if weights is not None and str(weights).endswith(".keras"):
+                self.model = keras.saving.load_model(weights, compile=False)
+                self.names = class_names(getattr(self.model, "class_names", None) or saved.get("names"))
+            else:
+                self.names = class_names(saved.get("names", PASCAL_VOC if weights is None else None))
+                architecture = {"anchors": options["anchors"], "num_classes": max(self.names)+1}
+                architecture.update(saved.get("model_config", {}))
+                self.model = TinyYOLOV2(
+                    **architecture, class_names=self.names,
+                    name="tiny_yolov2_voc", dtype=options["dtype"],
+                )
+                self.model.build((None, None, None, 3))
+                if weights is not None:
+                    self.model.load_weights(weights)
         if engine == "torch":
             self.model.to(options["device"])
 
-        self.names = dict(enumerate(PASCAL_VOC))
         processor = keras.Sequential(
             [
                 keras.layers.Resizing(size, size, data_format="channels_last"),

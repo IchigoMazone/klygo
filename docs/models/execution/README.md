@@ -3,8 +3,7 @@
 `Detector` owns batching, streaming, preprocessing traces, metadata and standardized
 outputs. Concrete wrappers own their native inference and result conversion.
 The former `models/backend` package has been removed. Old imports from
-`klygo.models.backend` must migrate; custom Detector convenience methods remain
-supported.
+`klygo.models.backend` must migrate to native wrappers and the existing hooks.
 
 Concrete model implementations live in `klygo/models/detection/detectors/`.
 The shared `base.py`, `hooks.py`, `functional.py`, `results.py` and `_labels.py`
@@ -39,7 +38,6 @@ Padding and invalid geometry are still handled as part of format normalization.
 `model.names` is the fixed, original vocabulary for a closed detector. Open and
 free-form detectors expose `{}`. Prediction, forward, warmup and benchmark never
 change this mapping. Use **result.names** for the effective prediction vocabulary.
-The redundant `original_names` model attribute has been removed.
 
 | Kind | model.names | Result vocabulary | ID assignment |
 | --- | --- | --- | --- |
@@ -79,14 +77,16 @@ lazy stream). IDs are preserved, never renumbered when a class is absent. Anothe
 predict call starts a fresh generated-label mapping. Packed output uses the same IDs.
 Returned mapping dictionaries can be edited without changing the model or session.
 
-YOLO-World compares ordered native classes under the prediction lock. An exclusive
-stream sets its classes at most once when they change; batches do not restore a
-previous native vocabulary. Interleaved streams reapply their own classes under
-lock. Benchmark and warmup restore native state and remembered configuration at
-their boundary. Native lazy YOLO-World results use an iterator guard and a private
-Ultralytics predictor facade sharing the weights, avoiding its lock across yields;
-yielded native result objects are preserved without conversion. Direct changes to
-the raw backend outside Klygo are the caller's responsibility.
+YOLO-World compares ordered native classes before prediction and calls
+set_classes only when they change. Native/Managed batches execute sequentially
+within their owning session; the instance supports one active session and has no
+Klygo prediction lock. Benchmark and
+warmup restore native state and remembered configuration at their boundary.
+Raw model_stream returns the original Ultralytics iterator without a guard,
+model copy or private predictor. Finish or close that upstream stream before
+another prediction or class change on the same instance. Upstream predictor
+locking remains native behavior; interleaved Raw streams are not an additional
+Klygo guarantee. Direct changes to the backend remain the caller's responsibility.
 
 ## Responsibilities
 
@@ -96,15 +96,15 @@ the raw backend outside Klygo are the caller's responsibility.
 | `models/detection/detectors/ultralytics_yolo.py`, `ultralytics_yolo_world.py` | Native Ultralytics calls and predictor reuse |
 | `models/detection/detectors/huggingface_grounding_dino.py`, `huggingface_locate_anything.py` | Transformers inputs and output-device alignment |
 | `models/detection/detectors/torchvision_faster_rcnn.py` | Native Torchvision inputs, inference and results |
-| `models/_frameworks/` | Private framework-specific conversion helpers shared by related models |
-| `models/runtime/` | Lazy Torch/Keras device, precision, inference context, barriers and cache management |
-| `models/_compat.py` | Historical custom-wrapper convenience dispatch |
-| `models/execution/` | Thin aliases for existing imports |
+| `models/detection/hooks.py` | Input, transform, prompt and output conversion hooks |
+| `models/detection/results.py` | Detection containers and result construction |
+| `models/utils.py` | Native runtime inspection and benchmark barriers |
+| `models/_benchmark*.py` | Private benchmark orchestration, timing and cleanup |
 
-New custom models only need to implement `forward(images, prompt=None)` and return
-one standardized detection per image. Calling `self.cast_inputs`,
-`self.run_inference` or `self.format_results` is optional; existing custom models
-using those methods keep their previous framework behavior.
+Custom detectors implement `forward(images, prompt=None, native=False, **kwargs)`.
+Use native preprocessing/inference and the existing output hook; preserve the
+forward native payload when requested. Former cast_inputs/run_inference/
+format_results convenience methods are not part of the current Detector API.
 
 ## Optional prediction sessions
 
@@ -112,28 +112,32 @@ A wrapper may override the private context-manager hook
 `_prediction_session(options)` and yield an inference callable accepting
 `images` and `prompt`. Managed prediction opens it once for all batches. A lazy
 stream opens it on consumption and closes it on exhaustion, explicit close or
-inference failure. The default yields `self.forward`; old custom Ultralytics
-wrappers also retain transparent predictor preparation. The options argument
+inference failure. The default yields `self.forward`. The options argument
 contains the resolved metadata for that prediction; hooks should read it rather
-than relying on mutable global configuration. Session state should be local to
-the context so interleaved streams do not overwrite each other.
+than relying on mutable global configuration. Session state stays local to its one owner; concurrent sessions on the same
+instance are unsupported.
 
-YOLO's predictor optimization remains in its wrapper's session setup. Other
-frameworks may use the same hook for their own preparation; no model is required
-to implement an optimization hook. Native source decoding retains the backend's
+Ultralytics predictor reuse remains native behavior. Custom wrappers may use
+the session hook for their own setup/cleanup; it is optional. Native source decoding retains the backend's
 own lifecycle.
 
 ## Migration
 
-Use [Detector convenience methods and runtime helpers](api/common.md) or own
-native inference in a wrapper. Framework guides:
+Use [native runtime inspection](api/common.md) and existing conversion hooks,
+or own native inference inside a custom wrapper. Framework guides:
 
 - [Ultralytics](api/ultralytics.md)
 - [Hugging Face](api/huggingface.md)
 - [Torchvision](api/torchvision.md)
 - [Keras](api/keras.md)
 
-Accelerator lifecycle helpers also live in `klygo.models.runtime`. Importing that
-module does not import Torch, Keras, Transformers or Ultralytics. Engines are
-loaded only when selected. Framework-specific detection helpers are private
-implementation details, not additional requirements for custom models.
+There is no exposed models.runtime package. Native model APIs own placement and
+precision; private benchmark helpers inspect the actual runtime for barriers and
+owned-resource cleanup. They are not a public custom-wrapper execution API.
+
+## Instance ownership
+
+One active inference session per detector instance. Each inference thread owns
+its instances; finish or close streams before reusing an instance. See the
+[concurrency contract](../thread-safety.md) for native limitations, shared resources,
+benchmark seed behavior and validation status.

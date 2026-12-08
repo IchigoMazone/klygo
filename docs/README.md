@@ -66,7 +66,7 @@ Every public Klygo module provides verified reference documentation (`docs/<modu
 
 ## 3. Backend Extension Layer Guides
 
-- **[Native model execution](models/execution/README.md)**: Detector sessions, native framework calls and lazy `models.runtime` accelerator lifecycle helpers.
+- **[Native model execution](models/execution/README.md)**: Detector sessions, native framework calls, conversion hooks and benchmark runtime inspection.
   - [Ultralytics](models/execution/api/ultralytics.md)
   - [Hugging Face](models/execution/api/huggingface.md)
   - [Torchvision](models/execution/api/torchvision.md)

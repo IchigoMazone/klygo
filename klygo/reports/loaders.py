@@ -11,192 +11,65 @@ from klygo import archive, config, datasets, files, mining, validators
 from klygo.models.detection.results import Detections
 
 
-_METRIC_ALIASES = {
-    "metrics/precision(B)": "precision",
-    "metrics/recall(B)": "recall",
-    "metrics/mAP50(B)": "mAP50",
-    "metrics/mAP50-95(B)": "mAP50-95",
-    "precision": "precision",
-    "recall": "recall",
-    "mAP50": "mAP50",
-    "mAP50-95": "mAP50-95",
-    "f1": "f1",
-}
-
-
-def _to_number(raw: Any) -> Any:
-    """Convert numeric strings to finite int or float while preserving other values."""
-    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        return None if (isinstance(raw, float) and not math.isfinite(raw)) else raw
-    text = str(raw).strip()
-    if not text:
-        return 0.0
-    try:
-        if "." not in text and "e" not in text.lower() and text.lower() not in {"nan", "inf", "-inf", "+inf"}:
-            return int(text)
-        value = float(text)
-        return None if not math.isfinite(value) else value
-    except ValueError:
-        return text
-
-
-def _row_selection_score(row: Mapping[str, Any], best: str) -> Optional[float]:
-    """Compute the scalar selection score for a single epoch row."""
-    if best == "fitness":
-        m50 = row.get("mAP50")
-        m95 = row.get("mAP50-95")
-        if isinstance(m50, (int, float)) and isinstance(m95, (int, float)):
-            return 0.1 * float(m50) + 0.9 * float(m95)
-        return None
-    val = row.get(best)
-    return float(val) if isinstance(val, (int, float)) else None
-
-
 def load(
     source: str | PathLike[str],
     *,
     format: str = "yolo",
     best: str = "auto",
+    mode: str = "auto",
     verbose: bool = False,
 ) -> dict[str, Any]:
-    """Load training logs and hyperparameters from a run directory.
+    """Read native training artifacts without inventing missing observations.
 
     Parameters
     ----------
     source : str or os.PathLike[str]
-        Run directory containing ``results.csv`` and optional ``args.yaml``.
-    format : {'yolo'}, default='yolo'
-        Training log format. Currently only ``'yolo'`` (Ultralytics) is supported.
+        Native run directory or self-contained run archive.
+    format : str, default='yolo'
+        yolo, mmdet, super_gradients, rfdetr, transformers, keras, tensorflow,
+        paddledet, detectron2 or torch. Specify the actual native format.
     best : str, default='auto'
-        Criterion to select ``best_epoch``: ``'auto'`` (``mAP50-95`` then ``mAP50``),
-        ``'fitness'`` (``0.1 * mAP50 + 0.9 * mAP50-95``), ``'last'``, or a metric name.
+        AP50:95 then AP50, last, or a recorded metric. Fitness must be recorded.
+    mode : {'auto', 'min', 'max'}, default='auto'
+        Selection direction; auto minimizes loss and maximizes other metrics.
     verbose : bool, default=False
-        Display progress when loading run files.
+        Show file-loading progress.
 
     Returns
     -------
-    dict[str, Any]
-        Pure-Python dictionary with ``config``, ``history``, ``best_epoch``,
-        ``total_time_s``, and ``best_metrics``.
-
-    Raises
-    ------
-    TypeError
-        If ``source`` or ``format`` has an invalid type.
-    ValueError
-        If ``format`` is unsupported or ``results.csv`` is empty.
-    FileNotFoundError
-        If ``source`` or ``results.csv`` does not exist.
+    dict
+        source, config, best_epoch, total_time_s, best_metrics and aligned history.
+        Missing values are None; config records format, axis and best_step.
     """
-    validators.validate_type(source, (str, PathLike), "source")
+    from ._training_logs import FORMATS, normalize, read
+
     validators.validate_type(format, str, "format")
     validators.validate_type(best, str, "best")
+    validators.validate_type(mode, str, "mode")
     validators.validate_type(verbose, bool, "verbose")
+    if format not in FORMATS:
+        raise ValueError(f"Unsupported training log format: {format}")
+    if mode not in {"auto", "min", "max"}:
+        raise ValueError("mode must be auto, min or max")
+    path = files.path(source)
+    if not files.exists(path):
+        raise FileNotFoundError(f"Training source not found: {source}")
 
-    if format.lower() != "yolo":
-        raise ValueError("format must be 'yolo'")
+    def report(root):
+        rows, settings = read(root, format)
+        settings, epoch, runtime, metrics, history = normalize(rows, settings, format, best, mode)
+        return {"source": str(source), "config": settings, "best_epoch": epoch,
+                "total_time_s": runtime, "best_metrics": metrics, "history": history}
 
-    run_dir = files.path(source)
-    if not files.exists(run_dir):
-        raise FileNotFoundError(f"run directory does not exist: {run_dir}")
-
-    if files.is_file(run_dir) and files.extension(run_dir).lower() == ".zip":
-        with tempfile.TemporaryDirectory(prefix="klygo_report_") as temp_dir:
-            archive.extract(run_dir, temp_dir, overwrite=True, verbose=verbose)
-            extracted_root = files.path(temp_dir)
-            if not files.is_file(extracted_root / "results.csv"):
-                candidates = files.find(extracted_root, "results.csv", recursive=True)
-                if len(candidates) == 1:
-                    extracted_root = candidates[0].parent
-            results_path = extracted_root / "results.csv"
-            if not files.is_file(results_path):
-                raise FileNotFoundError(f"results.csv not found in: {run_dir}")
-            args_path = extracted_root / "args.yaml"
-            run_config = (
-                dict(config.load(args_path, verbose=verbose).to_dict())
-                if files.is_file(args_path)
-                else {}
-            )
-            raw_rows = files.load(results_path, verbose=verbose)
-    else:
-        results_path = run_dir / "results.csv"
-        if not files.is_file(results_path):
-            raise FileNotFoundError(f"results.csv not found in: {run_dir}")
-
-        args_path = run_dir / "args.yaml"
-        run_config = (
-            dict(config.load(args_path, verbose=verbose).to_dict())
-            if files.is_file(args_path)
-            else {}
-        )
-
-        raw_rows = files.load(results_path, verbose=verbose)
-
-    if not raw_rows:
-        raise ValueError(f"results.csv is empty: {results_path}")
-
-    history: dict[str, list[Any]] = {}
-    cleaned_rows: list[dict[str, Any]] = []
-    for raw_row in raw_rows:
-        row: dict[str, Any] = {}
-        for key, value in raw_row.items():
-            clean_key = str(key).strip()
-            parsed = _to_number(value)
-            row[clean_key] = parsed
-            alias = _METRIC_ALIASES.get(clean_key)
-            if alias and alias not in row:
-                row[alias] = parsed
-        p = float(row.get("precision", 0.0) or 0.0)
-        r = float(row.get("recall", 0.0) or 0.0)
-        if "f1" not in row and ("precision" in row or "recall" in row):
-            row["f1"] = (2.0 * p * r / (p + r)) if (p + r) > 0 else 0.0
-        cleaned_rows.append(row)
-        for key, value in row.items():
-            history.setdefault(key, []).append(value)
-
-    best_key = best.strip()
-    if best_key == "last":
-        best_idx = len(cleaned_rows) - 1
-    else:
-        if best_key == "auto":
-            candidate_keys = ("mAP50-95", "mAP50")
-            score_key = next((k for k in candidate_keys if k in history), None)
-        else:
-            score_key = best_key
-
-        if score_key is not None:
-            scored_indices = [
-                (idx, _row_selection_score(cleaned_rows[idx], score_key))
-                for idx in range(len(cleaned_rows))
-            ]
-            finite_indices = [(idx, val) for idx, val in scored_indices if val is not None]
-            best_idx = (
-                max(finite_indices, key=lambda item: item[1])[0]
-                if finite_indices
-                else len(cleaned_rows) - 1
-            )
-        else:
-            best_idx = len(cleaned_rows) - 1
-
-    best_row = cleaned_rows[best_idx]
-    best_epoch = int(best_row.get("epoch", best_idx + 1))
-    times = history.get("time", [])
-    total_time_s = float(times[-1]) if times else 0.0
-
-    best_metrics = {
-        key: float(best_row[key])
-        for key in ("precision", "recall", "f1", "mAP50", "mAP50-95")
-        if key in best_row and isinstance(best_row[key], (int, float))
-    }
-
-    return {
-        "source": str(run_dir),
-        "config": run_config,
-        "best_epoch": best_epoch,
-        "total_time_s": total_time_s,
-        "best_metrics": best_metrics,
-        "history": history,
-    }
+    if files.is_file(path):
+        with tempfile.TemporaryDirectory(prefix="klygo_report_") as directory:
+            archive.extract(path, directory, overwrite=True, verbose=verbose)
+            root = files.path(directory)
+            children = files.list_entries(root)
+            if len(children) == 1 and files.is_dir(children[0]):
+                root = children[0]
+            return report(root)
+    return report(path)
 
 
 def _count_split_boxes(images_dir: Any, labels_dir: Any) -> tuple[int, int, int]:

@@ -378,3 +378,9 @@ detector = models.load(
     weights="path/to/custom_checkpoint.pth",
 )
 ```
+
+RF-DETR 1.13 can expose a reserved background slot at low confidence. Managed
+conversion omits that non-object slot when it is absent from the foreground
+vocabulary. A mapped foreground ID is retained (including sparse COCO ID 90).
+Native output remains the exact upstream object, including any background rows.
+This conversion does not impose a confidence threshold or NMS.

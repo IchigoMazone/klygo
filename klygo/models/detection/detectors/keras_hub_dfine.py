@@ -17,6 +17,7 @@ from klygo.models.detection.hooks import (
     KerasDetectionOutput,
 )
 
+from .._checkpoint import checkpoint_metadata, class_names
 from .._labels import COCO
 
 __all__ = ["DFineDetect"]
@@ -42,12 +43,17 @@ class DFineDetect(_KerasImageDetector):
             else nullcontext()
         )
         with scope:
-            self.model = keras_hub.models.DFineObjectDetector.from_preset(
-                options.get("weights") or self.model_id, dtype=options["dtype"]
-            )
+            if options.get("weights") is not None and str(options["weights"]).endswith(".keras"):
+                self.model = keras.saving.load_model(options["weights"], compile=False)
+            else:
+                self.model = keras_hub.models.DFineObjectDetector.from_preset(
+                    options.get("weights") or self.model_id, dtype=options["dtype"]
+                )
         if engine == "torch":
             self.model.to(options["device"])
-        self.names = dict(enumerate(COCO))
+        saved = checkpoint_metadata(options)
+        native_names = getattr(self.model, "class_names", None)
+        self.names = class_names(native_names or saved.get("names", dict(enumerate(COCO)) if options.get("weights") is None else None))
         self.prompt_hook = ClassPrompt()
         self.transform_hook = ProcessorTransform(
             processor=self.model.preprocess_samples

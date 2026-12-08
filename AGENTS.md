@@ -15,7 +15,7 @@ Klygo is a modular, composable Python toolkit (`Python >= 3.10`) organized into 
                                 ├── Ultralytics (YOLOv8/v11, YOLO-World v2)
                                 ├── Hugging Face / PyTorch (Grounding DINO, DETR, custom nn.Module)
                                 ├── Torchvision (Faster R-CNN, RetinaNet, FCOS, SSD)
-                                └── Keras 3 / KerasHub (RT-DETR / D-FINE, RetinaNet on torch/jax/tf)
+                                └── Keras 3 / KerasHub (RT-DETR / D-FINE, RetinaNet on Torch/TensorFlow)
 4. Outputs, Post, Reports & Graphics : klygo.models.detection.results • klygo.postprocessing • klygo.metrics • klygo.reports • klygo.graphics
    Shared Foundation          : klygo.utils (ProgressBar, human_size) • klygo.validators
 ```
@@ -132,8 +132,8 @@ Inside Klygo modules, examples (`examples/`), tutorials (`tutorials/`), and inte
 
 ### 3.1. 3-Tier Model Hierarchy
 1. **Layer 1 (`models.BaseModel` in `klygo/models/base.py`)**: Manages `metadata`, `details`, `flags`, `state` (`LOADING`, `READY`), and `info()`.
-2. **Layer 2 (`models.Detector` in `klygo/models/detection/base.py`)**: Implements `predict(source, prompt=None, stream=False, **kwargs)`, automatic coordinate restoration from `klygo.preprocessing` traces, `warmup()`, `benchmark()`, with native wrapper inference and shared accelerator lifecycle helpers in `klygo.models.runtime`.
-3. **Layer 3 (Concrete Wrappers & Custom Subclasses)**: Implement `forward(self, images: list[PIL.Image.Image], prompt=None) -> list[Detection]`.
+2. **Layer 2 (`models.Detector` in `klygo/models/detection/base.py`)**: Implements `predict(source, prompt=None, stream=False, **kwargs)`, automatic coordinate restoration from `klygo.preprocessing` traces, `warmup()`, `benchmark()`, with Raw/Native/Managed inference. Concrete wrappers own hardware; `models.runtime` is not exposed.
+3. **Layer 3 (Concrete Wrappers & Custom Subclasses)**: Implement `forward(self, images, prompt=None, native=False, **kwargs)`; return the original forward payload for native, otherwise per-image Detection frames.
 
 ### 3.2. Custom Adapters Only When Needed
 
@@ -169,23 +169,15 @@ class CustomDetector(models.Detector):
         # Attach framework model to self.model and class map to self.names
         self.model = ...
         self.names = {0: "person", 1: "car"}
+        from klygo.models.detection.hooks import DetectionOutput
+        self.output_hook = DetectionOutput()
 
-    def forward(self, images, prompt=None):
-        # 2. Read active runtime parameters from self.metadata["post"]
-        post_cfg = dict(self.metadata.get("post", {}))
-        threshold = float(post_cfg.get("threshold", 0.25))
-
-        # 3. Optionally use Detector helpers, or own native tensor/model calls
-        inputs = self.cast_inputs(preprocessed_tensors)
-        raw_outputs = self.run_inference(inputs)
-        formatted = self.format_results(raw_outputs)
-
-        # 4. Pack normalized [{'boxes', 'scores', 'labels', 'class_ids'}] into Detection frames
-        return outputs.build_detections(
-            images,
-            formatted,
-            metadata={"prompt": prompt, **post_cfg},
-            names=self.names,
+    def forward(self, images, prompt=None, native=False):
+        # Native model preparation/calls belong to this custom backend boundary.
+        records = self.model(images)
+        return self.output_hook(
+            images, records, names=self.names, native=native,
+            metadata={"prompt": prompt, **self.metadata["post"]},
         )
 
 
@@ -212,7 +204,7 @@ detector = models.load(configured)
 
 ### 3.3. Backend-Specific Notes
 - **Ultralytics (`backend="Ultralytics"`)**: Built-in `YOLODetect` (`yolov8n.pt`) and `YOLOWorldDetect` (`yolov8s-worldv2.pt`). Passing a `.pt` path directly to `models.load("yolov8n.pt")` auto-instantiates `YOLODetect`. See [`docs/models/execution/api/ultralytics.md`](docs/models/execution/api/ultralytics.md).
-- **Hugging Face (`backend="Hugging Face"`)**: Built-in `GroundingDinoDetect`. `self.cast_inputs(batch_feature)` casts float tensors (`pixel_values`) while keeping `input_ids` as `int64`. Use `out_dev = self.get_output_device(raw_outputs)` and `self.sync_device(inputs["input_ids"], out_dev)` for multi-GPU safety. See [`docs/models/execution/api/huggingface.md`](docs/models/execution/api/huggingface.md).
+- **Hugging Face (`backend="Hugging Face"`)**: Built-in `GroundingDinoDetect`. Use the existing HuggingFaceTensorInput and output hooks; preserve processor behavior and native payloads. Do not invent cast_inputs/run_inference methods. See [`docs/models/execution/api/huggingface.md`](docs/models/execution/api/huggingface.md).
 - **Torchvision (`backend="Torchvision"`)**: Generic adapter for caller-owned models (e.g., `fasterrcnn_mobilenet_v3_large_fpn(weights=FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1)`). Expects `list[Tensor[C, H, W]]` in `[0.0, 1.0]`. See [`docs/models/execution/api/torchvision.md`](docs/models/execution/api/torchvision.md).
 - **Keras 3 / KerasHub (`backend="Keras"`)**: Set `os.environ["KERAS_BACKEND"] = "torch"` before importing Keras to use the Torch engine. D-FINE uses the model's preprocessing and decoder, then restores box coordinates through its output hook. See [`docs/models/execution/api/keras.md`](docs/models/execution/api/keras.md).
 
@@ -289,3 +281,17 @@ Always run these commands from the repository root (`c:\Users\Mine\Downloads\kly
 # 5. Run the 4-backend real-data evaluation workflow (Ultralytics YOLO, YOLO-World, Torchvision Faster R-CNN, KerasHub D-FINE)
 .venv\Scripts\python examples/integration/multi_backend_workflow.py
 ```
+
+## 7. Current inference and training references
+
+Use `backend/model-name` registry IDs in examples. Raw preserves the source object
+at the forward boundary and returns its native payload while keeping forward hooks.
+Native uses the base media/batching pipeline; Managed builds Detections.
+Each inference thread owns its instance; each instance has one active session.
+Follow [the ownership contract](docs/models/thread-safety.md).
+
+Training uses native backend trainers, not a common Klygo Trainer. Use the
+[per-backend training guides](docs/training/README.md), full example sources,
+checkpoint directory layouts and explicit CLI boundaries. Preserve native
+optimizer checkpoints for resume and native inference exports for models.load.
+Do not treat diagnostics or historical smoke results as all-model acceptance.

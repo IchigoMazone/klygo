@@ -78,7 +78,7 @@ class TestBenchmark(unittest.TestCase):
             source=self.images,
         )
         self.assertTrue(report["passed"], report["cases"])
-        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 4)
+        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 3)
         self.assertEqual(report["counts"]["UNSUPPORTED"], 1)
         cases = {r["id"]: r for r in report["cases"]}
         self.assertEqual(cases["outputs/images_16"]["details"]["frames"], 16)
@@ -133,6 +133,34 @@ class TestBenchmark(unittest.TestCase):
                     video_source=self.video,
                 )
 
+    def test_paddle_like_state_fingerprint_does_not_import_torch(self):
+        from klygo.models._benchmark import _weights
+        from types import SimpleNamespace
+
+        class Tensor:
+            shape = (2,)
+            dtype = "float32"
+
+            def __init__(self):
+                self.values = np.array([1, 2], dtype=np.float32)
+
+            def detach(self):
+                raise AssertionError("Torch conversion applied to a foreign tensor")
+
+            def numpy(self):
+                return self.values
+
+        tensor = Tensor()
+        model = SimpleNamespace(
+            model=SimpleNamespace(state_dict=lambda: {"weights": tensor})
+        )
+        with patch.dict("sys.modules", {"torch": None}):
+            first = _weights(model)
+            self.assertEqual(_weights(model), first)
+            tensor.values[0] = 3
+            self.assertNotEqual(_weights(model), first)
+        self.assertEqual(first["kind"], "state_dict")
+
     def test_unexpected_errors_are_not_unsupported(self):
         with patch.object(
             self.model, "forward", side_effect=ValueError("backend regression")
@@ -145,8 +173,8 @@ class TestBenchmark(unittest.TestCase):
                 source=self.images,
             )
         self.assertFalse(report["passed"])
-        self.assertEqual(report["counts"]["FAIL"], 4)
-        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 4)
+        self.assertEqual(report["counts"]["FAIL"], 6)
+        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 3)
 
     def test_random_states_are_restored(self):
         random.seed(123)
@@ -316,7 +344,7 @@ class TestBenchmark(unittest.TestCase):
                     video_source=self.video,
                     source=self.images,
                 )
-        with self.assertRaisesRegex(ValueError, "16"):
+        with self.assertRaisesRegex(ValueError, "at least 2 images"):
             self.model.benchmark(
                 [Image.new("RGB", (16, 16))],
                 preset="compatibility",
@@ -384,10 +412,10 @@ class TestBenchmark(unittest.TestCase):
         load.assert_not_called()
         self.assertEqual(result["status"], "SKIPPED_POLICY")
 
-    def test_registry_enumerates_only_44_concrete_candidates(self):
+    def test_registry_enumerates_only_71_concrete_candidates(self):
         candidates = orchestrator._candidates()
-        self.assertEqual(len(candidates), 44)
-        self.assertEqual(len(set(candidates)), 44)
+        self.assertEqual(len(candidates), 71)
+        self.assertEqual(len(set(candidates)), 71)
         self.assertIn("huggingface/grounding-dino-tiny", candidates)
         self.assertNotIn("huggingface/grounding-dino-*", candidates)
 

@@ -439,6 +439,9 @@ def convert(
     voc_1_based: bool = False,
     overwrite: bool = False,
     verbose: bool = False,
+    mode: str = "legacy",
+    missing_labels: str = "error",
+    pixel_tolerance: float = 1e-5,
     **kwargs,
 ) -> None:
     """Convert Pascal VOC XML or COCO instances JSON to a flat YOLO dataset.
@@ -472,6 +475,15 @@ def convert(
         Whether to overwrite an existing target directory or archive.
     verbose : bool, default=False
         Whether to display progress information.
+    mode : {'legacy', 'strict', 'preserve', 'lossy'}, default='legacy'
+        Legacy retains the original flat VOC/COCO-to-YOLO behavior. Other modes
+        support all twelve directed pairs of YOLO, COCO, VOC and TFRecord,
+        preserve splits and image bytes, and validate native annotations.
+    missing_labels : {'error', 'empty'}, default='error'
+        Explicit missing-annotation policy in non-legacy modes.
+    pixel_tolerance : float, default=1e-5
+        Accepted pixel error for VOC integer and TFRecord float32 coordinates.
+        Strict/preserve reject greater error; lossy writes an audit entry.
     **kwargs
         Additional options. Passing ``tree`` raises an explicit migration error.
 
@@ -506,6 +518,22 @@ def convert(
         raise TypeError(f"unexpected conversion options: {sorted(kwargs)}")
     if not target:
         raise ValueError("target destination must be specified")
+
+    validators.validate_type(overwrite, bool, "overwrite")
+    validators.validate_type(verbose, bool, "verbose")
+    validators.validate_type(voc_1_based, bool, "voc_1_based")
+    if mode not in {"legacy", "strict", "preserve", "lossy"}:
+        raise ValueError("mode must be legacy, strict, preserve or lossy")
+    if mode != "legacy":
+        from ._conversion import convert_records
+        convert_records(
+            source, target, src_format=src_format, dst_format=dst_format,
+            images=images, annotations=annotations, classes=classes,
+            image_ids=image_ids, voc_1_based=voc_1_based, overwrite=overwrite,
+            verbose=verbose, mode=mode, missing_labels=missing_labels,
+            pixel_tolerance=pixel_tolerance,
+        )
+        return
 
     src_fmt = str(src_format).strip().lower()
     if src_fmt not in _SUPPORTED_SRC:

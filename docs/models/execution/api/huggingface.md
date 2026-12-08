@@ -7,9 +7,9 @@ model through `models.load`, or define a `models.Detector` subclass that owns
 its native framework calls. Return standardized frames using
 `outputs.build_detections(images, formatted, names=self.names)`.
 
-[Detector convenience helpers](common.md) remain optional. Accelerator lifecycle
-operations live in `models.runtime`, and reusable detection conversion stays
-private beside the concrete wrappers.
+Use the existing hooks for conversion and native model APIs for placement.
+[Benchmark runtime inspection](common.md) selects native synchronization without
+exposing a models.runtime namespace.
 
 See [execution responsibilities and prediction sessions](../README.md),
 [Detector](../../api/Detector.md), and the
@@ -32,3 +32,11 @@ explicit remote-code consent, full commit revisions and processor callback
 checks. Dtype/device-map options reach only the model loader; config, tokenizer
 and processor share the appropriate loading arguments. See the
 [Locate Anything guide](../../locate-anything.md).
+
+## Closed-vocabulary DETR
+
+[DETRDetect](../../api/DETRDetect.md) loads four Facebook DETR checkpoints with
+fixed checkpoint names. It shares tensor casting and native passthrough with the
+other HF wrappers, uses ClassPrompt for existing class IDs, and converts native
+image-processor detections using DetectionOutput. See the
+[runnable example](../../../../examples/models/huggingface_detr.py).

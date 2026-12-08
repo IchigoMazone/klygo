@@ -13,6 +13,7 @@ except ImportError as exc:
     ) from exc
 
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from ..hooks import (
     ClassPrompt,
     MMDetectionInput,
@@ -39,9 +40,15 @@ class MMDetRTMDetDetect(Detector):
         super().__init__(metadata=metadata, backend="MMDetection", **kwargs)
 
         options = self.metadata["model"]
+        saved = checkpoint_metadata(options)
+        architecture = saved.get("model_config")
+        if architecture is None and str(self.model_id).endswith(".py"):
+            architecture = self.model_id
+        if options["weights"] is not None and architecture is None:
+            raise ValueError("Custom MMDetection weights require the training config in model_config")
         inferencer = DetInferencer(
-            model=self.model_id,
-            weights=options["weights"],
+            model=architecture if architecture is not None else self.model_id,
+            weights=None if options["weights"] is None else str(options["weights"]),
             device=options["device"],
             show_progress=False,
         )
@@ -56,7 +63,7 @@ class MMDetRTMDetDetect(Detector):
             ),
         ).eval()
 
-        self.names = dict(enumerate(self.model.dataset_meta["classes"]))
+        self.names = class_names(saved.get("names", self.model.dataset_meta.get("classes")))
         pipeline = options.get("pipeline")
         if pipeline is None:
             pipeline = get_test_pipeline_cfg(self.model.cfg)
@@ -64,6 +71,10 @@ class MMDetRTMDetDetect(Detector):
             if not pipeline or pipeline[0]["type"] not in (
                 "LoadImageFromFile",
                 "mmdet.LoadImageFromFile",
+                "InferencerLoader",
+                "mmdet.InferencerLoader",
+                "LoadImageFromNDArray",
+                "mmdet.LoadImageFromNDArray",
             ):
                 raise ValueError(
                     "Supply model_pipeline for a nonstandard MMDetection test loader"

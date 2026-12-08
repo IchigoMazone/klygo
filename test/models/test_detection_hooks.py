@@ -117,7 +117,7 @@ class TestPromptHooks(unittest.TestCase):
         with self.assertRaises(ValueError):
             LocateAnythingPrompt().prepare("<box>")
 
-    def test_closed_set_prepare_preserves_sparse_ids_and_original_names(self):
+    def test_closed_set_prepare_preserves_sparse_ids_and_fixed_vocabulary(self):
         original = {1: "Person", 7: "Car"}
         hook = ClassPrompt(case_sensitive=False)
         self.assertEqual(hook.prepare("CAR", names=original), ({7: "Car"}, [7]))

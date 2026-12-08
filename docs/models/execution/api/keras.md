@@ -1,15 +1,15 @@
 # Keras native execution
 
-Custom Keras wrappers can use the Detector convenience methods for KerasHub preprocessing, inference and detection conversion.
+Keras wrappers own their native preprocessing, model call and output hook.
 
 The former `klygo.models.backend.keras` import has been removed. Use a registered
 model through `models.load`, or define a `models.Detector` subclass that owns
 its native framework calls. Return standardized frames using
 `outputs.build_detections(images, formatted, names=self.names)`.
 
-[Detector convenience helpers](common.md) remain optional. Accelerator lifecycle
-operations live in `models.runtime`, and reusable detection conversion stays
-private beside the concrete wrappers.
+Use the existing hooks for conversion and native model APIs for placement.
+[Benchmark runtime inspection](common.md) selects native synchronization without
+exposing a models.runtime namespace.
 
 See [execution responsibilities and prediction sessions](../README.md),
 [Detector](../../api/Detector.md), and the
@@ -64,7 +64,7 @@ offsets. Cropped-away image content cannot be detected. No additional resize or
 NMS stage is inserted. Equal-size inputs share a batch; mixed-size inputs are
 grouped by size and returned in source order. Labels use the standard zero-based
 80-class COCO vocabulary. Prompt filtering accepts only known COCO class names.
-`threshold` and `iou` are call-local prediction overrides in [Detector](../../api/Detector.md).
+`threshold` and `iou` are remembered prediction overrides in [Detector](../../api/Detector.md); native decoder mutation is scoped to the active call.
 
 Use `stream=True` for lazy results, and close partially consumed streams.
 Output annotation storage follows the standard Detector contract; CUDA model

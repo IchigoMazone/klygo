@@ -327,7 +327,7 @@ class TestModelMetadata(unittest.TestCase):
             )
 
     def test_priority_rejects_execution_control_names(self):
-        for control in ("stream", "native", "batch", "workers", "prefetch", "vid_stride", "max_frames", "packed", "verbose"):
+        for control in ("stream", "native", "raw", "batch", "workers", "prefetch", "vid_stride", "max_frames", "packed", "verbose"):
             with self.subTest(control=control):
                 with self.assertRaisesRegex(ValueError, "cannot be declared as a priority parameter"):
                     models.priority(self.flags, model=(control,))
@@ -424,7 +424,11 @@ class TestModelMetadata(unittest.TestCase):
          'paddledetection/ppyoloe-plus-l-coco': 'ppyoloe/ppyoloe_plus_crn_l_80e_coco',
          'paddledetection/ppyoloe-plus-x-coco': 'ppyoloe/ppyoloe_plus_crn_x_80e_coco',
          'keras-hub/retinanet-resnet50-fpn-v2-coco': 'retinanet_resnet50_fpn_v2_coco'}
-        self.assertEqual(len(expected), 67)
+        expected.update({
+            f"huggingface/detr-{variant}": f"facebook/detr-{variant}"
+            for variant in ("resnet-50", "resnet-101", "resnet-50-dc5", "resnet-101-dc5")
+        })
+        self.assertEqual(len(expected), 71)
         load_module = importlib.import_module("klygo.models.load")
         registry_names = {
             variant

@@ -13,6 +13,7 @@ except ImportError as exc:
 from klygo import utils
 
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from ..hooks import ClassPrompt, SuperGradientsDetectionOutput
 
 __all__ = ["SuperGradientsYOLONASDetect"]
@@ -36,9 +37,13 @@ class SuperGradientsYOLONASDetect(Detector):
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="SuperGradients", **kwargs)
         options = self.metadata["model"]
+        saved = checkpoint_metadata(options)
+        options = {**options, **saved.get("model_config", {})}
+        if saved.get("names") is not None and options.get("num_classes") is None:
+            options["num_classes"] = max(class_names(saved["names"])) + 1
         self.model = sg_models.get(
             self.model_id,
-            checkpoint_path=options["weights"],
+            checkpoint_path=None if options["weights"] is None else str(options["weights"]),
             pretrained_weights=(
                 None
                 if options["weights"] is not None
@@ -48,6 +53,9 @@ class SuperGradientsYOLONASDetect(Detector):
                 options,
                 [
                     "weights",
+                    "model_config",
+                    "class_names",
+                    "checkpoint_metadata",
                     "processing",
                     "device",
                     "dtype",
@@ -64,10 +72,11 @@ class SuperGradientsYOLONASDetect(Detector):
                 else options["dtype"]
             ),
         ).eval()
-        if options.get("processing") is not None:
-            self.model.set_dataset_processing_params(**options["processing"])
+        processing = options.get("processing") or saved.get("preprocessing")
+        if processing is not None:
+            self.model.set_dataset_processing_params(**processing)
 
-        names = self.model._class_names
+        names = self.model._class_names or saved.get("names")
         if names is None:
             raise ValueError("SuperGradients model must expose native class names")
 

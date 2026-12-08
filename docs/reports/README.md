@@ -9,3 +9,7 @@ Experiment log loading, multi-seed aggregation, and audit table builders.
 - [`aggregate_runs`](api/aggregate_runs.md)
 - [`threshold_audit`](api/threshold_audit.md)
 - [`mining_breakdown`](api/mining_breakdown.md)
+
+Training log readers cover ten native artifact formats; see [load](api/load.md)
+for files, scales, missing values and axis metadata. Native training examples
+are kept outside the library in [examples/training](../../examples/training).

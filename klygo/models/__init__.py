@@ -32,7 +32,6 @@ Public API (10 functions, 2 base classes, 3 submodules):
 
 from . import utils
 
-utils.suppress_ai_warnings()
 
 from . import base
 from . import errors
@@ -44,8 +43,19 @@ from .metadata import details, flags, metadata, priority
 from .utils import suppress_warnings
 
 __all__ = [
-    "base", "BaseModel", "Detector",
-    "benchmark", "load", "export", "configure", "get_backend",
-    "metadata", "priority", "details", "flags",
-    "errors", "utils", "suppress_warnings",
+    "base",
+    "BaseModel",
+    "Detector",
+    "benchmark",
+    "load",
+    "export",
+    "configure",
+    "get_backend",
+    "metadata",
+    "priority",
+    "details",
+    "flags",
+    "errors",
+    "utils",
+    "suppress_warnings",
 ]

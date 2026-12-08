@@ -102,11 +102,11 @@ class TestDFine(unittest.TestCase):
         self.assertIs(raw, native.last_output)
         self.assertEqual(native.stages, ["preprocess", "forward"])
 
-    def test_native_groups_numpy_images_by_dimensions(self):
+    def test_raw_groups_numpy_images_by_dimensions(self):
         detector, native = self.detector()
         images = [np.zeros((32, 40, 3)), np.zeros((40, 32, 3))]
 
-        result = detector.predict(images, native=True, verbose=False)
+        result = detector.predict(images, raw=True, verbose=False)
 
         self.assertEqual(len(result), 2)
         self.assertEqual(native.stages, ["preprocess", "forward"] * 2)
@@ -130,16 +130,21 @@ class TestDFine(unittest.TestCase):
         np.testing.assert_allclose(_restore_keras_boxes(np.array([[0.,16.,64.,48.]]), (100,50), converter), [[0.,0.,100.,50.]])
 
     def test_benchmark_factory_and_independent_native_reference(self):
-        from benchmarks.gpu_suite.run import build, raw, canonical
+        from benchmarks.gpu_suite.run import build, canonical
+        from klygo.models._benchmark_adapters import NativeAdapter
+        from klygo.models._benchmark_timing import StageTiming
         detector, native = self.detector()
         with patch.object(models, "load", return_value=detector) as load:
             self.assertIs(build("d-fine", SimpleNamespace(device="cpu"))[0], detector)
             load.assert_called_once_with("keras-hub/dfine-nano-coco", device="cpu", threshold=.25, iou=.5)
-        # The raw reference must not call the wrapper's forward implementation.
+        # The independent reference is distinct from public Raw mode.
         with patch.object(detector, "forward", side_effect=AssertionError("wrapper used by raw reference")), patch.dict(sys.modules, {"keras": detector._keras}):
             detector._keras.ops.convert_to_numpy = np.asarray
-            result = raw(detector, "d-fine", [Image.new("RGB", (100,50))], None)
-            report = canonical(result[0], "d-fine", True)
+            context = NativeAdapter(detector).prepare(
+                [Image.new("RGB", (100,50))], None, StageTiming(detector, enabled=False)
+            )
+            result = context.convert(context.call())
+            report = canonical(result[0])
         self.assertEqual(report["boxes"][0], [25.,0.,75.,50.])
         self.assertEqual(report["labels"], ["person", "car"])
 

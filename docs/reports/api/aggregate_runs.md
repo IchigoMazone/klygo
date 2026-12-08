@@ -15,3 +15,14 @@ print(reports.aggregate_runs({"S1": [run_a, run_b]})["table"])
 ```
 
 See [`examples/reports/aggregate_runs.py`](../../../examples/reports/aggregate_runs.py) and [`test/reports/test_reports.py`](../../../test/reports/test_reports.py).
+
+
+Runs may be loaded report mappings, paths using the common `format`, or
+`{"source": "run-dir", "format": "transformers"}` descriptors for mixed formats.
+Epoch/step histories align by coordinate, not list position. Mixing epoch and
+step axes within one group requires an explicit prior conversion.
+Statistics use finite observations only. `n_valid` is reported per metric,
+`history_n_valid` per point; missing observations never become zero.
+Cross-format deltas require identical explicit `config.evaluation_protocol`;
+provided dataset fingerprints must agree. Native AP from different recipes is
+not automatically a fair comparison.

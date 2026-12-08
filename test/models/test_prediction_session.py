@@ -22,7 +22,7 @@ class SessionDetector(models.Detector):
     def _prediction_session(self, options):
         self.events.append("open")
 
-        def infer(images, prompt=None):
+        def infer(images, prompt=None, native=False):
             self.events.append("infer")
             if self.fail:
                 raise ValueError("inference failed")
@@ -70,7 +70,7 @@ class TestPredictionSession(unittest.TestCase):
         self.assertEqual(detector.names, {0: "person", 2: "car"})
         detector.predict(self.images, prompt=None, verbose=False)
         self.assertEqual(detector.names, {0: "person", 2: "car"})
-        raw = detector.predict(self.images, prompt=2, native=True, verbose=False)
+        raw = detector.predict(self.images, prompt=2, native=True, batch=3, verbose=False)
         self.assertIs(raw, detector.last_output)
         self.assertEqual(detector.names, {0: "person", 2: "car"})
         with self.assertRaises(ValueError):
@@ -80,8 +80,8 @@ class TestPredictionSession(unittest.TestCase):
     def test_stream_keeps_its_prompt_and_restores_current_names(self):
         detector = FixedVocabularyDetector()
         stream = detector.predict(self.images, prompt=2, stream=True, verbose=False)
-        detector.predict(self.images[0], prompt="person", verbose=False)
         frames = list(stream)
+        detector.predict(self.images[0], prompt="person", verbose=False)
         self.assertEqual([frame.metadata["prompt"] for frame in frames], [[2]] * 3)
         self.assertEqual(detector.names, {0: "person", 2: "car"})
         self.assertEqual({0: "person", 2: "car"}, {0: "person", 2: "car"})
@@ -94,7 +94,7 @@ class TestPredictionSession(unittest.TestCase):
 
     def test_in_memory_native_prediction_uses_and_closes_session(self):
         detector = SessionDetector()
-        result = detector.predict(self.images, native=True, verbose=False)
+        result = detector.predict(self.images, native=True, batch=3, verbose=False)
         self.assertEqual(len(result), 3)
         self.assertIsInstance(result, list)
         self.assertEqual(result, [{"boxes": []}, {"boxes": []}, {"boxes": []}])

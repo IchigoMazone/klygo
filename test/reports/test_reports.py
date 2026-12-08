@@ -82,7 +82,7 @@ class TestReports(unittest.TestCase):
         self.assertEqual(len(files.load(out_json, verbose=False)), 2)
 
         with self.assertRaises(ValueError):
-            reports.load(s1_a, format="keras")
+            reports.load(s1_a, format="unknown")
 
         # NaN/Inf handling + best="fitness"
         nan_run = self.root / "nan_run"
@@ -91,8 +91,8 @@ class TestReports(unittest.TestCase):
         files.save(
             nan_run / "results.csv",
             [
-                {"epoch": 1, "metrics/mAP50(B)": 0.70, "metrics/mAP50-95(B)": 0.50, "time": 5.0},
-                {"epoch": 2, "metrics/mAP50(B)": 0.90, "metrics/mAP50-95(B)": 0.55, "time": 10.0},
+                {"epoch": 1, "metrics/mAP50(B)": 0.70, "metrics/mAP50-95(B)": 0.50, "fitness": .52, "time": 5.0},
+                {"epoch": 2, "metrics/mAP50(B)": 0.90, "metrics/mAP50-95(B)": 0.55, "fitness": .585, "time": 10.0},
                 {"epoch": 3, "metrics/mAP50(B)": "nan", "metrics/mAP50-95(B)": "inf", "time": 15.0},
             ],
             overwrite=True,
@@ -108,7 +108,7 @@ class TestReports(unittest.TestCase):
         self.assertEqual(nan_agg["groups"]["NAN"]["history_mean"]["mAP50"], [0.7, 0.9, None])
         self.assertEqual(nan_agg["groups"]["NAN"]["history_std"]["mAP50"], [0.0, 0.0, None])
         with self.assertRaises(ValueError):
-            reports.aggregate_runs({"NAN": [nan_run]}, format="keras")
+            reports.aggregate_runs({"NAN": [nan_run]}, format="unknown")
 
     def test_partition_summary_threshold_and_mining(self) -> None:
         # 1. Partition summary on a partitioned YOLO directory

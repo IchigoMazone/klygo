@@ -183,11 +183,16 @@ class TestVocabularyContract(unittest.TestCase):
 class TestWorldVocabulary(unittest.TestCase):
     def setUp(self):
         self.image = Image.new("RGB", (12, 12))
-        with patch(
+        self.loader_patch = patch(
             "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorld",
             DetectedWorld,
-        ):
-            self.model = models.load("ultralytics/yolov8s-worldv2")
+        )
+        self.loader_patch.start()
+        self.addCleanup(self.loader_patch.stop)
+        self.model = self.make_model()
+
+    def make_model(self):
+        return models.load("ultralytics/yolov8s-worldv2")
 
     def test_transitions_and_default_reset(self):
         m = self.model
@@ -216,10 +221,11 @@ class TestWorldVocabulary(unittest.TestCase):
         self.assertEqual(m.model.changes, [["dog", "cat"]])
         self.assertEqual(m.names, {})
 
-    def test_interleaved_streams_close_and_failure(self):
+    def test_independent_streams_close_and_failure(self):
         m = self.model
         a = m([self.image] * 3, prompt="dog", stream=True, verbose=False)
-        b = m([self.image] * 3, prompt="cat", stream=True, verbose=False)
+        other = self.make_model()
+        b = other([self.image] * 3, prompt="cat", stream=True, verbose=False)
         ia, ib = iter(a), iter(b)
         for _ in range(2):
             self.assertEqual(next(ia).names, {0: "dog"})
@@ -231,88 +237,111 @@ class TestWorldVocabulary(unittest.TestCase):
             m(self.image, prompt="horse", verbose=False)
         m.model.fail = False
         result = m(self.image, verbose=False)
-        self.assertEqual(result.names, {0: "cat"})
+        self.assertEqual(result.names, {0: "dog"})
 
-    def test_native_lazy_iteration_keeps_native_items_and_correct_vocabulary(self):
+    def test_raw_native_stream_completes_before_next_prediction(self):
         m = self.model
         a = m(
             [self.image] * 2,
             prompt="dog",
-            native=True,
+            raw=True,
             model_stream=True,
             verbose=False,
         )
         self.assertIsInstance(a, Iterator)
-        m(self.image, prompt="cat", verbose=False)
         self.assertEqual(next(a).names, {0: "dog"})
-        m(self.image, prompt="horse", verbose=False)
         self.assertEqual(next(a).names, {0: "dog"})
         a.close()
+        m(self.image, prompt="cat", verbose=False)
+        self.assertEqual(m.model.names, {0: "cat"})
         self.assertEqual(m.names, {})
 
-    def test_private_predictor_prevents_lock_leaking_between_native_and_managed_calls(
-        self,
-    ):
-        from threading import Lock
-        from types import SimpleNamespace
+    def test_raw_lazy_output_uses_hook_without_consuming_or_replacing_payload(self):
+        m = self.model
+        closed, emitted, native_streams = [], [], []
+        sentinel = object()
 
-        class LockedWorld(FakeYOLO):
-            @property
-            def names(self):
-                return self.state["names"]
+        def predictions(*args, **kwargs):
+            def generate():
+                try:
+                    emitted.append(sentinel)
+                    yield sentinel
+                finally:
+                    closed.append(True)
+            result = generate()
+            native_streams.append(result)
+            return result
 
-            @names.setter
-            def names(self, names):
-                self.__dict__.setdefault("state", {})["names"] = names
+        with patch.object(m.model, "predict", side_effect=predictions), patch.object(
+            m, "output_hook", wraps=m.output_hook
+        ) as hook:
+            stream = m.predict([self.image], raw=True, model_stream=True, prompt="dog", verbose=False)
+            hook.assert_called_once()
+            self.assertTrue(hook.call_args.kwargs["native"])
+            self.assertIs(stream, hook.call_args.args[1])
+            self.assertIs(stream, native_streams[0])
+            self.assertEqual(emitted, [])
+            self.assertIs(next(stream), sentinel)
+            stream.close()
+        self.assertEqual(closed, [True])
 
+    def test_raw_lazy_failure_closes_backend_and_allows_reuse(self):
+        m = self.model
+        closed = []
+
+        def predictions(*args, **kwargs):
+            def generate():
+                try:
+                    yield object()
+                    raise RuntimeError("lazy backend failure")
+                finally:
+                    closed.append(True)
+            return generate()
+
+        with patch.object(m.model, "predict", side_effect=predictions):
+            stream = m.predict([self.image] * 2, raw=True, model_stream=True, prompt="dog", verbose=False)
+            next(stream)
+            with self.assertRaisesRegex(RuntimeError, "lazy backend failure"):
+                next(stream)
+        self.assertEqual(closed, [True])
+        # A different thread must be able to predict after the failed lazy call.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            result = pool.submit(m.predict, self.image, prompt="cat", verbose=False).result(timeout=2)
+        self.assertEqual(result[0].names, {0: "cat"})
+
+    def test_raw_calls_original_backend_without_copying_or_resetting_predictor(self):
+        sentinel = object()
+
+        class NativeWorld(FakeYOLO):
             def __init__(self, model_id):
                 super().__init__(model_id)
-                self.predictor = None
+                self.predictor = sentinel
+                self.called_backends = []
+                self.payload = iter([sentinel])
 
-            def predict(self, source, stream=False, **kwargs):
-                if self.predictor is None:
-                    self.predictor = SimpleNamespace(lock=Lock())
-                predictor = self.predictor
-                values = source if isinstance(source, list) else [source]
-
-                def generate():
-                    if not predictor.lock.acquire(timeout=0.2):
-                        raise RuntimeError("Native predictor lock leaked across calls")
-                    try:
-                        for _ in values:
-                            yield SimpleNamespace(boxes=[], names=dict(self.names))
-                    finally:
-                        predictor.lock.release()
-
-                return generate() if stream else list(generate())
+            def predict(self, source, **kwargs):
+                self.called_backends.append(self)
+                return self.payload
 
         with patch(
             "klygo.models.detection.detectors.ultralytics_yolo_world.YOLOWorld",
-            LockedWorld,
+            NativeWorld,
         ):
-            m = models.load("ultralytics/yolov8s-worldv2")
-        native = m(
-            [self.image] * 2,
-            prompt="dog",
-            native=True,
-            model_stream=True,
-            verbose=False,
-        )
-        first = next(native)
-        self.assertEqual(first.names, {0: "dog"})
-        managed = m(self.image, prompt="cat", verbose=False)
-        self.assertEqual(managed.names, {})
-        self.assertEqual(m.model.names, {0: "cat"})
-        self.assertEqual(next(native).names, {0: "dog"})
-        self.assertEqual(first.names, {0: "dog"})
-        native.close()
-        self.assertEqual(m.names, {})
+            model = models.load("ultralytics/yolov8s-worldv2")
+        backend = model.model
+        stream = model.predict([self.image], raw=True, model_stream=True, prompt="dog", verbose=False)
+        self.assertIs(stream, backend.payload)
+        self.assertIs(backend.called_backends[0], backend)
+        self.assertIs(backend.predictor, sentinel)
+        self.assertIs(next(stream), sentinel)
 
     def test_concurrent_calls_keep_their_prompt_and_native_ids(self):
         from concurrent.futures import ThreadPoolExecutor
 
         def predict(label):
-            result = self.model(self.image, prompt=label, verbose=False)
+            detector = self.make_model()
+            result = detector(self.image, prompt=label, verbose=False)
             return label, result.names, result[0].metadata["prompt"]
 
         with ThreadPoolExecutor(max_workers=4) as pool:

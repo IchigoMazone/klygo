@@ -396,7 +396,11 @@
     "priority": {
       "model": [
         "device",
-        "dtype"
+        "dtype",
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -428,7 +432,11 @@
     "priority": {
       "model": [
         "device",
-        "dtype"
+        "dtype",
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -460,7 +468,11 @@
     "priority": {
       "model": [
         "device",
-        "dtype"
+        "dtype",
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -548,7 +560,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -583,7 +598,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -618,7 +636,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -653,7 +674,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -688,7 +712,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -722,7 +749,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -754,7 +784,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -786,7 +819,10 @@
       "model": [
         "device",
         "dtype",
-        "weights"
+        "weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -819,7 +855,10 @@
         "device",
         "dtype",
         "weights",
-        "pipeline"
+        "pipeline",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -853,7 +892,10 @@
         "device",
         "dtype",
         "weights",
-        "pipeline"
+        "pipeline",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -887,7 +929,10 @@
         "device",
         "dtype",
         "weights",
-        "pipeline"
+        "pipeline",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -921,7 +966,10 @@
         "device",
         "dtype",
         "weights",
-        "pipeline"
+        "pipeline",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -955,7 +1003,10 @@
         "device",
         "dtype",
         "weights",
-        "pipeline"
+        "pipeline",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -992,7 +1043,11 @@
         "signature",
         "label_offset",
         "cache_dir",
-        "archive_url"
+        "archive_url",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config",
+        "weights"
       ],
       "post": [
         "threshold"
@@ -1005,7 +1060,8 @@
       "cache_dir": "artifacts/models/tensorflow",
       "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v2_320x320_coco17_tpu-8.tar.gz",
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "weights": null
     },
     "post": {
       "threshold": 0.25
@@ -1032,7 +1088,11 @@
         "signature",
         "label_offset",
         "cache_dir",
-        "archive_url"
+        "archive_url",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config",
+        "weights"
       ],
       "post": [
         "threshold"
@@ -1045,7 +1105,8 @@
       "cache_dir": "artifacts/models/tensorflow",
       "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v2_fpnlite_320x320_coco17_tpu-8.tar.gz",
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "weights": null
     },
     "post": {
       "threshold": 0.25
@@ -1072,7 +1133,11 @@
         "signature",
         "label_offset",
         "cache_dir",
-        "archive_url"
+        "archive_url",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config",
+        "weights"
       ],
       "post": [
         "threshold"
@@ -1085,7 +1150,8 @@
       "cache_dir": "artifacts/models/tensorflow",
       "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v2_fpnlite_640x640_coco17_tpu-8.tar.gz",
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "weights": null
     },
     "post": {
       "threshold": 0.25
@@ -1112,7 +1178,11 @@
         "signature",
         "label_offset",
         "cache_dir",
-        "archive_url"
+        "archive_url",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config",
+        "weights"
       ],
       "post": [
         "threshold"
@@ -1125,7 +1195,8 @@
       "cache_dir": "artifacts/models/tensorflow",
       "archive_url": "https://storage.googleapis.com/download.tensorflow.org/models/object_detection/tf2/20200711/ssd_mobilenet_v1_fpn_640x640_coco17_tpu-8.tar.gz",
       "device": null,
-      "dtype": null
+      "dtype": null,
+      "weights": null
     },
     "post": {
       "threshold": 0.25
@@ -1149,7 +1220,10 @@
         "device",
         "dtype",
         "weights",
-        "load_weights"
+        "load_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1183,7 +1257,10 @@
         "device",
         "dtype",
         "weights",
-        "load_weights"
+        "load_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1217,7 +1294,10 @@
         "device",
         "dtype",
         "weights",
-        "load_weights"
+        "load_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1251,7 +1331,10 @@
         "device",
         "dtype",
         "weights",
-        "load_weights"
+        "load_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1285,7 +1368,10 @@
         "device",
         "dtype",
         "weights",
-        "load_weights"
+        "load_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1322,7 +1408,10 @@
         "device",
         "dtype",
         "weights",
-        "load_weights"
+        "load_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1359,7 +1448,10 @@
         "dtype",
         "weights",
         "load_weights",
-        "image_size"
+        "image_size",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1400,7 +1492,10 @@
         "dtype",
         "weights",
         "image_size",
-        "anchors"
+        "anchors",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1410,7 +1505,7 @@
     },
     "model": {
       "weights": null,
-      "image_size": 416,
+      "image_size": null,
       "anchors": [
         [
           1.08,
@@ -1461,7 +1556,10 @@
         "dtype",
         "weights",
         "image_size",
-        "anchors"
+        "anchors",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1471,7 +1569,7 @@
     },
     "model": {
       "weights": null,
-      "image_size": 416,
+      "image_size": null,
       "anchors": [
         [
           1.08,
@@ -1605,7 +1703,10 @@
         "weights",
         "pretrained_weights",
         "num_classes",
-        "processing"
+        "processing",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1646,7 +1747,10 @@
         "weights",
         "pretrained_weights",
         "num_classes",
-        "processing"
+        "processing",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1687,7 +1791,10 @@
         "weights",
         "pretrained_weights",
         "num_classes",
-        "processing"
+        "processing",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold",
@@ -1726,7 +1833,10 @@
         "device",
         "dtype",
         "weights",
-        "pretrain_weights"
+        "pretrain_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1759,7 +1869,10 @@
         "device",
         "dtype",
         "weights",
-        "pretrain_weights"
+        "pretrain_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1792,7 +1905,10 @@
         "device",
         "dtype",
         "weights",
-        "pretrain_weights"
+        "pretrain_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1825,7 +1941,10 @@
         "device",
         "dtype",
         "weights",
-        "pretrain_weights"
+        "pretrain_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1858,7 +1977,10 @@
         "device",
         "dtype",
         "weights",
-        "pretrain_weights"
+        "pretrain_weights",
+        "checkpoint_metadata",
+        "class_names",
+        "model_config"
       ],
       "post": [
         "threshold"
@@ -1871,6 +1993,72 @@
     },
     "post": {
       "threshold": 0.5
+    }
+  },
+  "huggingface/detr-*": {
+    "class": "klygo.models.detection.DETRDetect",
+    "details": {
+      "name": "DETR",
+      "task": "Object-Detection",
+      "backend": "Hugging Face",
+      "library": "transformers",
+      "num_params": null
+    },
+    "flags": {
+      "model": false,
+      "processor": true,
+      "post": true
+    },
+    "priority": {
+      "model": [
+        "device",
+        "dtype",
+        "device_map",
+        "weights",
+        "low_cpu_mem_usage"
+      ],
+      "processor": [
+        "size"
+      ],
+      "post": [
+        "threshold"
+      ]
+    },
+    "model": {
+      "weights": null,
+      "device": null,
+      "dtype": null,
+      "device_map": null
+    },
+    "processor": {},
+    "post": {
+      "threshold": 0.25
+    },
+    "option": {
+      "huggingface/detr-resnet-50": {
+        "model_id": "facebook/detr-resnet-50",
+        "details": {
+          "num_params": "41M"
+        }
+      },
+      "huggingface/detr-resnet-101": {
+        "model_id": "facebook/detr-resnet-101",
+        "details": {
+          "num_params": "60M"
+        }
+      },
+      "huggingface/detr-resnet-50-dc5": {
+        "model_id": "facebook/detr-resnet-50-dc5",
+        "details": {
+          "num_params": "41M"
+        }
+      },
+      "huggingface/detr-resnet-101-dc5": {
+        "model_id": "facebook/detr-resnet-101-dc5",
+        "details": {
+          "num_params": "60M"
+        }
+      }
     }
   }
 }

@@ -14,6 +14,8 @@ except ImportError as exc:
     ) from exc
 
 from ..base import Detector
+from ..._cache import cache_lock
+from .._checkpoint import checkpoint_metadata, class_names
 from klygo import archive, files
 from .._labels import COCO_CATEGORY_NAMES
 from ..hooks import (
@@ -62,28 +64,32 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
     def __init__(self, metadata: dict[str, Any], **kwargs):
         super().__init__(metadata=metadata, backend="TensorFlow", **kwargs)
         options = self.metadata["model"]
-        directory = options["directory"]
+        directory = options.get("weights") or options["directory"]
+        custom = directory is not None
         if directory is None:
             cache = files.path(options["cache_dir"])
             files.mkdir(cache)
             target = cache / self.model_id
             directory = target / "saved_model"
-            if not files.is_file(directory / "saved_model.pb"):
-                filename = options["archive_url"].rsplit("/", 1)[-1]
-                if not files.is_file(cache / filename):
-                    files.download(options["archive_url"], cache, verbose=False)
-                with tempfile.TemporaryDirectory(dir=cache) as temporary:
-                    archive.extract(cache / filename, temporary, verbose=False)
-                    extracted = files.path(temporary) / self.model_id
-                    if not files.is_file(extracted / "saved_model" / "saved_model.pb"):
-                        raise ValueError(
-                            "Downloaded archive does not contain the expected SSD SavedModel"
-                        )
-                    try:
-                        files.move(extracted, target)
-                    except FileExistsError:
-                        if not files.is_file(directory / "saved_model.pb"):
-                            raise
+            with cache_lock(target):
+                if not files.is_file(directory / "saved_model.pb"):
+                    filename = options["archive_url"].rsplit("/", 1)[-1]
+                    if not files.is_file(cache / filename):
+                        files.download(options["archive_url"], cache, verbose=False)
+                    with tempfile.TemporaryDirectory(dir=cache) as temporary:
+                        archive.extract(cache / filename, temporary, verbose=False)
+                        extracted = files.path(temporary) / self.model_id
+                        if not files.is_file(
+                            extracted / "saved_model" / "saved_model.pb"
+                        ):
+                            raise ValueError(
+                                "Downloaded archive does not contain the expected SSD SavedModel"
+                            )
+                        try:
+                            files.move(extracted, target)
+                        except FileExistsError:
+                            if not files.is_file(directory / "saved_model.pb"):
+                                raise
 
         scope = (
             nullcontext()
@@ -92,9 +98,7 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
         )
         dtype = options["dtype"]
         if dtype not in (None, "float32", tf.float32):
-            raise TypeError(
-                f"TensorFlow SavedModel does not support dtype={dtype!r}"
-            )
+            raise TypeError(f"TensorFlow SavedModel does not support dtype={dtype!r}")
         with scope:
             self.model = tf.saved_model.load(str(directory))
         self.signature = self.model.signatures[options["signature"]]
@@ -106,7 +110,11 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
         name, spec = next(iter(keywords.items()))
         if spec.dtype != tf.uint8 or spec.shape.rank != 4 or spec.shape[-1] != 3:
             raise ValueError("SavedModel signature must accept NHWC uint8 RGB images")
-        self.names = dict(COCO_CATEGORY_NAMES)
+        self.names = class_names(
+            checkpoint_metadata({**options, "weights": directory}).get(
+                "names", dict(COCO_CATEGORY_NAMES) if not custom else None
+            )
+        )
         processor = None
         height, width = spec.shape[1:3]
         if height is not None and width is not None:
@@ -172,7 +180,9 @@ class TensorFlowSSDMobileNetV2Detect(Detector):
                     image_sizes=[size] * len(batch),
                     metadata=self.metadata["post"],
                 )
-                for index, image, frame in zip(indices, batch_images, output, strict=True):
+                for index, image, frame in zip(
+                    indices, batch_images, output, strict=True
+                ):
                     if getattr(image, "frame_index", None) is None:
                         frame._frame_index = index
                         frame._identity = (frame.source_id, index)

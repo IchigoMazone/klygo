@@ -403,4 +403,4 @@ class TestInstanceRuntimeProfiles(unittest.TestCase):
                 resumed = self.model.benchmark(resume=True, **options)
                 run.assert_not_called()
             self.assertEqual(first["cases"], resumed["cases"])
-            self.assertEqual(first["cases"][0]["report"]["counts"]["EXPECTED_ERROR"], 4)
+            self.assertEqual(first["cases"][0]["report"]["counts"]["EXPECTED_ERROR"], 3)

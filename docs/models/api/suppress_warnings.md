@@ -4,14 +4,15 @@
 models.suppress_warnings(func=None)
 ```
 
-Temporarily silence Python warnings and noisy AI framework loggers as either a `with` context manager or a function decorator.
+Silence Python warnings and noisy AI framework loggers as either a `with` context manager or a function decorator.
 
 ## Contract
 
 When entered as a context manager (`with models.suppress_warnings():`) or applied as a decorator (`@models.suppress_warnings`), this helper:
+
 1. Sets quiet environment flags and `ERROR`-level loggers for Hugging Face, Transformers, Accelerate, and PyTorch.
 2. Enters `warnings.catch_warnings()` and applies `warnings.filterwarnings("ignore")`.
-3. Restores the previous warning filter state cleanly upon exiting the `with` block or returning from the decorated function, even if an exception is raised.
+3. Exits its inner warning context on success or failure. The earlier quiet setup is process-wide and is not undone: logger levels, environment settings and its broad warning filter can persist.
 
 ## Parameters
 
@@ -23,7 +24,9 @@ A context manager (`SuppressContext`) when `func is None`, or the wrapped callab
 
 ## Errors and edge cases
 
-Exceptions raised inside the `with` block or decorated function propagate normally after restoring the original warning filters.
+Exceptions raised inside the `with` block or decorated function propagate normally.
+Configure warning policy before starting inference threads; do not use this helper
+as per-session isolation. See the [concurrency contract](../thread-safety.md).
 
 ## Example
 

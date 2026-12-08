@@ -5,6 +5,7 @@ import tempfile
 
 from klygo import archive, datasets, files, media
 from . import utils
+from ._cache import cache_lock
 from .detection.results import Detection, Detections
 from .detection._labels import COCO
 from ._benchmark import _plain, _digest
@@ -17,27 +18,28 @@ def _coco128():
     root = files.path(_COCO_CACHE).resolve()
     images = root / "images" / "train2017"
     labels = root / "labels" / "train2017"
-    if not files.is_dir(images) or not files.is_dir(labels):
-        files.mkdir(files.parent(root))
-        with tempfile.TemporaryDirectory(
-            prefix="coco128-", dir=files.parent(root)
-        ) as temporary:
-            files.download(_COCO_URL, temporary, verbose=False)
-            archive.extract(
-                files.path(temporary) / "coco128.zip", temporary, verbose=False
-            )
-            staged = files.path(temporary) / "coco128"
-            if not files.is_dir(staged / "images" / "train2017") or not files.is_dir(
-                staged / "labels" / "train2017"
-            ):
-                raise ValueError(
-                    "COCO128 archive does not contain its image/label directories"
+    with cache_lock(root):
+        if not files.is_dir(images) or not files.is_dir(labels):
+            files.mkdir(files.parent(root))
+            with tempfile.TemporaryDirectory(
+                prefix="coco128-", dir=files.parent(root)
+            ) as temporary:
+                files.download(_COCO_URL, temporary, verbose=False)
+                archive.extract(
+                    files.path(temporary) / "coco128.zip", temporary, verbose=False
                 )
-            # Publish one shared dataset; never copy inputs into model run folders.
-            files.move(staged, root, overwrite=False)
-    yaml = root / "benchmark_coco128.yaml"
-    if not files.is_file(yaml):
-        files.save(yaml, {"names": list(COCO)}, verbose=False)
+                staged = files.path(temporary) / "coco128"
+                if not files.is_dir(
+                    staged / "images" / "train2017"
+                ) or not files.is_dir(staged / "labels" / "train2017"):
+                    raise ValueError(
+                        "COCO128 archive does not contain its image/label directories"
+                    )
+                # Publish one shared dataset; never copy inputs into model run folders.
+                files.move(staged, root, overwrite=False)
+        yaml = root / "benchmark_coco128.yaml"
+        if not files.is_file(yaml):
+            files.save(yaml, {"names": list(COCO)}, verbose=False)
     loaded = datasets.load(
         root,
         images_dir="images/train2017",

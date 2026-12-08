@@ -14,3 +14,7 @@ graphics.bars(rows, show=False)
 ```
 
 See [`examples/graphics/bars.py`](../../../examples/graphics/bars.py) and [`test/graphics/test_layout_and_charts.py`](../../../test/graphics/test_layout_and_charts.py).
+
+
+Missing values produce no bar (`N/A` when value labels are shown), never an
+invented zero. Error bars appear only where a recorded standard deviation exists.

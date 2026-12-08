@@ -22,7 +22,9 @@ def _resolve_run(
 ) -> dict[str, Any]:
     """Accept either a run directory path or an already-loaded run dictionary."""
     if isinstance(item, Mapping):
-        return dict(item)
+        if "history" in item:
+            return dict(item)
+        return load(item["source"], format=item.get("format", format), best=best)
     return load(item, format=format, best=best)
 
 
@@ -40,7 +42,7 @@ def aggregate_runs(
     ----------
     grouped_runs : Mapping[str, Sequence[str or PathLike or dict]]
         Mapping of configuration name to a sequence of run directories or loaded runs.
-    format : {'yolo'}, default='yolo'
+    format : str, default='yolo'
         Training log format used when loading run directories.
     best : str, default='auto'
         Checkpoint selection criterion passed to ``reports.load`` for run directories.
@@ -54,129 +56,80 @@ def aggregate_runs(
     dict[str, Any]
         Pure-Python dictionary containing ``table``, ``per_seed``, ``groups``, and ``delta``.
     """
+    from ._training_logs import FORMATS, finite
+
     validators.validate_type(grouped_runs, Mapping, "grouped_runs")
     validators.validate_type(format, str, "format")
     validators.validate_type(best, str, "best")
-    if format.lower() != "yolo":
-        raise ValueError("format must be 'yolo'")
+    if format not in FORMATS:
+        raise ValueError(f"Unsupported training log format: {format}")
     if not grouped_runs:
         raise ValueError("grouped_runs must not be empty")
 
-    table: list[dict[str, Any]] = []
-    per_seed: list[dict[str, Any]] = []
-    groups: dict[str, dict[str, Any]] = {}
+    def stats(values, digits=4):
+        valid = [float(value) for value in values if finite(value)]
+        return {"mean": round(float(np.mean(valid)), digits) if valid else None,
+                "std": round(float(np.std(valid)), digits) if valid else None,
+                "n_valid": len(valid)}
 
-    for group_name, raw_items in grouped_runs.items():
-        if not raw_items:
-            raise ValueError(f"grouped_runs['{group_name}'] must not be empty")
-        runs = [_resolve_run(item, format=format, best=best) for item in raw_items]
-
-        summary: dict[str, dict[str, float]] = {}
-        row: dict[str, Any] = {"strategy": str(group_name), "seeds": len(runs)}
-
-        for run in runs:
-            seed_val = run.get("config", {}).get("seed")
-            seed_row: dict[str, Any] = {
-                "strategy": str(group_name),
-                "seed": seed_val,
-                "best_epoch": int(run.get("best_epoch", 0)),
-                "time_s": round(float(run.get("total_time_s", 0.0)), 2),
-            }
-            for key in metric_names:
-                val = run.get("best_metrics", {}).get(key)
-                if val is not None:
-                    seed_row[key] = round(float(val), 4)
-            per_seed.append(seed_row)
-
-        for key in metric_names:
-            vals = [
-                float(run["best_metrics"][key])
-                for run in runs
-                if key in run.get("best_metrics", {})
-            ]
-            if vals:
-                mean_v = float(np.mean(vals))
-                std_v = float(np.std(vals, ddof=0))
-                summary[key] = {"mean": round(mean_v, 4), "std": round(std_v, 4)}
-                row[f"{key}_mean"] = round(mean_v, 4)
-                row[f"{key}_std"] = round(std_v, 4)
-
-        times = [float(run.get("total_time_s", 0.0)) for run in runs]
-        epochs = [int(run.get("best_epoch", 0)) for run in runs]
-        row["time_mean_s"] = round(float(np.mean(times)), 2)
-        row["time_std_s"] = round(float(np.std(times, ddof=0)), 2)
-        row["best_epoch_mean"] = round(float(np.mean(epochs)), 1)
+    table, per_seed, groups = [], [], {}
+    for name, items in grouped_runs.items():
+        if not items:
+            raise ValueError(f"grouped_runs[{name!r}] must not be empty")
+        runs = [_resolve_run(item, format=format, best=best) for item in items]
+        axes = {run.get("config", {}).get("axis", "epoch") for run in runs}
+        if len(axes) != 1:
+            raise ValueError("Cannot aggregate epoch and step histories without an explicit conversion")
+        axis = axes.pop()
+        summary = {key: stats([run.get("best_metrics", {}).get(key) for run in runs]) for key in metric_names}
+        row = {"strategy": str(name), "seeds": len(runs)}
+        for key, values in summary.items():
+            row.update({f"{key}_{field}": value for field, value in values.items()})
+        time_stats = stats([run.get("total_time_s") for run in runs], 2)
+        epoch_stats = stats([run.get("best_epoch") for run in runs], 1)
+        row.update(time_mean_s=time_stats["mean"], time_std_s=time_stats["std"],
+                   time_n_valid=time_stats["n_valid"], best_epoch_mean=epoch_stats["mean"])
         table.append(row)
-
-        # Aggregate epoch-level curves safely across potentially uneven run lengths
-        all_hist_keys: set[str] = set()
         for run in runs:
-            all_hist_keys.update(run.get("history", {}).keys())
-
-        history_mean: dict[str, list[Optional[float]]] = {}
-        history_std: dict[str, list[Optional[float]]] = {}
-        max_len = max((len(run.get("history", {}).get("epoch", [])) for run in runs), default=0)
-        if max_len > 0:
-            for hkey in sorted(all_hist_keys):
-                series_list = [run.get("history", {}).get(hkey, []) for run in runs]
-                if not any(series_list):
-                    continue
-                is_numeric = all(
-                    v is None or (isinstance(v, (int, float)) and not isinstance(v, bool))
-                    for s in series_list
-                    for v in s
-                )
-                has_any_number = any(
-                    isinstance(v, (int, float)) and not isinstance(v, bool)
-                    for s in series_list
-                    for v in s
-                )
-                if not is_numeric or not has_any_number:
-                    continue
-                mat = np.full((len(runs), max_len), np.nan, dtype=np.float64)
-                for r_idx, s in enumerate(series_list):
-                    if s:
-                        mat[r_idx, :len(s)] = [
-                            np.nan if v is None else float(v) for v in s
-                        ]
-                means: list[Optional[float]] = []
-                stds: list[Optional[float]] = []
-                for col_idx in range(max_len):
-                    col = mat[:, col_idx]
-                    valid = col[~np.isnan(col)]
-                    if valid.size == 0:
-                        means.append(None)
-                        stds.append(None)
-                    else:
-                        means.append(float(np.mean(valid)))
-                        stds.append(float(np.std(valid, ddof=0)))
-                history_mean[hkey] = means
-                history_std[hkey] = stds
-
-        groups[str(group_name)] = {
-            "runs": runs,
-            "summary": summary,
-            "history_mean": history_mean,
-            "history_std": history_std,
-        }
-
-    delta: dict[str, float] = {}
+            seed = {"strategy": str(name), "seed": run.get("config", {}).get("seed"),
+                    "best_epoch": run.get("best_epoch"), "time_s": run.get("total_time_s")}
+            seed.update({key: run.get("best_metrics", {}).get(key) for key in metric_names})
+            per_seed.append(seed)
+        points = sorted({point for run in runs for point in run.get("history", {}).get(axis, []) if finite(point)})
+        keys = set().union(*(run.get("history", {}).keys() for run in runs)) - {axis}
+        means, stds, counts = {axis: points}, {}, {}
+        for key in sorted(keys):
+            lookups = []
+            for run in runs:
+                history = run.get("history", {})
+                coordinates, values = history.get(axis, []), history.get(key, [])
+                if values and len(values) != len(coordinates):
+                    raise ValueError(f"History column {key!r} is not aligned with {axis}")
+                lookups.append(dict(zip(coordinates, values)))
+            values = [stats([lookup.get(point) for lookup in lookups]) for point in points]
+            means[key] = [value["mean"] for value in values]
+            stds[key] = [value["std"] for value in values]
+            counts[key] = [value["n_valid"] for value in values]
+        groups[str(name)] = {"runs": runs, "axis": axis, "summary": summary,
+                             "history_mean": means, "history_std": stds, "history_n_valid": counts}
+    delta = {}
     if compare_pair is not None:
-        first_name, second_name = compare_pair
-        if first_name not in groups or second_name not in groups:
+        first, second = compare_pair
+        if first not in groups or second not in groups:
             raise ValueError("compare_pair names must exist in grouped_runs")
-        s1 = groups[first_name]["summary"]
-        s2 = groups[second_name]["summary"]
+        compared = groups[first]["runs"] + groups[second]["runs"]
+        protocols = [run.get("config", {}).get("evaluation_protocol") for run in compared]
+        formats = {run.get("config", {}).get("format", format) for run in compared}
+        fingerprints = [run.get("config", {}).get("dataset_sha256") for run in compared]
+        if any(value != fingerprints[0] for value in fingerprints):
+            raise ValueError("Compared runs must use the same dataset fingerprint")
+        if any(protocol != protocols[0] for protocol in protocols) or (len(formats) > 1 and protocols[0] is None):
+            raise ValueError("Cross-backend deltas require an identical explicit evaluation_protocol")
         for key in metric_names:
-            if key in s1 and key in s2:
-                delta[key] = round(s1[key]["mean"] - s2[key]["mean"], 4)
-
-    return {
-        "table": table,
-        "per_seed": per_seed,
-        "groups": groups,
-        "delta": delta,
-    }
+            left, right = groups[first]["summary"][key]["mean"], groups[second]["summary"][key]["mean"]
+            if left is not None and right is not None:
+                delta[key] = round(left - right, 4)
+    return {"table": table, "per_seed": per_seed, "groups": groups, "delta": delta}
 
 
 def _filter_by_threshold(pred: Detections, tau: float) -> Detections:

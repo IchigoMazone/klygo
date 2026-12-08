@@ -355,6 +355,7 @@ rcnn_preds = rcnn.predict("shelf.jpg", threshold=0.5)
 | --- | --- |
 | Ultralytics YOLO | `ultralytics/yolo11n` (also YOLOv8, YOLO26, and RT-DETR `rtdetr-l`/`rtdetr-x` variants) |
 | Ultralytics YOLO-World | `ultralytics/yolov8s-worldv2` |
+| Hugging Face DETR | `huggingface/detr-resnet-50` (also ResNet-101 and DC5 variants) |
 | Hugging Face Grounding DINO | `huggingface/grounding-dino-tiny` |
 | Hugging Face Locate Anything | `huggingface/locate-anything-3b` |
 | Hugging Face Florence-2 | `huggingface/florence-2-base` (also `huggingface/florence-2-large`) |
@@ -385,11 +386,12 @@ from klygo import models
 
 yolo = models.load("ultralytics/yolo11n")
 results = yolo.predict("street.jpg", prompt=" CAR . TRAFFIC LIGHT . ")
-assert yolo.names == {2: "car", 9: "traffic light"}
-# yolo.original_names retains the complete native class vocabulary.
+assert yolo.names[2] == "car" and yolo.names[9] == "traffic light"
+# yolo.names retains the complete native class vocabulary.
 selected = results.copy().keep(["car"])
 
-raw = yolo.predict("street.jpg", native=True)  # Original upstream return object.
+native = yolo.predict("street.jpg", native=True)  # Shared Media pipeline, backend payload.
+raw = yolo.predict("street.jpg", raw=True)  # Exact source goes to forward; YOLO accepts paths.
 
 dino = models.load("huggingface/grounding-dino-tiny")
 results = dino.predict("street.jpg", prompt=[" CAT . ", "cat", "DOG"])
@@ -403,9 +405,11 @@ prompt labels from zero. Labels discovered only in results do not update
 `model.names`. Omitted prompts reuse the previous selection; explicit None restores
 an optional default vocabulary, while models requiring a prompt reject None.
 
-`native=True` returns the original upstream object without conversion. Ultralytics
-can decode paths itself; other backends accept in-memory native inputs. Use
-managed mode for Klygo batching, streaming, coordinate restoration and `Detections`.
+`native=True` shares Managed's Media, batching and streaming pipeline, returning
+one untouched forward payload per batch. `raw=True` passes the exact source to
+`forward(native=True)` without base preparation; its input and output hooks still
+run. Supported Raw source types depend on the wrapper. Managed returns `Detections`.
+See [mode contracts and migration](docs/models/inference-modes.md).
 Output hooks only convert results. Thresholds and NMS supported by a native
 postprocessor stay there; additional filtering is explicit on the detections.
 
@@ -465,8 +469,7 @@ class CustomDetector(models.Detector):
         super().__init__(backend="PyTorch", model_id="custom-detector")
 
         self.model = native_model.eval()
-        self.original_names = dict(names)
-        self.names = dict(self.original_names)
+        self.names = dict(names)
 
         self.prompt_hook = ClassPrompt()
         self.transform_hook = TorchvisionTransform(processor=processor)
@@ -476,7 +479,7 @@ class CustomDetector(models.Detector):
     def forward(self, images, prompt=None, native=False, **kwargs):
         kwargs.pop("verbose", None)
 
-        self.names, _ = self.prompt_hook.prepare(prompt, names=self.original_names)
+        self.prompt_hook(prompt, names=self.names)
 
         batch = self.transform_hook(images)
         tensors = self.input_hook(batch, model=self.model)
@@ -488,7 +491,7 @@ class CustomDetector(models.Detector):
             images,
             raw,
             native=native,
-            names=self.original_names,
+            names=self.names,
             metadata={"prompt": prompt},
         )
 ```
@@ -735,3 +738,14 @@ python analyzt/generate_charts.py
 ## License
 
 Klygo is released under the [MIT License](LICENSE).
+
+The [native training guide](docs/training/README.md) covers all 13 backend groups, dataset requirements, resume, checkpoint folders and report loading.
+
+Native training run directories can be loaded with `models.load("mmdet/rtmdet-tiny", weights="artifacts/runs/rtmdet-demo")`; see [checkpoint directory resolution](docs/models/api/load.md#load-a-native-run-directory).
+
+## Instance ownership
+
+One active inference session per detector instance. Each inference thread owns
+its instances; finish or close streams before reusing an instance. See the
+[concurrency contract](docs/models/thread-safety.md) for native limitations, shared resources,
+benchmark seed behavior and validation status.

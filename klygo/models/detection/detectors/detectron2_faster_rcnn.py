@@ -15,6 +15,7 @@ except ImportError as exc:
     ) from exc
 
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from ..hooks import ClassPrompt, Detectron2Input, Detectron2Output, Detectron2Transform
 
 __all__ = ["Detectron2FasterRCNNDetect"]
@@ -36,15 +37,25 @@ class Detectron2FasterRCNNDetect(Detector):
         super().__init__(metadata=metadata, backend="Detectron2", **kwargs)
 
         options = self.metadata["model"]
+        saved = checkpoint_metadata(options)
+        architecture = saved.get("model_config")
         cfg = get_cfg()
-        cfg.merge_from_file(model_zoo.get_config_file(self.model_id))
+
+        if options["weights"] is not None and architecture is None:
+            raise ValueError("Custom Detectron2 weights require the training config in model_config")
+
+        cfg.merge_from_file(architecture if architecture is not None else model_zoo.get_config_file(self.model_id))
+
+        if options["weights"] is not None:
+            self.names = class_names(saved.get("names"))
+            cfg.MODEL.ROI_HEADS.NUM_CLASSES = max(self.names) + 1
         cfg.MODEL.DEVICE = str(options["device"] or cfg.MODEL.DEVICE)
 
         self.model = build_model(cfg)
         DetectionCheckpointer(self.model).load(
             model_zoo.get_checkpoint_url(self.model_id)
             if options["weights"] is None
-            else options["weights"]
+            else str(options["weights"])
         )
 
         self.model.to(
@@ -56,9 +67,8 @@ class Detectron2FasterRCNNDetect(Detector):
             ),
         ).eval()
 
-        self.names = dict(
-            enumerate(MetadataCatalog.get(cfg.DATASETS.TEST[0]).thing_classes)
-        )
+        if options["weights"] is None:
+            self.names = dict(enumerate(MetadataCatalog.get(cfg.DATASETS.TEST[0]).thing_classes))
 
         augmentation = transforms.ResizeShortestEdge(
             cfg.INPUT.MIN_SIZE_TEST, cfg.INPUT.MAX_SIZE_TEST

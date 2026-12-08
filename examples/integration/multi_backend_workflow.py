@@ -3,7 +3,7 @@
 Exercises all 4 standard Klygo backends:
 1. Ultralytics (YOLO)
 2. Ultralytics (YOLO-World)
-3. Torchvision (SSDLite MobileNetV3)
+3. Torchvision (Faster R-CNN MobileNetV3)
 4. Keras (Keras 3 with PyTorch engine)
 
 Uses exclusively public Klygo APIs:
@@ -17,14 +17,12 @@ import time
 from typing import Any, Dict, List, Tuple
 
 import torch
-from torchvision.transforms.functional import pil_to_tensor
 from rich.console import Console
 from rich.table import Table
 
 # Configure Keras backend before importing keras
 os.environ["KERAS_BACKEND"] = "torch"
 import keras
-from keras import layers
 
 from klygo import (
     config,
@@ -41,171 +39,15 @@ from klygo.models.detection import results as outputs
 from klygo.models.detection.base import Detector
 from klygo.models.detection.results import Box, Detection, Detections
 
-
 # =============================================================================
-# 1. LOCAL DETECTOR CLASSES FOR THE 4 BACKENDS
+# 1. REGISTERED MODELS OWN NATIVE INFERENCE
 # =============================================================================
-
-class LocalYOLODetector(Detector):
-    """Local YOLO Detector wrapping an authentic Ultralytics model."""
-
-    def __init__(self, model_id: str = "yolov8n.pt", device: str | None = None) -> None:
-        metadata = {
-            "model_id": f"local-yolo-{model_id}",
-            "details": {
-                "name": "Local YOLO Detector",
-                "task": "Object-Detection",
-                "backend": "Ultralytics",
-                "library": "ultralytics",
-            },
-            "flags": {"model": False, "post": True},
-            "model": {},
-            "priority": {"post": ["threshold", "iou"]},
-            "post": {"threshold": 0.25, "iou": 0.5},
-        }
-        super().__init__(metadata=metadata, backend="Ultralytics")
-        from ultralytics import YOLO
-
-        self.device_name = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = YOLO(model_id)
-        self.names = dict(self.model.names)
-
-    def forward(
-        self,
-        images: List[Any],
-        prompt: List[str] | None = None,
-        **kwargs,
-    ) -> List[Detection]:
-        post_config = dict(self.metadata.get("post", {}))
-        conf_thresh = post_config.get("threshold", 0.25)
-        iou_thresh = post_config.get("iou", 0.5)
-
-        classes = None
-        if prompt:
-            requested = [prompt] if isinstance(prompt, str) else list(prompt)
-            inverted = utils.invert(self.names)
-            classes = [inverted[name] for name in requested if name in inverted]
-
-        raw_results = self.model(
-            images,
-            conf=conf_thresh,
-            iou=iou_thresh,
-            classes=classes,
-            device=self.device_name,
-            verbose=False,
-        )
-        formatted = self.format_results(raw_results)
-        return outputs.build_detections(images, formatted, names=self.names)
-
-
-class LocalTorchvisionDetector(Detector):
-    """Local Torchvision Detector wrapping a pretrained Faster R-CNN FPN model."""
-
-    def __init__(self, categories: List[str], device: str | None = None) -> None:
-        metadata = {
-            "model_id": "local-torchvision-fasterrcnn",
-            "details": {
-                "name": "Local Torchvision Faster R-CNN Detector",
-                "task": "Object-Detection",
-                "backend": "Torchvision",
-                "library": "torchvision",
-            },
-            "flags": {"model": False, "post": True},
-            "model": {},
-            "priority": {"post": ["threshold"]},
-            "post": {"threshold": 0.25},
-        }
-        super().__init__(metadata=metadata, backend="Torchvision")
-        import torchvision.models.detection as tv_det
-
-        self.device_name = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        weights = tv_det.FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
-        self.model = tv_det.fasterrcnn_mobilenet_v3_large_fpn(weights=weights).to(self.device_name)
-        self.model.eval()
-        self.categories = {i: name for i, name in enumerate(categories)}
-        self.names = dict(self.categories)
-
-    def forward(
-        self,
-        images: List[Any],
-        prompt: List[str] | None = None,
-        **kwargs,
-    ) -> List[Detection]:
-        tensors = self.cast_inputs([(pil_to_tensor(img.convert("RGB")).float() / 255.0) for img in images])
-        raw_outputs = self.run_inference(tensors)
-        formatted = self.format_results(raw_outputs)
-
-        for item in formatted:
-            item["labels"] = [
-                self.categories.get(cid, str(cid)) for cid in item["class_ids"]
-            ]
-
-        results = outputs.build_detections(images, formatted, names=self.names)
-        if prompt:
-            requested = [prompt] if isinstance(prompt, str) else list(prompt)
-            for detection in results:
-                detection.keep(requested)
-        return results
-
-
-class LocalKerasDetector(Detector):
-    """Local KerasHub RT-DETR (D-FINE) Detector with PyTorch compute engine."""
-
-    def __init__(
-        self,
-        categories: Dict[int, str],
-        preset: str = "dfine_nano_coco",
-        device: str | None = None,
-    ) -> None:
-        metadata = {
-            "model_id": f"local-kerashub-{preset}",
-            "details": {
-                "name": "Local KerasHub RT-DETR (D-FINE) Detector",
-                "task": "Object-Detection",
-                "backend": "Keras",
-                "library": "keras_hub",
-            },
-            "flags": {"model": False, "post": True},
-            "model": {},
-            "priority": {"post": ["threshold"]},
-            "post": {"threshold": 0.25},
-        }
-        super().__init__(metadata=metadata, backend="Keras")
-        import keras_hub
-
-        self.device_name = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.model = keras_hub.models.ObjectDetector.from_preset(preset)
-        self.categories = dict(categories)
-        self.names = dict(self.categories)
-
-    def forward(
-        self,
-        images: List[Any],
-        prompt: List[str] | None = None,
-        **kwargs,
-    ) -> List[Detection]:
-        raw_list = []
-        for img in images:
-            inputs_tensor = self.cast_inputs([img])
-            raw_outputs = self.run_inference(inputs_tensor)
-            formatted = self.format_results(raw_outputs)
-            for item in formatted:
-                item["labels"] = [
-                    self.categories.get(cid, str(cid)) for cid in item["class_ids"]
-                ]
-                raw_list.append(item)
-
-        results = outputs.build_detections(images, raw_list, names=self.names)
-        if prompt:
-            requested = [prompt] if isinstance(prompt, str) else list(prompt)
-            for detection in results:
-                detection.keep(requested)
-        return results
 
 
 # =============================================================================
 # 2. EVALUATION & BENCHMARKING ENGINE
 # =============================================================================
+
 
 def evaluate_model_on_dataset(
     model: Detector,
@@ -218,8 +60,7 @@ def evaluate_model_on_dataset(
     """Evaluate a single Detector on positive and negative images for assigned classes."""
     frames_by_id = {files.stem(f.metadata["relative_path"]): f for f in dataset_frames}
     class_stats = {
-        cls: {"gt": 0, "pred": 0, "tp": 0, "fp": 0, "fn": 0}
-        for cls in assigned_classes
+        cls: {"gt": 0, "pred": 0, "tp": 0, "fp": 0, "fn": 0} for cls in assigned_classes
     }
 
     latencies = []
@@ -236,7 +77,11 @@ def evaluate_model_on_dataset(
             default=None,
         )
         neg_id = next(
-            (k for k, f in sorted(frames_by_id.items()) if all(b.label != label for b in f)),
+            (
+                k
+                for k, f in sorted(frames_by_id.items())
+                if all(b.label != label for b in f)
+            ),
             None,
         )
 
@@ -266,7 +111,10 @@ def evaluate_model_on_dataset(
 
             for p_box in sorted(pred_boxes, key=lambda x: x.score, reverse=True):
                 best_iou, best_idx = max(
-                    ((postprocessing.box_iou(p_box, gt_boxes[i]), i) for i in unmatched_gt),
+                    (
+                        (postprocessing.box_iou(p_box, gt_boxes[i]), i)
+                        for i in unmatched_gt
+                    ),
                     default=(0.0, -1),
                 )
                 if best_iou >= iou_thresh:
@@ -292,7 +140,9 @@ def evaluate_model_on_dataset(
                     scores=bboxes_scores,
                 )
                 safe_name = model_name.replace("/", "-").replace(" ", "_")
-                out_preview = files.join(preview_dir, f"{safe_name}_{label}_{image_id}.jpg")
+                out_preview = files.join(
+                    preview_dir, f"{safe_name}_{label}_{image_id}.jpg"
+                )
                 media.save(out_preview, vis_img, overwrite=True, verbose=False)
 
     # Compute overall metrics
@@ -304,7 +154,11 @@ def evaluate_model_on_dataset(
 
     precision = tot_tp / (tot_tp + tot_fp) if (tot_tp + tot_fp) > 0 else 0.0
     recall = tot_tp / (tot_tp + tot_fn) if (tot_tp + tot_fn) > 0 else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if (precision + recall) > 0
+        else 0.0
+    )
     avg_latency_ms = (sum(latencies) / len(latencies) * 1000) if latencies else 0.0
     fps = 1000.0 / avg_latency_ms if avg_latency_ms > 0 else 0.0
 
@@ -339,7 +193,9 @@ def run_four_backend_evaluation(
     files.mkdir(preview_dir, parents=True, exist_ok=True)
     files.mkdir(report_dir, parents=True, exist_ok=True)
 
-    console.print("\n[bold cyan]=== Klygo 4-Backend Integration Workflow ===[/bold cyan]")
+    console.print(
+        "\n[bold cyan]=== Klygo 4-Backend Integration Workflow ===[/bold cyan]"
+    )
     console.print(f"[green]Dataset Source:[/green] {dataset_path}")
     console.print(f"[green]Artifact Root:[/green]  {artifact_path}")
 
@@ -347,44 +203,55 @@ def run_four_backend_evaluation(
     info = datasets.info(dataset_path, format="yolo")
     yaml_config = config.load(files.join(dataset_path, "data.yaml"), verbose=False)
     all_15_classes = list(yaml_config.names)
-    console.print(f"[yellow]Loaded {len(all_15_classes)} classes from COCO15 dataset:[/yellow] {', '.join(all_15_classes)}")
+    console.print(
+        f"[yellow]Loaded {len(all_15_classes)} classes from COCO15 dataset:[/yellow] {', '.join(all_15_classes)}"
+    )
 
     # 2. Load ground-truth annotations with datasets.load
     dataset_frames = datasets.load(dataset_path, format="yolo", verbose=False)
-    console.print(f"[green]Loaded {len(dataset_frames)} ground-truth frames with annotations.[/green]")
+    console.print(
+        f"[green]Loaded {len(dataset_frames)} ground-truth frames with annotations.[/green]"
+    )
 
     # 3. Class allocation across the 4 backends (4 / 4 / 4 / 3 = 15)
     class_allocation = {
         "YOLO (Ultralytics)": ["person", "car", "knife", "chair"],
         "YOLO-World (Ultralytics)": ["umbrella", "handbag", "bottle", "cup"],
         "Faster R-CNN (Torchvision)": ["wine glass", "spoon", "bowl", "book"],
-        "RT-DETR / D-FINE (KerasHub)": ["elephant", "traffic light", "teddy bear"],
+        "D-FINE (KerasHub)": ["elephant", "traffic light", "teddy bear"],
     }
 
-    # 4. Instantiate the 4 authentic local Detector models
-    console.print("\n[bold]Instantiating the 4 Local Detector Models...[/bold]")
+    # 4. Instantiate the 4 registered Detector models
+    console.print("\n[bold]Instantiating the 4 Registered Detector Models...[/bold]")
     device = "cuda" if torch.cuda.is_available() else "cpu"
     console.print(f"[dim]Hardware device: {device}[/dim]")
 
-    # Load official COCO categories for Torchvision Faster R-CNN
-    import torchvision.models.detection as tv_det
-    tv_weights = tv_det.FasterRCNN_MobileNet_V3_Large_FPN_Weights.COCO_V1
-    coco_91_categories = tv_weights.meta["categories"]
-
-    yolo_det = LocalYOLODetector("yolov8n.pt", device=device)
-    coco_80_categories = dict(yolo_det.names)
+    yolo_det = models.load("ultralytics/yolov8n", device=device)
 
     models_suite: Dict[str, Tuple[Detector, List[str]]] = {
         "YOLO (Ultralytics)": (yolo_det, class_allocation["YOLO (Ultralytics)"]),
-        "YOLO-World (Ultralytics)": (models.load("ultralytics/yolov8s-worldv2", device=device), class_allocation["YOLO-World (Ultralytics)"]),
-        "Faster R-CNN (Torchvision)": (LocalTorchvisionDetector(categories=coco_91_categories, device=device), class_allocation["Faster R-CNN (Torchvision)"]),
-        "RT-DETR / D-FINE (KerasHub)": (LocalKerasDetector(categories=coco_80_categories, preset="dfine_small_coco", device=device), class_allocation["RT-DETR / D-FINE (KerasHub)"]),
+        "YOLO-World (Ultralytics)": (
+            models.load("ultralytics/yolov8s-worldv2", device=device),
+            class_allocation["YOLO-World (Ultralytics)"],
+        ),
+        "Faster R-CNN (Torchvision)": (
+            models.load(
+                "torchvision/faster-rcnn-mobilenet-v3-large-fpn", device=device
+            ),
+            class_allocation["Faster R-CNN (Torchvision)"],
+        ),
+        "D-FINE (KerasHub)": (
+            models.load("keras-hub/dfine-small-coco", device=device),
+            class_allocation["D-FINE (KerasHub)"],
+        ),
     }
 
     # 5. Run evaluation and compile results
     results_list = []
     for model_name, (detector_instance, assigned_cls) in models_suite.items():
-        console.print(f"\n[cyan]Evaluating {model_name} on assigned classes: {assigned_cls}...[/cyan]")
+        console.print(
+            f"\n[cyan]Evaluating {model_name} on assigned classes: {assigned_cls}...[/cyan]"
+        )
         res = evaluate_model_on_dataset(
             model=detector_instance,
             model_name=model_name,
@@ -396,7 +263,9 @@ def run_four_backend_evaluation(
         results_list.append(res)
 
         # Print per-class metrics table
-        cls_table = Table(title=f"Detailed Results: {model_name} (Backend: {res['backend']})")
+        cls_table = Table(
+            title=f"Detailed Results: {model_name} (Backend: {res['backend']})"
+        )
         cls_table.add_column("Class", style="cyan")
         cls_table.add_column("GT Boxes", justify="right")
         cls_table.add_column("Pred Boxes", justify="right")
@@ -407,8 +276,16 @@ def run_four_backend_evaluation(
         cls_table.add_column("Recall", justify="right")
 
         for c_name, c_data in res["classes"].items():
-            p = c_data["tp"] / (c_data["tp"] + c_data["fp"]) if (c_data["tp"] + c_data["fp"]) > 0 else 0.0
-            r = c_data["tp"] / (c_data["tp"] + c_data["fn"]) if (c_data["tp"] + c_data["fn"]) > 0 else 0.0
+            p = (
+                c_data["tp"] / (c_data["tp"] + c_data["fp"])
+                if (c_data["tp"] + c_data["fp"]) > 0
+                else 0.0
+            )
+            r = (
+                c_data["tp"] / (c_data["tp"] + c_data["fn"])
+                if (c_data["tp"] + c_data["fn"]) > 0
+                else 0.0
+            )
             cls_table.add_row(
                 c_name,
                 str(c_data["gt"]),
@@ -422,7 +299,9 @@ def run_four_backend_evaluation(
         console.print(cls_table)
 
     # 6. Consolidated cross-backend comparison table
-    summary_table = Table(title="Cross-Backend Evaluation Summary (COCO15 Ground Truth, IoU >= 0.50)")
+    summary_table = Table(
+        title="Cross-Backend Evaluation Summary (COCO15 Ground Truth, IoU >= 0.50)"
+    )
     summary_table.add_column("Model Architecture", style="bold cyan")
     summary_table.add_column("Backend", style="magenta")
     summary_table.add_column("Classes", justify="center")
@@ -460,8 +339,12 @@ def run_four_backend_evaluation(
     # 7. Save persistent evaluation report using files.save
     report_file = files.join(report_dir, "multi_backend_report.json")
     files.save(report_file, results_list, overwrite=True, verbose=False)
-    console.print(f"\n[bold green][OK] Full evaluation report saved to:[/bold green] {report_file}")
-    console.print(f"[bold green][OK] Annotated visual previews saved to:[/bold green] {preview_dir}")
+    console.print(
+        f"\n[bold green][OK] Full evaluation report saved to:[/bold green] {report_file}"
+    )
+    console.print(
+        f"[bold green][OK] Annotated visual previews saved to:[/bold green] {preview_dir}"
+    )
 
 
 if __name__ == "__main__":

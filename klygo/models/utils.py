@@ -62,7 +62,9 @@ def _benchmark_runtime(model: Any) -> tuple[str, Any]:
         ):
             parameter = next(iter(native.parameters()), None)
             if parameter is not None and not parameter.place.is_cpu_place():
-                return "paddle", partial(paddle.device.synchronize, parameter.place)
+                # synchronize expects a device string, not Tensor.place's Place object.
+                device = str(parameter.place).removeprefix("Place(").removesuffix(")")
+                return "paddle", partial(paddle.device.synchronize, device)
             return "paddle", lambda: None
         # RF-DETR owns a native model behind its inference facade and model context.
         pending.extend(
@@ -328,6 +330,7 @@ def normalize_priority(
             if name in {
                 "stream",
                 "native",
+                "raw",
                 "batch",
                 "workers",
                 "prefetch",
@@ -493,41 +496,47 @@ def resolve_images(
 
         def _build_generator():
             count = 0
-            for idx, item in enumerate(raw_stream):
-                if max_frames is not None and count >= max_frames:
-                    break
-                if idx % step == 0:
-                    count += 1
-                    if isinstance(item, media.LazyImage):
-                        yield item
-                    else:
-                        if isinstance(item, (str, Path)):
-                            loaded = media.load(
-                                item, backend=pixel_backend, verbose=False
-                            )
-                            item = (
-                                loaded[0]
-                                if isinstance(loaded, (list, media.MediaFrames))
-                                else loaded
-                            )
-                            if isinstance(item, media.LazyImage):
+            iterator = iter(raw_stream)
+            try:
+                for idx, item in enumerate(iterator):
+                    if max_frames is not None and count >= max_frames:
+                        break
+                    if idx % step == 0:
+                        count += 1
+                        if isinstance(item, media.LazyImage):
+                            yield item
+                        else:
+                            if isinstance(item, (str, Path)):
+                                loaded = media.load(
+                                    item, backend=pixel_backend, verbose=False
+                                )
+                                item = (
+                                    loaded[0]
+                                    if isinstance(loaded, (list, media.MediaFrames))
+                                    else loaded
+                                )
+                                if isinstance(item, media.LazyImage):
+                                    yield item
+                                    continue
+                            if (
+                                isinstance(item, PIL.Image.Image)
+                                and not copy_pil
+                                and item.mode == "RGB"
+                            ):
                                 yield item
                                 continue
-                        if (
-                            isinstance(item, PIL.Image.Image)
-                            and not copy_pil
-                            and item.mode == "RGB"
-                        ):
-                            yield item
-                            continue
-                        pil_img = media.to_pil(item)
-                        if pil_img.mode != "RGB":
-                            pil_img = pil_img.convert("RGB")
-                        if hasattr(item, "path"):
-                            pil_img.path = item.path
-                        elif isinstance(item, (str, Path)):
-                            pil_img.path = files.path(item)
-                        yield pil_img
+                            pil_img = media.to_pil(item)
+                            if pil_img.mode != "RGB":
+                                pil_img = pil_img.convert("RGB")
+                            if hasattr(item, "path"):
+                                pil_img.path = item.path
+                            elif isinstance(item, (str, Path)):
+                                pil_img.path = files.path(item)
+                            yield pil_img
+            finally:
+                close = getattr(iterator, "close", None)
+                if callable(close):
+                    close()
 
         is_single = False
         if isinstance(source, (str, Path)):
@@ -629,20 +638,3 @@ def normalize_prompt(text_prompt: Union[str, List[str]]) -> List[str]:
 def backend_family(backend: Optional[str]) -> str:
     """Normalize decorated backend names such as ``'Hugging Face (Offline)'`` to ``'Hugging Face'``."""
     return (backend or "").split(" (", 1)[0]
-
-
-def _native_inputs(source: Any) -> tuple[list[Any], bool]:
-    """Normalize in-memory native inputs without invoking Klygo media decoding."""
-    from os import PathLike
-
-    if isinstance(source, (str, bytes, PathLike)) or getattr(
-        source, "is_stream", False
-    ):
-        raise TypeError(
-            "This backend requires in-memory native inputs; use native=False for paths, videos, or MediaFrames"
-        )
-    if isinstance(source, (list, tuple)):
-        if not source:
-            raise ValueError("native input must contain at least one item")
-        return list(source), False
-    return [source], True

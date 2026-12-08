@@ -75,7 +75,7 @@ the latency or memory requirements of the workload.
 | C6 | Plain input vs traced preprocessing input | Measure coordinate restoration | Cost and correctness of trace handling |
 | C7 | Standard vs packed output | Evaluate offline result storage | RAM reduction and conversion cost |
 | C8 | CPU vs CUDA; float32 vs float16/bfloat16 | Evaluate hardware and precision scaling | Device utilization and numerical stability |
-| C9 | One stream vs concurrent streams | Test contention and backpressure | Multi-camera scalability |
+| C9 | One stream vs streams on independent instances | Test contention and backpressure | Multi-camera scalability |
 | C10 | Base commit vs candidate commit | Validate an optimization | Measured gain without correctness regression |
 
 Raw backend and Klygo managed do not return feature-equivalent objects. C3 must

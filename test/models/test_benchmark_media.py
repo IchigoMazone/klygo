@@ -298,7 +298,7 @@ class TestBenchmarkMedia(unittest.TestCase):
             self.assertNotIn("payload", cases["outputs/images_16"]["details"])
             self.assertIn("payload_sha256", cases["outputs/images_16"]["details"])
 
-    def test_modes_n1s1_substitutes_model_stream_only_when_supported(self):
+    def test_native_stream_uses_base_pipeline_for_all_backends(self):
         with tempfile.TemporaryDirectory() as root:
             report = self.model.benchmark(
                 source=self.images,
@@ -311,11 +311,8 @@ class TestBenchmarkMedia(unittest.TestCase):
             self.assertTrue(report["passed"], report)
             cases = {c["id"]: c for c in report["cases"]}
             self.assertNotIn("modes/native_stream", cases)
-            self.assertEqual(cases["modes/n1s1p0"]["status"], "EXPECTED_ERROR")
-            self.assertEqual(
-                cases["modes/n1s1p0"]["reason"],
-                "stream is unavailable in native mode; use native=False",
-            )
+            self.assertEqual(cases["modes/n1s1p0"]["status"], "PASS")
+            self.assertEqual(cases["modes/raw"]["status"], "PASS")
             self.assertEqual(cases["modes/n1s1p1"]["status"], "EXPECTED_ERROR")
 
     def test_compatibility_uses_default_inputs_when_source_and_video_omitted(self):
@@ -372,7 +369,8 @@ class TestBenchmarkMedia(unittest.TestCase):
                 self.assertEqual(dl.call_count, 1)
                 self.assertEqual((imgs1, vid1), (imgs2, vid2))
                 # Corrupted video triggers a fresh UUIDv4 download
-                files.save(vid1, "corrupted-bytes", overwrite=True, verbose=False)
+                with files.path(vid1).open("wb") as stream:
+                    stream.write(b"corrupted-bytes")
                 imgs3, vid3 = bm._default_compatibility_inputs(
                     cache=True, cache_dir=cache_root, verbose=False
                 )
@@ -397,6 +395,8 @@ class TestBenchmarkMedia(unittest.TestCase):
     def test_benchmark_config_applies_session_defaults_and_allows_explicit_none(self):
         from klygo import models
 
+        definition = self.model.metadata.to_dict()
+        definition["class"] = "test.models.test_benchmark.BenchmarkDetector"
         try:
             models.benchmark.config.clear()
             models.benchmark.config.update(
@@ -407,7 +407,7 @@ class TestBenchmarkMedia(unittest.TestCase):
             )
             with tempfile.TemporaryDirectory() as root:
                 report = models.benchmark(
-                    [self.model],
+                    [definition],
                     source=self.images,
                     video_source=self.video,
                     modules=["loading"],
@@ -419,7 +419,7 @@ class TestBenchmarkMedia(unittest.TestCase):
                 self.assertEqual(report["manifest"]["jobs"][0]["runtime"]["device"], "cpu")
                 # Explicit device=None overrides benchmark.config["device"]
                 report2 = models.benchmark(
-                    [self.model],
+                    [definition],
                     source=self.images,
                     video_source=self.video,
                     modules=["loading"],
@@ -428,7 +428,7 @@ class TestBenchmarkMedia(unittest.TestCase):
                     verbose=False,
                 )
                 self.assertTrue(report2["passed"], report2)
-                self.assertIsNone(report2["manifest"]["jobs"][0]["runtime"]["device"])
+                self.assertIsNone(report2["manifest"]["jobs"][0]["runtime"].get("device"))
                 # Instance model.benchmark() inherits models.benchmark.config too
                 models.benchmark.config.update(
                     preset="compatibility",
@@ -443,7 +443,7 @@ class TestBenchmarkMedia(unittest.TestCase):
                     save=files.path(root) / "cfg_instance",
                 )
                 self.assertTrue(report3["passed"], report3)
-                self.assertEqual(report3["seed"], 77)
+                self.assertEqual(report3["manifest"]["seed"], 77)
                 # warmup() stays isolated from session benchmark.config
                 self.model.warmup()
         finally:

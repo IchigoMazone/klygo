@@ -2,7 +2,7 @@
 
 import ast
 from collections import deque
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone, tzinfo
 import math
@@ -12,6 +12,36 @@ import threading
 import time
 
 from klygo import files, validators
+
+_CAPTURE_TARGET = ContextVar("klygo_capture_target", default=None)
+_CAPTURE_LOCK = threading.Lock()
+_CAPTURE_USERS = 0
+_CAPTURE_ROUTERS = None
+
+
+class _StreamRouter:
+    """Route only the current context's writes; unrelated threads keep stdout."""
+
+    def __init__(self, fallback):
+        self.fallback = fallback
+
+    def write(self, text):
+        target = _CAPTURE_TARGET.get()
+        return (self.fallback if target is None else target).write(text)
+
+    def flush(self):
+        target = _CAPTURE_TARGET.get()
+        return (self.fallback if target is None else target).flush()
+
+    def __getattr__(self, name):
+        return getattr(self.fallback, name)
+
+
+def _console_output(stream):
+    # Progress rendering must not feed its own captured output back into itself.
+    while isinstance(stream, _StreamRouter):
+        stream = stream.fallback
+    return stream
 
 
 def _resolve_timezone(log_timezone=None):
@@ -128,7 +158,9 @@ def _describe_case(subject):
     if subject in _CASE_DESCRIPTIONS:
         return _CASE_DESCRIPTIONS[subject]
     if re.match(r"^modes/n[01]s[01]p[01]$", subject):
-        return f"run mode native={subject[7]}, stream={subject[9]}, packed={subject[11]}"
+        return (
+            f"run mode native={subject[7]}, stream={subject[9]}, packed={subject[11]}"
+        )
     return ""
 
 
@@ -173,7 +205,7 @@ class _Progress:
         self._bar_started = self.started
         self._pending_file_bar = None
         self._next_slow_warn = 60
-        self.output, self.sink = sys.stdout, _sink.get()
+        self.output, self.sink = _console_output(sys.stdout), _sink.get()
         self.lock, self.stop = threading.RLock(), threading.Event()
         self.handle = self.thread = self._log_file = None
         self._rendered = None
@@ -244,13 +276,12 @@ class _Progress:
                         rt = ast.literal_eval(m[3])
                         dev_part = (
                             f"device_map={rt['device_map']!r}"
-                            if rt.get("device") is None and rt.get("device_map") is not None
+                            if rt.get("device") is None
+                            and rt.get("device_map") is not None
                             else f"device={rt.get('device')!r}"
                         )
                         dt_part = f"dtype={rt.get('dtype')!r}"
-                        self.current_job = (
-                            f"JOB {idx}/{total}: {model_name} ({dev_part}, {dt_part}, seed={seed_val})"
-                        )
+                        self.current_job = f"JOB {idx}/{total}: {model_name} ({dev_part}, {dt_part}, seed={seed_val})"
                     except (SyntaxError, ValueError):
                         self.current_job = f"JOB {idx}/{total}: {model_name}"
                 self.current_case = ""
@@ -284,7 +315,9 @@ class _Progress:
         w = self.time_width
         dash = f"{'-':>{w}}"
         counter = re.match(r"^\[(\d+)/(\d+)\]\s*", line)
-        job_num = f"{int(counter[1]):>2}/{int(counter[2]):<2}".strip() if counter else ""
+        job_num = (
+            f"{int(counter[1]):>2}/{int(counter[2]):<2}".strip() if counter else ""
+        )
         if counter:
             line = line[counter.end() :]
         if line.startswith("COMPLETED {"):
@@ -328,7 +361,9 @@ class _Progress:
             desc = _describe_case(subject)
             full = f"{subject} {rest}".strip()
             return (
-                f"RUN   {dash}  {full} - {desc}" if desc and not rest else f"RUN   {dash}  {full}"
+                f"RUN   {dash}  {full} - {desc}"
+                if desc and not rest
+                else f"RUN   {dash}  {full}"
             )
         if status == "PROGRESS":
             elapsed_s = f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
@@ -336,7 +371,9 @@ class _Progress:
             if self.current_case:
                 desc = _describe_case(self.current_case)
                 suffix = f" ({desc})" if desc else ""
-                return f"PROG  {elapsed_s:>{w}}  {self.current_case} - {prog_text}{suffix}"
+                return (
+                    f"PROG  {elapsed_s:>{w}}  {self.current_case} - {prog_text}{suffix}"
+                )
             return f"PROG  {elapsed_s:>{w}}  {prog_text}"
         if status == "COMPLETED":
             return f"COMP  {dash}  {subject} {rest}".rstrip()
@@ -427,8 +464,12 @@ class _Progress:
                     else:
                         append_bar = False
                     if is_dl:
-                        elapsed_s = f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
-                        formatted = f"DL    {elapsed_s:>{self.time_width}}  {clean_line}"
+                        elapsed_s = (
+                            f"{max(0.0, time.monotonic() - self._bar_started):.2f}s"
+                        )
+                        formatted = (
+                            f"DL    {elapsed_s:>{self.time_width}}  {clean_line}"
+                        )
                     else:
                         formatted = self._aligned(line)
                     entry = f"[{self._stamp()}] {formatted}"[:2048]
@@ -485,11 +526,7 @@ class _Progress:
                 self._rendered = body
                 last = self.lines[-1]
                 if getattr(self.output, "isatty", lambda: False)():
-                    out_line = (
-                        _colorize_line(last)
-                        if self.log_color
-                        else last
-                    )
+                    out_line = _colorize_line(last) if self.log_color else last
                     self.output.write("\r" + out_line[:200].ljust(200))
                 else:
                     self.output.write(last + "\n")
@@ -551,9 +588,27 @@ class _LogStream:
 
 @contextmanager
 def _capture(progress):
+    global _CAPTURE_USERS, _CAPTURE_ROUTERS
     stream = _LogStream(progress)
+    with _CAPTURE_LOCK:
+        if _CAPTURE_USERS == 0:
+            _CAPTURE_ROUTERS = (_StreamRouter(sys.stdout), _StreamRouter(sys.stderr))
+            sys.stdout, sys.stderr = _CAPTURE_ROUTERS
+        _CAPTURE_USERS += 1
+    token = _CAPTURE_TARGET.set(stream)
     try:
-        with redirect_stdout(stream), redirect_stderr(stream):
-            yield
+        yield
     finally:
-        stream.flush()
+        _CAPTURE_TARGET.reset(token)
+        try:
+            stream.flush()
+        finally:
+            with _CAPTURE_LOCK:
+                _CAPTURE_USERS -= 1
+                if _CAPTURE_USERS == 0:
+                    out, err = _CAPTURE_ROUTERS
+                    if sys.stdout is out:
+                        sys.stdout = out.fallback
+                    if sys.stderr is err:
+                        sys.stderr = err.fallback
+                    _CAPTURE_ROUTERS = None

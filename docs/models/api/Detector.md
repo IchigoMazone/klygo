@@ -13,17 +13,17 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
 
 ## Contract
 
-`Detector` subclasses [`models.BaseModel`](BaseModel.md) and sets `task="Object-Detection"`. Every detector implements `forward(images, prompt=None)`. Before that method runs, `predict()` resolves priority arguments and `<group>_` prefixes into the active `self.metadata` groups. A wrapper reads those groups explicitly, performs preprocessing, calls its native model, formats the result, and passes it to `outputs.build_detections()`. `run_inference()` remains an optional adapter for framework-specific execution, not a required wrapper pattern.
+`Detector` subclasses [`models.BaseModel`](BaseModel.md) and sets `task="Object-Detection"`. Every detector implements `forward(images, prompt=None, native=False)`. Before that method runs, `predict()` resolves priority arguments and `<group>_` prefixes into the active `self.metadata` groups. A wrapper reads those groups explicitly, performs preprocessing, calls its native model, formats the result, and passes it to `outputs.build_detections()`.
 
 1. **Persistent Prediction Configuration & Public Properties**:
    - `self.metadata["model"]`: Stores requested `device`, `dtype` and, where supported, `device_map`. Defaults are `None`, preserving native model defaults. Wrappers read this group directly; native model changes do not rewrite it.
    - `self.names`: Complete fixed native vocabulary for closed models; `{}` for open/generated models. This mapping does not change during prediction. Managed result names contain only detected classes, retaining their IDs; generated labels are local to one predict invocation. See the [vocabulary contract](../execution/README.md#prompt-and-vocabulary-contract).
    - `self.predict_config`: Independent, defensive `deepcopy` snapshot of effective inference options (such as `prompt`, `threshold`, `iou`). External mutation of the returned dictionary does not mutate model state.
    - Persistent settings: `predict()` automatically retains configured `prompt`, `threshold`, and `iou` across successive calls. Passing `prompt=None` clears the remembered prompt and restores default vocabulary for models that support it; models requiring a text prompt reject None. Execution controls (`batch`, `workers`, `prefetch`, `vid_stride`, `max_frames`, `stream`, `native`, `packed`, `verbose`) are never persisted.
-2. **Optional Execution Helpers and Native Wrappers**:
-   - `self.cast_inputs(inputs)`, `self.run_inference(inputs, **model_kwargs)`, `self.get_output_device(outputs)`, `self.sync_device(tensor, target_device)` and `self.format_results(raw_outputs)` remain compatible for existing custom models.
-   - Built-in wrappers implement their framework-specific helpers directly. A new custom model can perform native preprocessing and inference inside `forward` and return frames from [`outputs.build_detections`](../../outputs/api/build_detections.md), without calling any execution dispatcher.
-   - `_prediction_session(options)` is an optional private context-manager hook yielding an inference callable. It runs once for a managed prediction and closes when its stream ends, fails or is explicitly closed. The default yields `forward`; YOLO prepares predictor reuse in its own session.
+2. **Native Wrappers and Hooks**:
+   - Concrete wrappers own preprocessing, input placement and native model calls; reuse the input/transform/output hooks from detection/hooks.py.
+   - Built-in wrappers implement their framework-specific helpers directly. A new custom model can perform native preprocessing and inference inside `forward` and return frames from [`outputs.build_detections`](../../outputs/api/build_detections.md), through an output hook.
+   - `_prediction_session(options)` is an optional private context-manager hook yielding an inference callable. It runs once for a managed prediction and closes when its stream ends, fails or is explicitly closed. The default yields `forward`; native libraries own predictor reuse.
    - Native APIs own device placement, precision and input alignment; benchmark synchronization uses native framework barriers. The [execution guide](../execution/README.md) explains the compatibility boundary.
 3. **Inference Engine (`predict`)**:
    - Resolves single images, lists of images, directories, or video streams through `klygo.media`.
@@ -32,7 +32,8 @@ Base Layer-2 object-detection engine providing unified batch/streaming inference
    - Supports `stream=True` to return the same `klygo.models.detection.results.Detections` type in lazy one-pass mode, processing long videos in bounded memory. When `media.load(..., stream=True)` already created a stream, `predict(source)` detects `source.is_stream` automatically; callers declare streaming only once. Use materialized media when random access is required.
    - Uses one decode worker and one prefetched batch by default. Preparation of upcoming batches overlaps inference; `prefetch` bounds the batches ahead of the current batch. Higher `workers` values decode independent images and preprocess decoded video frames concurrently; `workers=0` or `prefetch=0` disables background decoding. Video reads stay in source order, preventing worker scheduling from causing backward seeks on a shared reader. For plain OpenCV video sources, the default Ultralytics single-worker path prepares a whole batch on its source producer without a separate decode executor or per-frame Futures. Image inputs and sources with collection-level transforms or filters retain separate source and decode preparation so those stages can overlap. Known single-batch inputs with default workers avoid thread-pool startup. RGB image normalization keeps an independent copy without a second RGB conversion. Temporary decoded video pixels are not retained by output frames.
    - Managed Ultralytics inputs use contiguous BGR arrays, including PIL inputs and lazily transformed images, so compatible initialized predictors can reuse the prepared-input path. Native array outputs remain arrays during result packing; output ownership, validation, precision, coordinate restoration, and public signatures are unchanged.
-   - `native=True` bypasses Klygo media decoding and returns the original native model output without conversion to `Detections`. Ultralytics may own source decoding; backends without a source loader accept in-memory images directly. `prompt` and registered inference parameters keep their normal public names, such as `threshold` and `iou`. Pipeline controls `stream`, `batch`, `workers`, `prefetch`, `vid_stride`, and `max_frames` are unavailable in native mode. Backend-specific controls use their registered prefix, for example `model_stream=True`.
+   - `native=True` shares Managed's Media, batching, workers, prefetch and streaming. One batch returns its unchanged forward payload, multiple batches return a list; streaming yields one payload per batch.
+   - `raw=True` passes the exact source to `forward(native=True)` without base preparation. Existing forward hooks still run. It rejects base streaming, packing and non-default batch/sampling/scheduling controls. See [input contracts and migration](../inference-modes.md).
    - `packed=True` returns materialized `Detections` using shared compact arrays and lazy frame facades. It cannot be combined with `stream=True`.
 4. **Lifecycle & Isolated Benchmarking**:
    - `warmup()`: Run a single 640Ã—640 dummy inference pass to initialize GPU kernels.
@@ -105,11 +106,12 @@ results = detector.predict("video.mp4", stream=True)
 results = detector.predict(source, batch=8, workers=2, prefetch=2)
 results = detector.predict(source, workers=0)
 
-# Ultralytics owns decoding while Klygo still returns Detections.
+# Shared Media pipeline; yield original backend payloads per batch.
 results = detector.predict(
     "video.mp4",
     native=True,
-    model_stream=True,
+    stream=True,
+    batch=8,
     threshold=0.35,
     iou=0.5,
 )
@@ -133,7 +135,7 @@ class ToyDetector(models.Detector):
         super().__init__(metadata=metadata, backend="PyTorch", **kwargs)
         self.names = {0: "person", 1: "car"}
 
-    def forward(self, images, prompt=None):
+    def forward(self, images, prompt=None, native=False):
         threshold = float(self.metadata.get("post", {}).get("threshold", 0.25))
         raw = [
             {
@@ -144,6 +146,8 @@ class ToyDetector(models.Detector):
             }
             for _ in images
         ]
+        if native:
+            return raw
         return outputs.build_detections(images, raw, names=self.names)
 
 
@@ -216,8 +220,8 @@ instance. See [benchmark runtime combinations](benchmark.md) for details.
 
 `benchmark(seed=[42, 123], max_log_lines=30, log_interval=0.5, ...)` supports
 multiple seed runs through temporary workers and the shared orchestrator. A
-scalar seed without runtime choices scopes RNG state around measurement of the
-current model. Log history is bounded by `max_log_lines`; periodic display
+scalar seed without runtime choices keeps the caller RNG while measuring the
+current model (`seed_applied=False`). Log history is bounded by `max_log_lines`; periodic display
 updates use `log_interval` seconds, with immediate initial/final updates.
 
 ### Optional rendered results
@@ -236,3 +240,10 @@ The displayed counts are resolved preset defaults. Omission of source uses the
 shared real COCO128 cache. A supplied image source requires aligned ground truth;
 labeled collections/directories supply their own targets. Runtime and seed grids
 are supported. See [level-2 scope and accuracy policy](benchmark.md#representative-benchmark-level-2).
+
+## Instance ownership
+
+One active inference session per detector instance. Each inference thread owns
+its instances; finish or close streams before reusing an instance. See the
+[concurrency contract](../thread-safety.md) for native limitations, shared resources,
+benchmark seed behavior and validation status.

@@ -5,7 +5,7 @@ from typing import Any
 try:
     import paddle
     from ppdet import model_zoo
-    from ppdet.core.workspace import load_config
+    from ppdet.core.workspace import create, load_config
     from ppdet.data.reader import BatchCompose, Compose
     from ppdet.utils.checkpoint import load_weight
 except ImportError as exc:
@@ -15,6 +15,7 @@ except ImportError as exc:
 
 from .._labels import COCO
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from ..hooks import (
     ClassPrompt,
     ConcatenatedDetectionOutput,
@@ -44,17 +45,24 @@ class PaddlePPYOLOEDetect(Detector):
         if options["device"] is not None:
             paddle.set_device(str(options["device"]).replace("cuda", "gpu", 1))
 
-        config = load_config(model_zoo.get_config_file(self.model_id))
-        self.model = model_zoo.get_model(
-            self.model_id,
-            pretrained=options["load_weights"] and options["weights"] is None,
-        )
-        if options["weights"] is not None:
-            load_weight(self.model, options["weights"])
+        saved = checkpoint_metadata(options)
+        architecture = saved.get("model_config")
 
+        if options["weights"] is not None and architecture is None:
+            raise ValueError("Custom PaddleDetection weights require the training YAML in model_config")
+
+        config = load_config(architecture if architecture is not None else model_zoo.get_config_file(self.model_id))
+        if options["weights"] is not None:
+            self.names = class_names(saved.get("names"))
+            if config["num_classes"] != max(self.names) + 1:
+                raise ValueError("PaddleDetection config num_classes and class IDs disagree")
+            self.model = create(config["architecture"])
+            load_weight(self.model, str(options["weights"]))
+        else:
+            self.model = model_zoo.get_model(self.model_id, pretrained=options["load_weights"])
+            self.names = dict(enumerate(COCO))
         self.model.to(dtype=options["dtype"]).eval()
 
-        self.names = dict(enumerate(COCO))
         reader = config["TestReader"]
         # Inputs are decoded RGB already; the hook supplies Decode's metadata.
         sample_transforms = [

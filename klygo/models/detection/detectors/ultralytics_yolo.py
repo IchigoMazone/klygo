@@ -65,6 +65,7 @@ class YOLODetect(Detector):
 
         threshold = float(post_config.get("threshold", 0.25))
         iou = float(post_config.get("iou", 0.7))
+
         options = {
             **utils.exclude_keys(
                 model_options, ["weights", "device", "dtype", "device_map", "classes"]

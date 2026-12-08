@@ -18,8 +18,13 @@ Local Tutorial Notebooks (`tutorials/models/`, 1-to-1 with `klygo/models/` submo
 
 Focused guides:
 
+- [Native training, resume and reports for 13 backend groups](../training/README.md)
+- [Training run directories and checkpoint reload](../training/checkpoints.md)
+
 - [Adding and loading additional models](adding-models.md)
-- [Persistent detector configuration and atomic output replacement](detector-output-refactor.md)
+- [Raw, Native and Managed inference](inference-modes.md)
+- [Instance ownership and concurrency](thread-safety.md)
+- [Hugging Face DETR (closed vocabulary)](api/DETRDetect.md)
 - [Hugging Face Grounding DINO](api/GroundingDinoDetect.md)
 - [NVIDIA Locate Anything adapter](locate-anything.md)
 - [SuperGradients YOLO-NAS](api/SuperGradientsYOLONASDetect.md)
@@ -58,7 +63,7 @@ useful predictions; their defaults build random weights. See the
 | Backend Family | Dedicated Guide | `backend` Identifier | Upstream Libraries | Representative Models | Built-in / Adapter Capabilities |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | Ultralytics | [Guide](execution/api/ultralytics.md) | `Ultralytics` | `ultralytics` | YOLOv8, YOLO11, YOLO26, YOLO-World, RT-DETR | Native source loader and optional prompt classes |
-| Hugging Face | [VLM guide](execution/native-architectures.md) | `Hugging Face` | `transformers`, `torch` | Grounding DINO, Locate Anything, Florence-2 (Base/Large) | Label prompts or task prompts; raw native outputs |
+| Hugging Face | [VLM guide](execution/native-architectures.md) | `Hugging Face` | `transformers`, `torch` | DETR (ResNet-50/101, DC5), Grounding DINO, Locate Anything, Florence-2 (Base/Large) | Label prompts or task prompts; raw native outputs |
 | Torchvision | [Guide](execution/api/torchvision.md) | `Torchvision` | `torchvision`, `torch` | Faster R-CNN (MobileNetV3 320/FPN, ResNet50-FPN v2) | List-of-tensor native inputs |
 | KerasHub / KerasCV | [Guide](execution/additional-backends.md) | `Keras` | `keras-hub`, `keras-cv` | D-FINE (Nano–XLarge), RetinaNet (v1/v2), YOLOv8 | Native Keras engines and geometry restoration |
 | Detectron2 / MMDetection | [Guide](execution/additional-backends.md) | `Detectron2` / `MMDetection` | `detectron2`, `mmdet` | Faster R-CNN (R50/R101/X101), RTMDet (Tiny–X) | Externally configured native transforms |
@@ -94,7 +99,7 @@ useful predictions; their defaults build random weights. See the
 | **Inspect requested device and dtype** | [`Detector.metadata`](api/Detector.md) | `print(detector.metadata["model"])` |
 | **Stream large videos lazily without filling RAM** | [`Detector.predict()`](api/Detector.md) | `source = media.load("traffic.mp4", stream=True); results = detector.predict(source)` |
 | **Overlap parallel image decoding with inference** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict(source, batch=8, workers=2, prefetch=2)` |
-| **Use the Ultralytics native source pipeline** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict("video.mp4", native=True, threshold=0.35)` |
+| **Pass a source directly to forward** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict("video.mp4", raw=True, threshold=0.35)` |
 | **Pack large finite outputs into shared arrays** | [`Detector.predict()`](api/Detector.md) | `results = detector.predict("images/", packed=True)` |
 | **Measure model latency (ms) and throughput in isolation** | [`Detector.benchmark()`](api/Detector.md) | `stats = detector.benchmark("sample.jpg", iterations=10, warmup=3)` |
 | **Clear an optional remembered prompt** | [`Detector.predict()`](api/Detector.md) | `detector.predict(img, prompt=None)` |
@@ -152,7 +157,7 @@ useful predictions; their defaults build random weights. See the
 | :--- | :--- | :--- |
 | [`utils`](api/utils.md) | Submodule namespace with metadata normalization, parameter resolution, image/stream resolution, and warning helpers. | [Run](../../examples/models/utils.py) |
 | [`errors`](api/errors.md) | Submodule namespace defining `ModelFrameworkError`, `InvalidStateError`, `InvalidConfigError`, `InvalidDeviceError`, and `InvalidDtypeError`. | [Run](../../examples/models/errors.py) |
-| [`suppress_warnings(func=None)`](api/suppress_warnings.md) | Context manager and decorator that silences Python and AI library warnings within a scoped block. | [Run](../../examples/models/suppress_warnings.py) |
+| [`suppress_warnings(func=None)`](api/suppress_warnings.md) | Context manager and decorator that applies process-wide quiet policy; configure before inference threads. | [Run](../../examples/models/suppress_warnings.py) |
 
 </details>
 
@@ -350,3 +355,10 @@ Benchmark reports retain no input image/video copies. `sources` cases use the
 original directory or temporary staging that is cleaned up. Enable
 `save_outputs=True` with compatibility `outputs` cases and a save directory to
 keep annotated predictions (`outputs/images/*.png`, `outputs/video.mp4`).
+
+## Instance ownership
+
+One active inference session per detector instance. Each inference thread owns
+its instances; finish or close streams before reusing an instance. See the
+[concurrency contract](thread-safety.md) for native limitations, shared resources,
+benchmark seed behavior and validation status.

@@ -25,7 +25,7 @@ class TestVideoSource(unittest.TestCase):
             captured = [{'boxes': [], 'scores': [], 'labels': []}]
             def measure(*positional, **kwargs):
                 self.assertEqual(positional[6], str(video.resolve()))
-                return dict(seconds=1, fps=1, frames=1, boxes=0, first_frame_host_ms=1,
+                return dict(seconds=1, fps=1, frames=1, boxes=0, first_output_host_ms=1,
                             delivery_intervals_ms=[1], pack_latencies_ms=[1]), captured
             with patch('benchmarks.gpu_suite.run.prepare', return_value=(source, [object()])), \
                  patch('benchmarks.gpu_suite.run.build', return_value=(detector, None)), \

@@ -26,7 +26,7 @@ class DemoDetector(models.Detector):
             },
         )
 
-    def forward(self, images, prompt=None):
+    def forward(self, images, prompt=None, native=False):
         labels = prompt or ["object"]
         names = dict(enumerate(labels))
         predictions = [
@@ -38,6 +38,8 @@ class DemoDetector(models.Detector):
             }
             for _ in images
         ]
+        if native:
+            return predictions
         return outputs.build_detections(images, predictions, names=names)
 
 
@@ -71,3 +73,7 @@ print("Benchmark configuration:", report["predict_config"])
 print("Configuration after benchmark:", detector.predict_config)
 config_path = detector.export("artifacts/models/demo-config.json", overwrite=True)
 print("Exported configuration:", config_path)
+
+raw = detector.predict([image], raw=True, verbose=False)
+native = detector.predict([image, image], native=True, batch=2, verbose=False)
+assert isinstance(raw, list) and isinstance(native, list)

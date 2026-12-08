@@ -12,9 +12,9 @@ The workflow runs four real pretrained detectors in isolated child processes:
 | Framework | Model | Execution |
 | --- | --- | --- |
 | Ultralytics | YOLOv8n | Built-in `models.load` wrapper |
-| Hugging Face | `facebook/detr-resnet-50` | Local Detector with native processor and model calls |
-| Torchvision | SSDLite320 MobileNetV3 Large, COCO weights | Local Detector with native tensor/model calls |
-| Keras, Torch engine | KerasHub `keras-hub/dfine-nano-coco` | Local Detector using optional convenience methods |
+| Hugging Face | `facebook/detr-resnet-50` | Built-in DETR wrapper |
+| Torchvision | Faster R-CNN MobileNetV3 Large 320, COCO weights | Built-in Torchvision wrapper |
+| Keras, Torch engine | KerasHub `keras-hub/dfine-nano-coco` | Built-in D-FINE wrapper |
 
 It downloads the public Ultralytics bus example and official model weights. Supply
 `--source PATH` to use an existing image, `--backend NAME` to run one framework,
@@ -38,6 +38,10 @@ See the [source](../../examples/integration/native_execution_smoke.py),
 [execution guide](../models/execution/README.md) and [Detector](../models/api/Detector.md).
 
 ## Recorded validation
+
+The recorded run below predates replacement of the local wrappers with current
+registered wrappers. It is historical evidence, not a fresh run of this script.
+
 
 A local CPU run completed all four child processes with exit code zero:
 

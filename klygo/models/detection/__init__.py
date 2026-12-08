@@ -10,6 +10,7 @@ _CLASS_MODULES = {
     "TorchTinyYOLOV2Detect": "detectors.torch_tiny_yolov2",
     "KerasTinyYOLOV2Detect": "detectors.keras_tiny_yolov2",
     "Florence2Detect": "detectors.huggingface_florence2",
+    "DETRDetect": "detectors.huggingface_detr",
     "GroundingDinoDetect": "detectors.huggingface_grounding_dino",
     "YOLODetect": "detectors.ultralytics_yolo",
     "YOLOWorldDetect": "detectors.ultralytics_yolo_world",

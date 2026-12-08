@@ -1,0 +1,75 @@
+{
+  "package": "keras-hub",
+  "versions": {
+    "0.31.1": {
+      "d_fine_loss.py": {
+        "before": "f5f476bcbcca62d96ccde4a51565fd3fbc39a1fc83bad6a073ee6a4d1c2d15e5",
+        "after": "26eb673e6e228de75e108dcf302b59d00fb669baf0951e82068c4a6222ac9ddc"
+      },
+      "d_fine_object_detector.py": {
+        "before": "987aca0b557f802fce65e83256bda1da5f12c4326a952cc31636b7cfc7a3a277",
+        "after": "a6e92c05bede24255b2997ffc8b59052ae0c3cf70c19191fa59cb55d56c711ce"
+      }
+    },
+    "0.26.0": {
+      "d_fine_loss.py": {
+        "before": "ccef8b0415c9bdb992a6c43e0ef4d6376379a89993a08a7ad4331f9e9df55c4f",
+        "after": "9008931e94975f27fc105f95d49b38ee31168e6f3708cd78e16b8c782ba7ae23"
+      },
+      "d_fine_object_detector.py": {
+        "before": "6a9e59432a6ea420e1b1d1619b885542e318dfbebbaf9718110670398dcb6032",
+        "after": "ad49138d6bac27c4fd9c20890fa6011e1aacc55aeffa23b1618dc2b5683bdd93"
+      }
+    }
+  },
+  "files": {
+    "d_fine_loss.py": {
+      "replacements": [
+        {
+          "before": "    target_bbox_all = targets[0][\"boxes\"]\n    target_offsets",
+          "after": "    target_bbox_all = targets[0][\"boxes\"]\n    # Storage padding is never counted or matched as a ground-truth object.\n    target_ids_all = keras.ops.pad(target_ids_all, [(0, 1)])\n    target_bbox_all = keras.ops.pad(target_bbox_all, [(0, 1), (0, 0)])\n    target_offsets",
+          "count": 1
+        },
+        {
+          "before": "        row_indices = keras.ops.scatter_update(",
+          "after": "        # Loss helpers gather from the compact batch-wide target arrays.\n        col_idx = col_idx + start\n        row_indices = keras.ops.scatter_update(",
+          "count": 1
+        },
+        {
+          "before": "        target_classes_flat = keras.ops.take(",
+          "after": "        flat_target_labels = keras.ops.pad(flat_target_labels, [(0, 1)])\n        flat_target_boxes = keras.ops.pad(flat_target_boxes, [(0, 1), (0, 0)])\n        target_classes_flat = keras.ops.take(",
+          "count": 1
+        },
+        {
+          "before": "    max_box_idx = keras.ops.maximum(keras.ops.shape(target_boxes_all)[0] - 1, 0)",
+          "after": "    target_boxes_all = keras.ops.pad(target_boxes_all, [(0, 1), (0, 0)])\n    max_box_idx = keras.ops.maximum(keras.ops.shape(target_boxes_all)[0] - 1, 0)",
+          "count": 2
+        },
+        {
+          "before": "        target_classes_updated = keras.ops.scatter_update(\n            target_classes_init, update_indices, target_classes_flat\n        )\n        target_score_updated = keras.ops.scatter_update(\n            target_score_original, update_indices, ious\n        )",
+          "after": "        # Invalid padded assignments must not overwrite a real match at (0, 0).\n        positive_indices = keras.ops.nonzero(flat_valid_masks)[0]\n        positive_updates = keras.ops.take(update_indices, positive_indices, axis=0)\n        target_classes_updated = keras.ops.scatter_update(\n            target_classes_init, positive_updates,\n            keras.ops.take(target_classes_flat, positive_indices, axis=0),\n        )\n        target_score_updated = keras.ops.scatter_update(\n            target_score_original, positive_updates,\n            keras.ops.take(ious, positive_indices, axis=0),\n        )",
+          "count": 1
+        },
+        {
+          "before": "            mask_flat = keras.ops.scatter_update(\n                keras.ops.reshape(mask, (-1,)),\n                flat_update_indices,\n                keras.ops.ones_like(batch_idx, dtype=\"bool\"),\n            )",
+          "after": "            positive_indices = keras.ops.nonzero(valid_masks_flat)[0]\n            positive_updates = keras.ops.take(\n                flat_update_indices, positive_indices, axis=0\n            )\n            mask_flat = keras.ops.scatter_update(\n                keras.ops.reshape(mask, (-1,)),\n                positive_updates,\n                keras.ops.ones_like(positive_indices, dtype=\"bool\"),\n            )",
+          "count": 1
+        },
+        {
+          "before": "            weight_targets_local_matched_flat = keras.ops.scatter_update(\n                weight_targets_local_flat,\n                flat_update_indices,\n                ious,\n            )",
+          "after": "            weight_targets_local_matched_flat = keras.ops.scatter_update(\n                weight_targets_local_flat,\n                positive_updates,\n                keras.ops.take(ious, positive_indices, axis=0),\n            )",
+          "count": 1
+        }
+      ]
+    },
+    "d_fine_object_detector.py": {
+      "replacements": [
+        {
+          "before": "        num_targets_per_image = keras.ops.tile(\n            keras.ops.expand_dims(num_objects, 0), [batch_size]\n        )\n        labels_for_item = keras.ops.reshape(gt_labels, [-1])\n        boxes_for_item = keras.ops.reshape(gt_boxes, [-1, 4])",
+          "after": "        valid_targets = gt_labels >= 0\n        num_targets_per_image = keras.ops.sum(\n            keras.ops.cast(valid_targets, \"int32\"), axis=1\n        )\n        valid_indices = keras.ops.nonzero(\n            keras.ops.reshape(valid_targets, [-1])\n        )[0]\n        labels_for_item = keras.ops.take(\n            keras.ops.reshape(gt_labels, [-1]), valid_indices, axis=0\n        )\n        boxes_for_item = keras.ops.take(\n            keras.ops.reshape(gt_boxes, [-1, 4]), valid_indices, axis=0\n        )",
+          "count": 1
+        }
+      ]
+    }
+  }
+}

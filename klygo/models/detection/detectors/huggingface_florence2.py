@@ -23,7 +23,6 @@ class Florence2Detect(Detector):
     grounding, which have boxes and labels but no confidence scores.
     """
 
-    stream_state_isolation = False
     _supports_device_map = True
 
     def __init__(self, metadata: dict[str, Any], **kwargs):

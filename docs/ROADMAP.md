@@ -26,7 +26,7 @@ Klygo intentionally keeps native training loops owned by each upstream framework
 
 ### 1.2 Custom-Weight & Custom-Class Loading (`models.load(..., weights=...)`)
 - Audit and standardize `weights=` loading across all built-in detector adapters so checkpoints fine-tuned on **custom datasets** (where `num_classes` and class `names` differ from the 80-class COCO default) load cleanly without manual subclassing:
-  - Read class vocabularies (`self.names` / `self.original_names`) from checkpoint metadata when present, or accept explicit class maps cleanly where upstream formats omit names (e.g., raw PyTorch `state_dict` or TF `SavedModel`).
+  - Read class vocabularies (`self.names`) from checkpoint metadata when present, or accept explicit class maps cleanly where upstream formats omit names (e.g., raw PyTorch `state_dict` or TF `SavedModel`).
   - Verify `models.export()` -> `config.set(cfg, "model.weights", ...)` -> `models.load(cfg)` round-trips cleanly across every supported backend.
   - Add focused unit tests and real-weight smoke tests covering non-COCO custom class counts (e.g., 2–10 custom classes).
 

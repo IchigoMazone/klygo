@@ -119,7 +119,7 @@ class TestRepresentative(unittest.TestCase):
     def test_all_paths_map_and_stages_with_real_torch_model(self):
         report = self.run_benchmark()
         self.assertTrue(report["passed"], report)
-        self.assertEqual(len(report["cases"]), 4)
+        self.assertEqual(len(report["cases"]), 5)
         for row in report["cases"]:
             data = row["details"]
             self.assertAlmostEqual(data["accuracy"]["map_score"]["map"], 1.0, places=5)
@@ -152,6 +152,15 @@ class TestRepresentative(unittest.TestCase):
                 self.run_benchmark(
                     save=root, save_outputs=True, paths=["raw"], resume=True
                 )
+
+    def test_raw_native_profile_excludes_evaluation_conversion(self):
+        report = self.run_benchmark(paths=["raw", "native"], stream=False)
+        self.assertTrue(report["passed"], report)
+        for row in report["cases"]:
+            profile = row["details"]["profile"]
+            self.assertFalse(profile["evaluation_conversion_profiled"])
+            self.assertEqual(profile["stages"]["output_conversion"]["calls"], 2)
+            self.assertEqual(profile["stages"]["native_call"]["calls"], 2)
 
     def test_borrowed_wrapper_orchestrator_and_target_serialization(self):
         report = models.benchmark(
@@ -279,7 +288,7 @@ class TestRepresentative(unittest.TestCase):
                 native, directory, signatures={"serving_default": native.serve}
             )
             model = models.load(
-                "tensorflow/ssd-mobilenet-v2-320-coco", directory=directory
+                "tensorflow/ssd-mobilenet-v2-320-coco", directory=directory, class_names={1: "person"}
             )
             targets = Detections(
                 [
@@ -302,7 +311,7 @@ class TestRepresentative(unittest.TestCase):
                 verbose=False,
             )
             self.assertTrue(report["passed"], report)
-            self.assertEqual(len(report["cases"]), 4)
+            self.assertEqual(len(report["cases"]), 5)
             for row in report["cases"]:
                 detail = row["details"]
                 self.assertAlmostEqual(

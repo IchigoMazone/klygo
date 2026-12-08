@@ -18,6 +18,7 @@ except ImportError as exc:
 from klygo import utils
 
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from .._labels import COCO, COCO_CATEGORY_NAMES
 from ..hooks import ClassPrompt, SupervisionDetectionOutput
 
@@ -47,16 +48,20 @@ class RFDETRDetect(Detector):
             "RFDETRLarge": RFDETRLarge,
         }
         options = self.metadata["model"]
+        saved = checkpoint_metadata(options)
+
         constructor_options = utils.exclude_keys(
-            options, ["weights", "dtype", "device_map"]
+            options, ["weights", "dtype", "device_map", "class_names", "model_config", "checkpoint_metadata"]
         )
+
+        constructor_options.update(saved.get("model_config", {}))
         if options["device"] is None:
             constructor_options.pop("device", None)
         if options["weights"] is not None:
             constructor_options["pretrain_weights"] = options["weights"]
 
         self.model = architectures[self.model_id](**constructor_options)
-        names = self.model.class_names
+        names = saved.get("names", self.model.class_names)
         # Native COCO IDs are sparse even though class_names is an 80-item list.
         if (
             not isinstance(names, Mapping)
@@ -68,6 +73,7 @@ class RFDETRDetect(Detector):
         self.names = (
             dict(names) if isinstance(names, Mapping) else dict(enumerate(names))
         )
+        self._background_id = self.model.model_config.num_classes
         if options["dtype"] is not None:
             self.model = self.model.inference(compile=False, dtype=options["dtype"])
 
@@ -88,5 +94,6 @@ class RFDETRDetect(Detector):
             predictions,
             native=native,
             names=self.names,
+            background_id=self._background_id,
             metadata={"prompt": prompt, **self.metadata["post"]},
         )

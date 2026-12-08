@@ -16,6 +16,9 @@ from .detection.base import Detector
 __all__ = ["load", "export", "configure", "get_backend"]
 
 CLASS_MAPPING = {
+    "DETRDetect": "klygo.models.detection.detectors.huggingface_detr.DETRDetect",
+    "klygo.models.detection.DETRDetect": "klygo.models.detection.detectors.huggingface_detr.DETRDetect",
+    "klygo.models.detection.detectors.huggingface_detr.DETRDetect": "klygo.models.detection.detectors.huggingface_detr.DETRDetect",
     "SuperGradientsYOLONASDetect": "klygo.models.detection.detectors.super_gradients_yolo_nas.SuperGradientsYOLONASDetect",
     "klygo.models.detection.SuperGradientsYOLONASDetect": "klygo.models.detection.detectors.super_gradients_yolo_nas.SuperGradientsYOLONASDetect",
     "RFDETRDetect": "klygo.models.detection.detectors.roboflow_rf_detr.RFDETRDetect",
@@ -207,9 +210,11 @@ def _instantiate(
         metadata=entry,
         **dict(overrides),
     )
+    from ._checkpoint_run import resolve_run
+
+    resolve_run(configured)
     cls = _resolve_class(configured.get("class"))
-    with utils.suppress_warnings():
-        return cls(metadata=configured)
+    return cls(metadata=configured)
 
 
 def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **kwargs) -> BaseModel:
@@ -221,7 +226,9 @@ def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **
     Read other configuration formats with :mod:`klygo.config` first.
 
     Keyword arguments override parameter groups declared by the resolved
-    metadata. Priority parameters keep their original names; all other
+    metadata. A local weights directory is resolved to its native best/last
+    checkpoint and accompanying training config before backend loading.
+    Priority parameters keep their original names; all other
     parameters use ``<group>_<name>`` or an explicit group mapping.
 
     Parameters

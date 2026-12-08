@@ -76,8 +76,9 @@ accepted; specifying one runtime key more than once is rejected. A non-null
 Duplicate seeds are removed in order. Seeds combine with runtime choices: six
 runtime configurations and two seeds schedule twelve runs per model. Each
 aggregate case includes its scalar `seed`, with a separate result/checkpoint.
-Loading and inference use the selected seed. Python, NumPy and available Torch
-RNG states are restored; bitwise determinism across every backend is not promised.
+Owned worker processes apply the selected seed to loading and inference
+(`seed_applied=True`). Borrowed live instances keep caller RNG
+(`seed_applied=False`). Bitwise determinism across every backend is not promised.
 
 ```python
 report = models.benchmark(
@@ -92,8 +93,8 @@ report = models.benchmark(
 
 A seed list on `model.benchmark()` explicitly reloads temporary models even when
 runtime arguments are omitted. With a scalar seed and no runtime choices, it
-measures the current instance with scoped RNG state. Caller-owned wrappers passed
-directly to `models.benchmark([loaded], seed=[...])` run in place with scoped seeds;
+measures the current instance without reseeding or rewinding process RNG. Caller-owned wrappers passed
+directly to `models.benchmark([loaded], seed=[...])` run in place with requested seeds recorded but unapplied;
 that path retains the current weights and has no hard timeout.
 
 `allow_remote_code=True` explicitly permits the pinned Locate Anything
@@ -141,9 +142,10 @@ truth must contain at least one object. Video and compatibility `modules` are
 outside this preset.
 
 Defaults are three full-dataset measurement repetitions, five warmup **batches**,
-`batch=1`, `workers=1`, `prefetch=1`, both managed stream modes and all three
+`batch=1`, `workers=1`, `prefetch=1`, both Native/Managed stream modes and all three
 `paths=["raw", "native", "managed"]`. Counts and grids can be reduced for smoke
-tests. Raw/native use the batch axis; scheduling axes apply to managed only. Native
+tests. Native and Managed use the full scheduling/stream matrix. Raw uses external
+image batches and no base scheduling/stream controls. Native
 batch/shape limits remain in effect; for example a dynamic TensorFlow signature
 without a resize processor cannot stack differently sized images at batch > 1.
 Such errors remain visible per case rather than changing the requested batch.
@@ -154,10 +156,11 @@ full COCO-class coverage.
 
 Each configuration records:
 
-- Raw: direct upstream model/signature/predict/generate calls, bypassing
-  `Detector.predict/forward`, sharing configured processors and conversion hooks.
-- Native: public `predict(native=True)` returning the upstream payload, with a
-  separate evaluation conversion. Original returned objects remain unchanged.
+- Raw: public `predict(raw=True)` on compatible decoded image batches. Only the
+  base Media pipeline is bypassed; forward and its hooks remain active.
+- Native: public `predict(native=True)` using the shared Media pipeline and
+  returning original forward payloads per batch, including base streaming.
+  Evaluation conversion is separate and leaves returned objects unchanged.
 - Managed: public prediction through Klygo batching/scheduling/materialization or
   streaming, including standardized output construction.
 - Completed batch latency normalized by actual batch size (mean, median, p95,
@@ -172,8 +175,9 @@ Each configuration records:
   later repeats measure performance without changing the evaluation sample.
 
 Raw/native call timing excludes evaluation-only conversion; ready timing adds it.
-Managed throughput includes scheduling and output construction. Conversion context
-for native is prepared outside its call timer. Inputs are decoded before timing;
+Managed throughput includes scheduling and output construction. Evaluation context
+setup is outside Raw/Native call timers. Raw ready time includes conversion;
+Native ready time also includes evaluation-context setup. Inputs are decoded before timing;
 disk decoding, downloads and model loading are excluded. Aggregate jobs expose
 `load_seconds` separately (`None` for borrowed instances). Profiling and telemetry
 have their own scope descriptions; unavailable telemetry is `None`. These scopes
@@ -191,8 +195,9 @@ copies** receive equal score `1.0`, with
 order-sensitive and should not be interpreted as calibrated confidence ranking.
 
 Custom subclasses reusing a built-in wrapper's native contract are supported.
-An unrelated custom Detector needs an explicit raw adapter; it is rejected rather
-than silently timing its managed forward as raw. `save_outputs=True` saves each
+An unrelated custom Detector supports public Raw directly through forward;
+representative accuracy additionally needs a known evaluation-conversion contract.
+A missing evaluation adapter is reported explicitly. `save_outputs=True` saves each
 case's annotated image predictions and requires `save`; default False stores no
 rendered media. Checkpoints, resume, runtime grids, seeds and bounded logging use
 the same contracts as compatibility.
@@ -284,13 +289,15 @@ needs sufficient memory and does not establish multi-GPU correctness on one GPU.
 | False | True | True | Expected ValueError |
 | True | False | False | Original backend payload |
 | True | False | True | Expected ValueError |
-| True | True | False | Expected ValueError |
+| True | True | False | Original forward payload per prepared batch |
 | True | True | True | Expected ValueError |
 
-Native tests use in-memory images, so backends without a native file decoder can
-participate. Backend-specific native streaming is separate from Klygo streaming.
+Native uses the same base streaming pipeline for every backend. A separate Raw
+case checks exact-source forward execution on compatible in-memory images.
+Raw rejects base streaming/packing. Backend-specific lazy payloads are fully
+consumed for benchmark timing.
 
-The suite scopes Python, NumPy and available Torch RNG state and prediction
+In owned worker processes the suite scopes Python, NumPy and available Torch RNG state and prediction
 configuration. This is not a promise of bitwise determinism for every backend.
 It does not change model dtype, compare accuracy, or perform a precision sweep.
 
@@ -456,3 +463,13 @@ TTY outputs. Non-TTY consoles print throttled plain lines. There is no HTML
 dashboard or progress bar. Duplicate renders are suppressed. `save_logs=True`
 retains timestamped benchmark.log with ANSI colors stripped; verbose=False can
 still save file logs. completion.log retains its existing completion-only role.
+
+## Instance ownership
+
+One active inference session per detector instance. Each inference thread owns
+its instances; finish or close streams before reusing an instance. See the
+[concurrency contract](../thread-safety.md) for native limitations, shared resources,
+benchmark seed behavior and validation status.
+
+For in-process runs on borrowed instances, prediction state is scoped but global
+RNG is neither reseeded nor rewound. Consult `seed_applied` and `seed_scope`.

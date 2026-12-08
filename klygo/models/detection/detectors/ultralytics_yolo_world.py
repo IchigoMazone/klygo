@@ -1,7 +1,5 @@
 """Ultralytics YOLO-World detection wrapper."""
 
-from collections.abc import Iterator
-from copy import copy
 from typing import Any, Dict
 
 try:
@@ -23,7 +21,6 @@ class YOLOWorldDetect(Detector):
 
     input_format = "bgr"
     native_source = True
-    stream_state_isolation = False
 
     def __init__(self, metadata: Dict[str, Any], **kwargs) -> None:
         super().__init__(metadata=metadata, **kwargs)
@@ -85,48 +82,21 @@ class YOLOWorldDetect(Detector):
             **kwargs,
         }
 
-        with self._prediction_lock:
-            backend = self.model
-            if native and options.get("stream") and hasattr(backend, "predictor"):
-                # Ultralytics holds a predictor lock across yields; give lazy calls
-                # a private predictor facade while sharing the native weights.
-                backend = copy(backend)
-                backend.predictor = None
+        if list(self.model.names.values()) != classes:
+            self.model.set_classes(classes)
 
-            def apply_classes():
-                if list(backend.names.values()) != classes:
-                    backend.set_classes(classes)
-
-            apply_classes()
-            predictions = backend.predict(source=images, **options)
-            if native and isinstance(predictions, Iterator):
-
-                def generate():
-                    try:
-                        while True:
-                            with self._prediction_lock:
-                                apply_classes()
-                                try:
-                                    result = next(predictions)
-                                except StopIteration:
-                                    return
-                            yield result
-                    finally:
-                        with self._prediction_lock:
-                            predictions.close()
-
-                return generate()
-            return self.output_hook(
-                images,
-                predictions,
-                native=native,
-                names=names,
-                metadata={
-                    "prompt": list(names.values()),
-                    "threshold": threshold,
-                    "iou": iou,
-                },
-            )
+        predictions = self.model.predict(source=images, **options)
+        return self.output_hook(
+            images,
+            predictions,
+            native=native,
+            names=names,
+            metadata={
+                "prompt": list(names.values()),
+                "threshold": threshold,
+                "iou": iou,
+            },
+        )
 
 
 __all__ = ["YOLOWorldDetect"]

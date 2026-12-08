@@ -2,7 +2,6 @@
 
 from collections import defaultdict
 from contextlib import contextmanager
-import threading
 import time
 
 from . import utils
@@ -46,17 +45,14 @@ class StageTiming:
         self.enabled = enabled
         self.synchronize = utils._benchmark_runtime(model.model)[1]
         self.values = defaultdict(list)
-        self.local = threading.local()
-        self.lock = threading.Lock()
+        self.stack = []
 
     @contextmanager
     def measure(self, name):
         if not self.enabled:
             yield
             return
-        stack = getattr(self.local, "stack", None)
-        if stack is None:
-            stack = self.local.stack = []
+        stack = self.stack
         self.synchronize()
         entry = [time.perf_counter(), 0.0]
         stack.append(entry)
@@ -66,8 +62,7 @@ class StageTiming:
             self.synchronize()
             elapsed = time.perf_counter() - entry[0]
             stack.pop()
-            with self.lock:
-                self.values[name].append(max(0.0, elapsed - entry[1]))
+            self.values[name].append(max(0.0, elapsed - entry[1]))
             if stack:
                 stack[-1][1] += elapsed
 
@@ -111,6 +106,7 @@ class StageTiming:
                 {
                     "py_apply_chat_template": "preprocess",
                     "process_vision_info": "preprocess",
+                    "post_process_object_detection": "native_postprocess",
                     "post_process_grounded_object_detection": "native_postprocess",
                     "batch_decode": "native_postprocess",
                     "post_process_generation": "native_postprocess",

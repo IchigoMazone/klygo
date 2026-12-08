@@ -1,6 +1,6 @@
 """Representative benchmark: real labels, three execution paths and separate profiling."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from itertools import product
 import math
 import statistics
@@ -9,7 +9,15 @@ import time
 
 from klygo import files, validators
 from . import utils
-from ._benchmark import _Store, _plain, _environment, _weights, _seeded, _seeds
+from ._benchmark import (
+    _Store,
+    _plain,
+    _environment,
+    _weights,
+    _seeded,
+    _seeds,
+    _seed_metadata,
+)
 from ._benchmark_logging import _validate_logging
 from ._benchmark_data import _resolve_data
 from ._benchmark_accuracy import accuracy
@@ -98,37 +106,33 @@ def _prompt(model, prompt, truth):
     return None
 
 
-def _raw_or_native(
-    model, adapter, images, prompt, metadata, path, batch, options, trace
-):
+def _raw(model, adapter, images, prompt, batch, options, trace):
     elapsed, ready, frames, ttfo = [], [], [], []
     sync = utils._benchmark_runtime(model.model)[1]
     boundary = None
     for start in range(0, len(images), batch):
         part = images[start : start + batch]
         prepared = None
-        # Native conversion needs original input IDs/geometry, prepared outside its call timer.
-        if path == "native":
-            with trace.suspend():
-                prepared = adapter.prepare(
-                    part, prompt, StageTiming(model, enabled=False)
-                )
+        # Evaluation context is separate from the measured forward call.
+        with trace.suspend():
+            prepared = adapter.prepare(part, prompt, StageTiming(model, enabled=False))
         sync()
         begin = time.perf_counter()
-        if path == "raw":
-            prepared = adapter.prepare(part, prompt, trace)
-            raw = complete_native(prepared.call())
-        else:
-            raw = complete_native(
-                model.predict(
-                    part, prompt=prompt, native=True, verbose=False, **options
-                )
+        raw = complete_native(
+            model.predict(
+                part,
+                prompt=prompt,
+                raw=True,
+                verbose=False,
+                **options,
             )
+        )
         sync()
         call_seconds = time.perf_counter() - begin
         ttfo.append(call_seconds)
         conversion_start = time.perf_counter()
-        output = list(prepared.convert(raw))
+        with trace.suspend():
+            output = list(prepared.convert(raw))
         if len(output) != len(part):
             raise AssertionError(
                 "Native adapter must return one detection frame per image"
@@ -137,7 +141,10 @@ def _raw_or_native(
         sync()
         ready.append((call_seconds + time.perf_counter() - conversion_start, len(part)))
         elapsed.append((call_seconds, len(part)))
-        boundary = prepared.boundary
+        boundary = (
+            "predict(raw=True) on caller-provided decoded image batches; external image "
+            "preparation and evaluation-context setup excluded, forward hooks included"
+        )
     return (
         frames,
         elapsed,
@@ -171,6 +178,75 @@ def _batch_samples(model, samples, sync):
             delattr(model, "_infer_batch")
         else:
             model._infer_batch = previous
+
+
+def _native(
+    model,
+    adapter,
+    images,
+    prompt,
+    batch,
+    workers,
+    prefetch,
+    stream,
+    options,
+    profile=None,
+):
+    sync = utils._benchmark_runtime(model.model)[1]
+    samples, payloads = [], []
+    sync()
+    begin = time.perf_counter()
+    first = None
+    result = None
+    with _batch_samples(model, samples, sync):
+        try:
+            result = model.predict(
+                images,
+                prompt=prompt,
+                native=True,
+                batch=batch,
+                workers=workers,
+                prefetch=prefetch,
+                stream=stream,
+                verbose=False,
+                **options,
+            )
+            if stream:
+                for payload in result:
+                    payloads.append(complete_native(payload))
+                    if first is None:
+                        sync()
+                        first = time.perf_counter() - begin
+            else:
+                parts = [result] if len(images) <= batch else result
+                payloads = [complete_native(payload) for payload in parts]
+            sync()
+            seconds = time.perf_counter() - begin
+            if first is None:
+                first = seconds
+        finally:
+            if stream and result is not None:
+                result.close()
+    # Evaluation conversion never replaces the public native payload.
+    converted = time.perf_counter()
+    frames = []
+    with profile.suspend() if profile is not None else nullcontext():
+        trace = StageTiming(model, enabled=False)
+        for index, payload in enumerate(payloads):
+            part = images[index * batch : (index + 1) * batch]
+            context = adapter.prepare(part, prompt, trace)
+            frames.extend(context.convert(payload))
+    sync()
+    ready_seconds = seconds + time.perf_counter() - converted
+    return (
+        frames,
+        samples,
+        [(ready_seconds, len(images))],
+        first,
+        "Native shared Media pipeline; evaluation context and conversion are "
+        "outside inference timing and included in ready time",
+        seconds,
+    )
 
 
 def _managed(model, images, prompt, batch, workers, prefetch, stream, options):
@@ -273,9 +349,12 @@ def representative(
     with tempfile.TemporaryDirectory(prefix="klygo-representative-") as temporary:
         root = files.path(save if save is not None else temporary)
         manifest = {
+            "inference_contract": "raw-forward-native-media-v1",
+            "concurrency_contract": "instance-isolated-v1",
             "preset": "representative",
             "data": data,
             "seed": seed,
+            **_seed_metadata(),
             "model": _plain(model._metadata.to_dict(), content=True),
             "weights": _weights(model),
             "prompt": _plain(effective),
@@ -311,18 +390,28 @@ def representative(
                 with model._isolated_prediction_state(), model._use_metadata(metadata):
                     for index in range(warmup):
                         part = images[(index * b) % len(images) :][:b]
-                        if path == "managed":
-                            _managed(
-                                model, part, effective, b, w, p, streaming, options
-                            )
-                        else:
-                            _raw_or_native(
+                        if path == "native":
+                            _native(
                                 model,
                                 adapter,
                                 part,
                                 effective,
-                                metadata,
-                                path,
+                                b,
+                                w,
+                                p,
+                                streaming,
+                                options,
+                            )
+                        elif path == "managed":
+                            _managed(
+                                model, part, effective, b, w, p, streaming, options
+                            )
+                        else:
+                            _raw(
+                                model,
+                                adapter,
+                                part,
+                                effective,
                                 b,
                                 options,
                                 StageTiming(model, False),
@@ -332,7 +421,19 @@ def representative(
                             f"RUNNING {case_id} repeat {repeat + 1}/{iterations}"
                         )
                         with _seeded(seed):
-                            if path == "managed":
+                            if path == "native":
+                                result = _native(
+                                    model,
+                                    adapter,
+                                    images,
+                                    effective,
+                                    b,
+                                    w,
+                                    p,
+                                    streaming,
+                                    options,
+                                )
+                            elif path == "managed":
                                 result = _managed(
                                     model,
                                     images,
@@ -344,13 +445,11 @@ def representative(
                                     options,
                                 )
                             else:
-                                result = _raw_or_native(
+                                result = _raw(
                                     model,
                                     adapter,
                                     images,
                                     effective,
-                                    metadata,
-                                    path,
                                     b,
                                     options,
                                     StageTiming(model, False),
@@ -387,17 +486,16 @@ def representative(
                     profile_begin = time.perf_counter()
                     with _seeded(seed):
                         if path == "raw":
-                            _raw_or_native(
-                                model,
-                                adapter,
-                                images,
-                                effective,
-                                metadata,
-                                path,
-                                b,
-                                options,
-                                profile,
-                            )
+                            with profile.instrument(model):
+                                _raw(
+                                    model,
+                                    adapter,
+                                    images,
+                                    effective,
+                                    b,
+                                    options,
+                                    profile,
+                                )
                         else:
                             with profile.instrument(model):
                                 if path == "managed":
@@ -412,16 +510,17 @@ def representative(
                                         options,
                                     )
                                 else:
-                                    _raw_or_native(
+                                    _native(
                                         model,
                                         adapter,
                                         images,
                                         effective,
-                                        metadata,
-                                        path,
                                         b,
+                                        0,
+                                        0,
+                                        False,
                                         options,
-                                        profile,
+                                        profile=profile,
                                     )
                     profile_seconds = time.perf_counter() - profile_begin
             report = {
@@ -433,6 +532,7 @@ def representative(
                 "images": len(images),
                 "iterations": iterations,
                 "seed": seed,
+                **_seed_metadata(),
                 "latency_normalized_per_image": _stats(call_samples),
                 "throughput_images_per_second": {
                     "mean": statistics.mean(throughput),
@@ -448,7 +548,11 @@ def representative(
                 "measurement_scope": native_boundaries,
                 "runtime_backend": runtime_backend,
                 "resources": resources.report(),
-                "profile": {**profile.report(), "wall_seconds": profile_seconds},
+                "profile": {
+                    **profile.report(),
+                    "wall_seconds": profile_seconds,
+                    "evaluation_conversion_profiled": False,
+                },
                 "accuracy": accuracy(first_frames, truth),
                 "accuracy_repeat": 0,
             }
@@ -461,11 +565,11 @@ def representative(
             return report
 
         try:
-            with model._prediction_lock, model._isolated_prediction_state():
+            with model._isolated_prediction_state():
                 for path in selected:
                     controls = (
                         product(batches, worker_values, prefetch_values, streams)
-                        if path == "managed"
+                        if path != "raw"
                         else ((b, 0, 0, False) for b in batches)
                     )
                     for b, w, p, streaming in controls:

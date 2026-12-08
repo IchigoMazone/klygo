@@ -1,8 +1,8 @@
-"""Direct native-call adapters for every built-in detector family.
+"""Backend reference calls and conversion contexts for common benchmark evaluation.
 
-Raw bypasses Detector.predict/forward. Configured processors and input/output
-hooks are shared so all paths use the same pixels, geometry and label decoding.
-Native outputs remain untouched; standard output conversion is timed separately.
+Public Raw/Native/Managed timings use Detector.predict and its existing forward.
+Reference calls remain available for direct-backend parity tests; they are not
+Raw mode. Evaluation conversion never replaces the caller's native payload.
 """
 
 from collections import defaultdict
@@ -28,6 +28,7 @@ ADAPTERS = {
     "DFineDetect": "keras",
     "KerasHubRetinaNetDetect": "keras",
     "KerasCVYOLOV8Detect": "keras",
+    "DETRDetect": "detr",
     "GroundingDinoDetect": "grounded",
     "Florence2Detect": "florence",
     "LocateAnythingDetect": "locate",
@@ -80,7 +81,7 @@ class NativeAdapter:
         m, kind = self.detector, self.kind
         if kind in ("keras", "keras_dense"):
             return m.input_hook.inference_context(m.model)
-        if kind in ("grounded", "florence", "locate"):
+        if kind in ("detr", "grounded", "florence", "locate"):
             device, dtype = m.input_hook.model_device_dtype(m.model)
             return m.input_hook.inference_context(device, dtype)
         if kind == "paddle":
@@ -101,6 +102,8 @@ class NativeAdapter:
     def prepare(self, images, prompt, trace):
         m, kind = self.detector, self.kind
         post = dict(m.metadata.get("post", {}))
+        if kind == "detr":
+            return self._detr(images, prompt, trace, post)
         if kind == "grounded":
             return self._grounded(images, prompt, trace, post)
         if kind == "florence":
@@ -204,6 +207,37 @@ class NativeAdapter:
                 "output_conversion", m.output_hook, images, raw, **options
             ),
             "native model/signature call; graph-internal preprocessing/postprocessing remain integrated",
+        )
+
+    def _detr(self, images, prompt, trace, post):
+        m = self.detector
+        with trace.measure("preprocess"):
+            m.prompt_hook(prompt, names=m.names)
+            inputs = m.processor(
+                images=images, return_tensors="pt", **m.metadata["processor"]
+            )
+        device, dtype = m.input_hook.model_device_dtype(m.model)
+        inputs = trace.call(
+            "transfer", m.input_hook, inputs, device=device, dtype=dtype
+        )
+
+        def call():
+            with self.scope():
+                raw = trace.call("native_call", m.model, **inputs)
+                return trace.call(
+                    "native_postprocess", m.processor.post_process_object_detection,
+                    raw, target_sizes=[image.size[::-1] for image in images], **post,
+                )
+
+        def convert(predictions):
+            return trace.call(
+                "output_conversion", m.output_hook, images, predictions,
+                names=m.names, metadata={"prompt": prompt, **post},
+            )
+
+        return NativeBatch(
+            call, convert,
+            "transformer forward and native DETR postprocessing; conversion reported separately",
         )
 
     def _keras(self, images, trace, post):

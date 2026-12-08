@@ -2,6 +2,7 @@
 
 from collections import Counter
 from collections.abc import Sequence, Iterator
+from contextvars import ContextVar
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import gc
@@ -80,7 +81,10 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True):
     ).resolve()
     if cache:
         candidates = []
-        if _COMPAT_LAST_DIR is not None and files.parent(_COMPAT_LAST_DIR) == cache_root:
+        if (
+            _COMPAT_LAST_DIR is not None
+            and files.parent(_COMPAT_LAST_DIR) == cache_root
+        ):
             candidates.append(_COMPAT_LAST_DIR)
         if files.is_dir(cache_root):
             subdirs = [
@@ -232,14 +236,15 @@ def _weights(model):
                 partial = True
                 digest.update(b"offloaded-meta-parameter")
                 continue
-            if hasattr(tensor, "detach"):
+            torch = sys.modules.get("torch")
+            if torch is not None and isinstance(tensor, getattr(torch, "Tensor", ())):
                 tensor = tensor.detach().cpu()
                 # Byte views also support bfloat16, which NumPy cannot represent.
-                import torch
-
                 data = tensor.contiguous().reshape(-1).view(torch.uint8).numpy()
             else:
-                data = np.asarray(tensor.numpy())
+                data = np.asarray(
+                    tensor.numpy() if hasattr(tensor, "numpy") else tensor
+                )
             digest.update(str((list(tensor.shape), str(tensor.dtype))).encode("utf-8"))
             digest.update(data.tobytes())
         if partial:
@@ -334,8 +339,23 @@ def _seeds(seed):
     return list(dict.fromkeys(values))
 
 
+_ISOLATED_WORKER = ContextVar("klygo_isolated_benchmark_worker", default=False)
+
+
+def _seed_metadata():
+    applied = _ISOLATED_WORKER.get()
+    return {
+        "seed_applied": applied,
+        "seed_scope": "isolated_worker" if applied else "caller_rng",
+    }
+
+
 @contextmanager
 def _seeded(seed):
+    # Borrowed instances must not reset another thread's process-global RNG.
+    if not _ISOLATED_WORKER.get():
+        yield
+        return
     python_state, numpy_state = random.getstate(), np.random.get_state()
     torch = sys.modules.get("torch")
     if torch is None:
@@ -538,26 +558,12 @@ def _consume(
     result = None
     try:
         result = model.predict(source, verbose=False, **options)
-        if options.get("native"):
-            if result is None or isinstance(result, Detections):
-                raise AssertionError(
-                    "Native mode must return the original backend payload"
-                )
-            native_stream = options.get("model_stream", False)
-            if native_stream and not isinstance(result, Iterator):
-                raise AssertionError("Native backend stream must return an iterator")
+        if options.get("native") or options.get("raw"):
             if isinstance(result, Iterator):
-                count = sum(1 for _ in result)
-                if (
-                    native_stream
-                    and expected_count is not None
-                    and count != expected_count
-                ):
-                    raise AssertionError(
-                        f"Native stream expected {expected_count} frames, received {count}"
-                    )
-                if not count:
-                    raise AssertionError("Native iterator returned no results")
+                from ._benchmark_adapters import complete_native
+
+                for payload in result:
+                    complete_native(payload)
             return {"native_type": f"{type(result).__module__}.{type(result).__name__}"}
         if not isinstance(result, Detections):
             raise AssertionError("Managed prediction must return Detections")
@@ -567,9 +573,7 @@ def _consume(
         from ._benchmark_logging import _sink
 
         sink = _sink.get()
-        track_frames = bool(
-            sink is not None and expected_count and expected_count >= 2
-        )
+        track_frames = bool(sink is not None and expected_count and expected_count >= 2)
         frame_step = max(1, (expected_count or 1) // 4) if track_frames else 1
 
         def checked_frames():
@@ -657,31 +661,22 @@ def _cases(
         return _consume(model, source, count, **{**options, **controls})
 
     yield "loading/info", lambda: model.info(), None, None
-    native_stream = model.native_source and "stream" in model.metadata.get("model", {})
     for native, stream, packed in itertools.product((False, True), repeat=3):
         expected = None
-        use_model_stream = native and stream and native_stream
         if packed and (native or stream):
             expected = (
                 ValueError,
                 "packed=True requires a materialized managed result",
             )
-        elif native and stream and not native_stream:
-            expected = (ValueError, "stream is unavailable in native mode")
-        if use_model_stream:
-            controls = dict(
-                native=True, stream=False, packed=packed, model_stream=True
-            )
-            sample = images[:2] if not packed else images[:1]
-        else:
-            controls = dict(native=native, stream=stream, packed=packed)
-            sample = images[:1]
+        controls = dict(native=native, stream=stream, packed=packed)
+        sample = images[:1]
         yield (
             f"modes/n{int(native)}s{int(stream)}p{int(packed)}",
             lambda c=controls, s=sample: predict(s, len(s), **c),
             expected,
             None,
         )
+    yield "modes/raw", lambda: predict(images[:1], 1, raw=True), None, None
 
     image_count = len(images)
 
@@ -899,9 +894,7 @@ def _cases(
         from ._benchmark_logging import _sink
 
         sink = _sink.get()
-        source = media.load(first).transform(
-            preprocessing.resize((64, 64))
-        )
+        source = media.load(first).transform(preprocessing.resize((64, 64)))
         try:
             if sink is not None:
                 sink("preprocessing/resize_trace: running traced predict")
@@ -1132,10 +1125,13 @@ def compatibility(
             raise FileExistsError("Benchmark checkpoint exists; use resume=True")
         video, video_count = _video(video_source, return_count=True)
         manifest = {
+            "inference_contract": "raw-forward-native-media-v1",
+            "concurrency_contract": "instance-isolated-v1",
             "preset": preset,
             "save_outputs": save_outputs,
             "modules": selected,
             "seed": seed,
+            **_seed_metadata(),
             "model": _plain(model._metadata.to_dict(), content=True),
             "class": model.class_name,
             "predict_config": _plain(model.predict_config),
@@ -1169,7 +1165,7 @@ def compatibility(
             timeout=timeout,
         )
         try:
-            with model._prediction_lock, model._isolated_prediction_state():
+            with model._isolated_prediction_state():
                 for name, action, expected, skip in _cases(
                     model,
                     images,

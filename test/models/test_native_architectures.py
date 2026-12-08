@@ -20,7 +20,7 @@ def make_torch_decoder(anchors):
     import torch
     from klygo.models.detection.detectors.torch_tiny_yolov2 import TinyYOLOV2
 
-    model = TinyYOLOV2(anchors)
+    model = TinyYOLOV2(anchors).eval()
     model.model = torch.nn.Identity()
     return model
 
@@ -222,7 +222,7 @@ class TestNativeTorch(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = files.path(directory) / "model.pt"
             torch.save(detector.model.state_dict(), path)
-            loaded = models.load('torch/tiny-yolov2-voc', weights=path, image_size=32)
+            loaded = models.load('torch/tiny-yolov2-voc', weights=path, model_class_names=detector.names, image_size=32)
             torch.testing.assert_close(
                 loaded.predict(image, native=True, verbose=False), raw
             )
@@ -310,7 +310,7 @@ class TestNativeKeras(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = files.path(directory) / "model.weights.h5"
             detector.model.save_weights(path)
-            loaded = models.load('keras/tiny-yolov2-voc', weights=path, image_size=32)
+            loaded = models.load('keras/tiny-yolov2-voc', weights=path, model_class_names=detector.names, image_size=32)
             np.testing.assert_allclose(
                 keras.ops.convert_to_numpy(
                     loaded.predict(image, native=True, verbose=False)
@@ -386,8 +386,13 @@ class TestFlorence2(unittest.TestCase):
         with patch.dict("sys.modules", dependencies):
             detector = models.load("huggingface/florence-2-base", dtype="float16", device_map="auto")
             native.to.assert_not_called()
-            raw = detector.predict(images, native=True, verbose=False)
+            raw = detector.predict(images, native=True, batch=len(images), verbose=False)
             self.assertIs(raw, native.generate.return_value)
+            with patch.object(detector, "forward", wraps=detector.forward) as forward:
+                bypass = detector.predict(images, raw=True, verbose=False)
+            self.assertIs(forward.call_args.kwargs["images"], images)
+            self.assertTrue(forward.call_args.kwargs["native"])
+            self.assertIs(bypass, native.generate.return_value)
             processor.batch_decode.assert_not_called()
             processor.post_process_generation.assert_not_called()
 
@@ -395,7 +400,7 @@ class TestFlorence2(unittest.TestCase):
             tokens = torch.ones((2, 3), dtype=torch.long)
             native.generate.return_value = tokens
             raw_caption = detector.predict(
-                images, prompt="<CAPTION>", native=True, verbose=False
+                images, prompt="<CAPTION>", native=True, batch=len(images), verbose=False
             )
             self.assertIs(raw_caption, tokens)
             self.assertEqual(processor_instance.seen["text"], ["<CAPTION>"] * 2)

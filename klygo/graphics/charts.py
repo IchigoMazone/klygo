@@ -55,7 +55,7 @@ def partitions(
 def curves(
     grouped_runs: Mapping[str, Any],
     *,
-    metric: str = "box_loss",
+    metric: str = "auto",
     split: str = "train",
     band: bool = True,
     per_seed: bool = False,
@@ -80,6 +80,22 @@ def curves(
     groups = grouped_runs.get("groups", grouped_runs)
     if not groups:
         raise ValueError("grouped_runs must contain at least one group")
+
+    axes = {group.get("axis", "epoch") for group in groups.values()}
+    if len(axes) > 1:
+        raise ValueError("Cannot plot epoch and step histories on the same axis")
+    axis = next(iter(axes), "epoch")
+    if metric == "auto":
+        available = set().union(*(
+            set(run.get("history", {})) if per_seed else set(group.get("history_mean", {}))
+            for group in groups.values() for run in (group.get("runs", []) or [{}])
+        ))
+        metric = next((key for key in ("train/loss", "val/loss", "train/box_loss", "mAP50-95", "mAP50") if key in available), None)
+        if metric is None:
+            candidates = sorted(available - {"epoch", "step", "time"})
+            if not candidates:
+                raise ValueError("No recorded metrics are available to plot")
+            metric = candidates[0]
 
     def _resolve_metric_key(mapping: Mapping[str, Any]) -> Optional[str]:
         if metric in mapping:
@@ -106,7 +122,7 @@ def curves(
 
     for name, group in groups.items():
         runs = group.get("runs", [])
-        if mosaic_marker == "auto" and mosaic_epoch is None and runs:
+        if mosaic_marker == "auto" and mosaic_epoch is None and runs and axis == "epoch" and runs[0].get("config", {}).get("format", "yolo") == "yolo":
             cfg = runs[0].get("config", {})
             epochs_val = cfg.get("epochs")
             close_m = cfg.get("close_mosaic")
@@ -120,7 +136,7 @@ def curves(
                 key = _resolve_metric_key(hist)
                 if key is None:
                     continue
-                xs = hist.get("epoch", list(range(1, len(hist[key]) + 1)))
+                xs = hist.get(axis, list(range(1, len(hist[key]) + 1)))
                 seed_lbl = run.get("config", {}).get("seed", idx)
                 ax.plot(xs, hist[key], linestyle=line_styles[idx % len(line_styles)], label=f"{name} (seed {seed_lbl})")
         else:
@@ -130,7 +146,7 @@ def curves(
             if key is None:
                 continue
             ys = np.asarray(hmean[key], dtype=np.float64)
-            xs = np.asarray(hmean.get("epoch", list(range(1, len(ys) + 1))), dtype=np.float64)
+            xs = np.asarray(hmean.get(axis, list(range(1, len(ys) + 1))), dtype=np.float64)
             (line,) = ax.plot(xs, ys, linewidth=1.8, label=name)
             if band and key in hstd:
                 sd = np.asarray(hstd[key], dtype=np.float64)
@@ -141,7 +157,7 @@ def curves(
     if mosaic_epoch is not None:
         ax.axvline(mosaic_epoch, color="#555555", linestyle=":", linewidth=1.2, label=f"close_mosaic (epoch {mosaic_epoch})")
 
-    ax.set_xlabel("Epoch")
+    ax.set_xlabel(axis.title())
     ax.set_ylabel(display_key)
     ax.set_title(display_key if title is None else title)
     ax.grid(True, linestyle="--", alpha=0.35)
@@ -296,24 +312,21 @@ def bars(
 
     for idx, metric in enumerate(metrics):
         offset = (idx - (len(metrics) - 1) / 2.0) * width
-        vals = [
-            float(r[f"{metric}_mean"] if f"{metric}_mean" in r else r.get(metric, 0.0))
-            for r in rows
-        ]
-        stds = (
-            [float(r.get(f"{metric}_std", 0.0)) for r in rows]
-            if error_bars and any(f"{metric}_std" in r for r in rows)
-            else None
-        )
-        bars_items = ax.bar(x + offset, vals, width, yerr=stds, capsize=4 if stds else 0, label=metric)
+        vals = np.asarray([
+            r.get(f"{metric}_mean", r.get(metric)) for r in rows
+        ], dtype=np.float64)
+        deviations = np.asarray([r.get(f"{metric}_std") for r in rows], dtype=np.float64)
+        stds = deviations if error_bars and np.any(np.isfinite(deviations)) else None
+
+        bars_items = ax.bar(x + offset, vals, width, yerr=stds, capsize=4 if stds is not None else 0, label=metric)
         if render_values:
             for bar, val in zip(bars_items, vals):
                 rotation = 90 if width < 0.22 else 0
                 fontsize = max(6, min(8, int(width * 45))) if width < 0.22 else 8
                 ax.text(
                     bar.get_x() + bar.get_width() / 2,
-                    bar.get_height() + 0.012,
-                    f"{val:.4f}",
+                    bar.get_height() + 0.012 if np.isfinite(val) else 0.012,
+                    f"{val:.4f}" if np.isfinite(val) else "N/A",
                     ha="center",
                     va="bottom",
                     rotation=rotation,
@@ -322,10 +335,9 @@ def bars(
 
     ax.set_xticks(x)
     ax.set_xticklabels(labels, rotation=12, ha="right")
-    max_val = max(
-        (float(r[f"{m}_mean"] if f"{m}_mean" in r else r.get(m, 0.0)) for r in rows for m in metrics),
-        default=1.0,
-    )
+    finite_values = [r.get(f"{m}_mean", r.get(m)) for r in rows for m in metrics]
+    max_val = max((float(value) for value in finite_values if isinstance(value, (int, float)) and np.isfinite(value)), default=1.0)
+
     top_y = max(
         1.15 if render_values else 1.05,
         max_val * (1.15 if render_values else 1.08) if max_val > 1.0 else (1.12 if render_values else 1.05),

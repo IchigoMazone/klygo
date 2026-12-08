@@ -130,6 +130,17 @@ class TestNativePredictionHooks(unittest.TestCase):
         np.testing.assert_allclose(frame.boxes[0], [-1, 1, 8, 9])
         self.assertIs(hook([object()], native, native=True), native)
 
+    def test_supervision_reserved_background_slot_keeps_foreground_and_native(self):
+        hook=SupervisionDetectionOutput()
+        native=detection(class_ids=(0,2),names=("cat","__background__"))
+        frame=hook([self.image],native,names={0:"cat",1:"dog"},background_id=2)[0]
+        self.assertEqual(frame.class_ids,[0])
+        self.assertAlmostEqual(frame.scores[0],.01)
+        np.testing.assert_array_equal(native.class_id,[0,2])
+        self.assertIs(hook([object()],native,native=True,background_id=2),native)
+        foreground=hook([self.image],native,names={0:"cat",2:"toothbrush"},background_id=2)[0]
+        self.assertEqual(foreground.class_ids,[0,2])
+
     def test_supervision_single_batch_sparse_ids_and_empty(self):
         hook = SupervisionDetectionOutput()
         native = detection(class_ids=(3, 99), names=("native_cat", "new label"))
@@ -231,7 +242,7 @@ class TestPredictionBackends(unittest.TestCase):
         self.assertEqual(detector.names, {0: "cat", 1: "dog"})
         self.assertEqual(result[0].labels, ["cat", "dog"])
         self.assertEqual(native.options, {"conf": 0.95, "iou": 0.2, "fp16": True})
-        raw = detector.predict(self.image, native=True, verbose=False)
+        raw = detector.predict(self.image, raw=True, verbose=False)
         self.assertIs(raw, native.last)
         self.assertIs(native.source, self.image)
         with self.assertRaises(ValueError):
@@ -248,7 +259,7 @@ class TestPredictionBackends(unittest.TestCase):
             detector = models.load('rfdetr/nano', weights="custom.pth")
         loader.assert_called_once_with(pretrain_weights="custom.pth")
         raw = detector.predict(
-            self.image, prompt="DOG", native=True, threshold=0.8, verbose=False
+            self.image, prompt="DOG", raw=True, threshold=0.8, verbose=False
         )
         self.assertIs(raw, native_result)
         self.assertEqual(detector.names, dict(COCO_CATEGORY_NAMES))
@@ -263,7 +274,19 @@ class TestPredictionBackends(unittest.TestCase):
             native.predict.call_args.kwargs, {"threshold": 0.8, "antialias": True}
         )
 
-    def test_rf_nested_device_dtype_and_interleaved_stream(self):
+    def test_rf_dtype_facade_does_not_require_native_model_config(self):
+        module=rf_module()
+        native=NativeRF()
+        prediction=detection(class_ids=(0,2),names=("cat","__background__"))
+        facade=SimpleNamespace(predict=Mock(return_value=prediction))
+        native.inference=Mock(return_value=facade)
+        with patch.object(module,"RFDETRNano",return_value=native):
+            detector=models.load("rfdetr/nano",dtype="float16")
+        self.assertIs(detector.model,facade)
+        self.assertIs(detector.predict(self.image,raw=True,verbose=False),prediction)
+        self.assertEqual(detector.predict(self.image,verbose=False)[0].class_ids,[0])
+
+    def test_rf_nested_device_dtype_and_sequential_stream(self):
         module = rf_module()
         with patch.object(module, "RFDETRSmall", side_effect=NativeRF):
             detector = models.load('rfdetr/small')
@@ -274,10 +297,10 @@ class TestPredictionBackends(unittest.TestCase):
         stream = detector.predict(
             [self.image] * 2, prompt=1, stream=True, verbose=False
         )
-        detector.predict(self.image, prompt=0, verbose=False)
         self.assertEqual([frame.metadata["prompt"] for frame in stream], [[1], [1]])
+        detector.predict(self.image, prompt=0, verbose=False)
         self.assertEqual(detector.names, {0: "cat", 1: "dog"})
-        raw = detector.predict(self.image, native=True, verbose=False)
+        raw = detector.predict(self.image, raw=True, verbose=False)
         self.assertIs(raw, detector.model.last)
         self.assertFalse(isinstance(raw, list))
         detector.model.model.model.to(device="meta")
@@ -302,7 +325,7 @@ class TestPredictionBackends(unittest.TestCase):
                 model_num_classes=2,
                 model_resolution=32,
             )
-        raw = detector.predict(self.image, native=True, threshold=1, verbose=False)
+        raw = detector.predict(self.image, raw=True, threshold=1, verbose=False)
         import supervision as sv
 
         from rfdetr import RFDETRInference

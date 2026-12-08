@@ -82,7 +82,7 @@ class Prompt:
             return names, list(names.values())
         return names, None
 
-    def __call__(self, prompt):
+    def __call__(self, prompt, **kwargs):
         return "<OD>", None
 
     def format(self, value):
@@ -104,6 +104,9 @@ class Processor:
 
     def process_vision_info(self, messages):
         return [messages[0]["content"][0]["image"]], None
+
+    def post_process_object_detection(self, outputs, **kwargs):
+        return [object() for _ in outputs.logits]
 
     def post_process_grounded_object_detection(self, outputs, **kwargs):
         return [object() for _ in outputs.logits]

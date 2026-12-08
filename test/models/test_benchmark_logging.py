@@ -169,9 +169,9 @@ class TestWorkerProgress(unittest.TestCase):
 
     def test_real_inputs_are_required(self):
         with self.assertRaisesRegex(ValueError, "supplied real images"):
-            self.model.benchmark(preset="compatibility", verbose=False)
+            orchestrator._images(None)
         with self.assertRaisesRegex(ValueError, "real video"):
-            self.model.benchmark(self.images, preset="compatibility", verbose=False)
+            orchestrator._video(None)
 
     def test_capture_stream_does_not_expose_progress_hook(self):
         import sys
@@ -265,8 +265,8 @@ class TestWorkerProgress(unittest.TestCase):
             lines = text.splitlines()
             self.assertEqual(len(lines), 2)
             for line in lines:
-                self.assertRegex(line, r"^\[\d{2}:\d{2}:\d{2}\]\s+(RUN|PASS)\s+1/16\s+YOLO-World")
-            self.assertEqual(lines[0].index("1/16"), lines[1].index("1/16"))
+                self.assertRegex(line, r"^\[\d{2}:\d{2}:\d{2}\]\s+(RUN|PASS)\s+-\s+YOLO-World")
+            self.assertEqual(lines[0].index("YOLO-World"), lines[1].index("YOLO-World"))
 
     def test_log_color_toggle_applies_ansi_only_to_display(self):
         handle_color = Mock()

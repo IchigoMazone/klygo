@@ -1084,9 +1084,11 @@ class SupervisionDetectionOutput(BaseOutputHook):
 
     The hook does not import supervision. It accepts a single result or a batch
     of results and preserves class names embedded in the upstream result data.
+    A configured background_id is a reserved non-object slot, unless names
+    explicitly maps that ID to a foreground class. Native mode is unchanged.
     """
 
-    def format(self, predictions: Any, *, names=None, **kwargs) -> list[dict[str, Any]]:
+    def format(self, predictions: Any, *, names=None, background_id=None, **kwargs) -> list[dict[str, Any]]:
         if predictions is None:
             return []
         frames = [predictions] if hasattr(predictions, "xyxy") else predictions
@@ -1118,6 +1120,12 @@ class SupervisionDetectionOutput(BaseOutputHook):
             boxes, scores, class_ids, labels = validate_boxes(
                 boxes, scores, class_ids, labels
             )
+            if background_id is not None and background_id not in name_map:
+                foreground = class_ids != background_id
+                boxes = boxes[foreground]
+                scores = None if scores is None else scores[foreground]
+                class_ids = class_ids[foreground]
+                labels = [label for label, keep in zip(labels, foreground, strict=True) if keep]
             records.append(
                 {
                     "boxes": boxes,

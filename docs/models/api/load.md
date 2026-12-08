@@ -1,7 +1,7 @@
 # `models.load`
 
 ```python
-models.load(model: Union[str, Any], **kwargs) -> klygo.models.base.BaseModel
+models.load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **kwargs) -> klygo.models.base.BaseModel
 ```
 
 Resolve and instantiate a Klygo model wrapper from metadata, a loaded `Config`, an exported model JSON file, a registry identifier, or an in-memory neural network module. Custom YOLO `.pt` paths use the Ultralytics fallback; other weight files and directories are not auto-detected.
@@ -32,6 +32,79 @@ For YOLO, `weights` is an Ultralytics checkpoint such as a `.pt` file. For Groun
 
 Note: arbitrary JSON and `.yaml`, `.yml`, or `.toml` paths are not model exports. Load those configuration files first via `config.load(path)` or `Config(path).read()`.
 
+
+## Load a native run directory
+
+Keep the registry identifier to select the wrapper; pass a run directory as
+`weights`. This also works with `model_weights`, a model group mapping, and
+exported Klygo metadata. It does not infer the backend from a directory passed
+as the first `model` argument.
+
+```python
+from klygo import models, reports
+
+run = "artifacts/runs/rtmdet-demo"
+detector = models.load("mmdet/rtmdet-tiny", weights=run, device="cuda:0")
+report = reports.load(run, format="mmdet")
+```
+
+Resolution uses native best checkpoint names first, then `last_checkpoint`,
+then recognized last/final names, then a single remaining checkpoint. Multiple
+best candidates or multiple otherwise unranked checkpoints raise an error;
+modification time is never used. RF-DETR prefers `checkpoint_best_total.pth`.
+For an exact selection, pass the checkpoint file directly as before.
+
+| Family | Directory contents |
+|---|---|
+| Torch / Torchvision | best/last `.pth` or `.pt`, with native checkpoint metadata |
+| Ultralytics / YOLO-World | `weights/best.pt`, falling back to last; native checkpoint owns names/config |
+| MMDetection | best/last `.pth` and a training `.py` config at run root |
+| Detectron2 | best/final `.pth` or `.pkl`, training YAML, recorded names |
+| PaddleDetection | best/final `.pdparams`, training YAML, recorded names |
+| SuperGradients | `ckpt_best.pth` or `ckpt_latest.pth`, native processing metadata or sidecar |
+| RF-DETR | `checkpoint_best_total.pth`, other best checkpoint or `checkpoint_last.pth` |
+| Keras / KerasCV / KerasHub | full best/last `.keras`, or existing supported `.h5` weights with required architecture metadata |
+| Hugging Face | existing pretrained directory, `export/`, or `checkpoint-N/` directories |
+| TensorFlow OD | one exported directory containing `saved_model.pb`; raw training checkpoint needs native export first |
+
+HF pretrained and Keras preset directories retain their native loading behavior.
+In an HF run, an immediate `export/` or `exported/` takes precedence; otherwise
+`best_model_checkpoint` from root trainer state (or the highest-step checkpoint's
+state) is used. Without a recorded best, the highest numeric checkpoint step is
+selected. Processor/tokenizer files required by the existing wrapper must also
+be present; model shards alone do not make a complete pretrained export.
+
+MMDetection, Detectron2 and Paddle config discovery prefers `training_config`
+or `config`; otherwise exactly one matching root-level config is required.
+Backend config inheritance and referenced datasets remain subject to the native
+loader. Klygo does not flatten inherited configs or invent architecture settings.
+
+Optional metadata can live in `klygo-checkpoint.json` at run root or in
+`<checkpoint-file>.json` beside a selected file. Example:
+
+```json
+{
+  "names": {"0": "cat", "1": "dog"},
+  "model_config": "training_config.yaml"
+}
+```
+
+Relative config paths in root metadata resolve against the run directory;
+file-sidecar config paths resolve against that checkpoint's parent directory.
+Selected-file metadata overrides root metadata; explicit `checkpoint_metadata`,
+`class_names` and `model_config` arguments retain precedence. Explicit native
+checkpoint metadata still follows the existing wrapper's precedence rules.
+Names can also be recovered from `args.yaml` (`class_names`/`names`) or Paddle
+`infer_cfg.yml`/`infer_cfg.yaml` (`label_list`). Missing names are not invented
+from the number of outputs. A run must retain the names/config/processing needed
+by its backend; a folder containing only anonymous weights is not sufficient.
+The Keras training examples now save names beside their native checkpoints.
+
+The resolver is read-only. No checkpoint, training log or source config is
+rewritten. Resolved paths and recovered metadata are kept in the loaded wrapper's
+metadata for export and benchmark reloads. Custom wrapper directory formats are
+left to the custom wrapper.
+
 ## Parameters
 
 - `model`: `str | os.PathLike[str] | Mapping[str, Any] | Config | BaseModel | Any` — model source, metadata mapping, or wrapper instance.
@@ -42,6 +115,9 @@ Note: arbitrary JSON and `.yaml`, `.yml`, or `.toml` paths are not model exports
 `klygo.models.base.BaseModel` — an initialized model wrapper (typically a [`Detector`](Detector.md) subclass) in `"READY"` state.
 
 ## Errors and edge cases
+
+- Raises `FileNotFoundError` if a weights run directory has no supported checkpoint or required training config.
+- Raises `ValueError` for ambiguous checkpoint/config selection inside a weights directory.
 
 - Raises `TypeError` if `model` is a `.yaml`, `.yml`, or `.toml` path instead of a loaded `Config` or mapping.
 - Raises `ValueError` if a JSON file does not contain the schema produced by `models.export()` or `model.export()`.

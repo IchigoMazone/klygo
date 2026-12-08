@@ -422,8 +422,8 @@ class TestManagedPipeline(unittest.TestCase):
 
     def test_native_yolo_does_not_forward_loading_weights(self):
         class StubNativeDetector(models.Detector):
-            def predict_native(self, source, prompt=None, *, metadata=None, verbose=True, **kwargs):
-                opts = dict((metadata or {}).get("model", {}))
+            def forward(self, images, prompt=None, native=False, **kwargs):
+                opts = dict(self.metadata.get("model", {}))
                 opts.pop("weights", None)
                 return opts
 
@@ -471,14 +471,14 @@ class TestManagedPipeline(unittest.TestCase):
                 return gen() if stream else list(gen())
 
         class NativeStreamDetector(models.Detector):
-            def predict_native(self, source, prompt=None, *, metadata=None, verbose=True, **kwargs):
-                stream = bool((metadata or {}).get("model", {}).get("stream", False))
-                return self.model.predict(source=source, stream=stream)
+            def forward(self, images, prompt=None, native=False, **kwargs):
+                stream = bool(self.metadata.get("model", {}).get("stream", False))
+                return self.model.predict(source=images, stream=stream)
 
         detector = NativeStreamDetector(metadata={"flags": {"model": True, "post": True}, "model": {}, "post": {"threshold": 0.25, "iou": 0.7}})
         detector.model = StreamBackend()
         detector.names = {0: "object"}
-        result = detector.predict([Image.new("RGB", (8, 8))] * 3, native=True, model_stream=True, verbose=False)
+        result = detector.predict([Image.new("RGB", (8, 8))] * 3, raw=True, model_stream=True, verbose=False)
         self.assertEqual(yielded, [])
         first = next(result)
         self.assertEqual(yielded, [0])
@@ -496,15 +496,15 @@ class TestManagedPipeline(unittest.TestCase):
                 return [SimpleNamespace(orig_img=source[0], path="image0.jpg", names=self.names, boxes=None, speed={})]
 
         class NativeDetector(models.Detector):
-            def predict_native(self, source, prompt=None, *, metadata=None, verbose=True, **kwargs):
-                return self.model.predict(source=source)
+            def forward(self, images, prompt=None, native=False, **kwargs):
+                return self.model.predict(source=images)
 
         detector = NativeDetector(metadata={"flags": {"model": False, "post": True}, "model": {}, "post": {"threshold": 0.25, "iou": 0.7}})
         detector.model = Backend()
         detector.names = {0: "object"}
         img = Image.new("RGB", (8, 8))
         with patch.object(media, "to_pil", side_effect=AssertionError("redundant to_pil")):
-            res = detector.predict([img], native=True, verbose=False)
+            res = detector.predict([img], raw=True, verbose=False)
         self.assertIsInstance(res, list)
         self.assertIs(res[0].orig_img, img)
 

@@ -39,8 +39,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "numpy>=2.0",
-    "opencv-python>=4.10",
+    "numpy>=1.23",
+    "opencv-python>=4.5.5",
     "pillow>=11.0",
     "pydantic>=2.0",
     "python-box>=7.0",
@@ -52,6 +52,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+training-reports = [
+    "tensorboard>=2.18,<3.0",
+    "pycocotools>=2.0.10,<3.0",
+]
+
 rfdetr = [
     "rfdetr>=1.13,<1.14",
 ]
@@ -80,6 +85,7 @@ torch = [
 transformers = [
     "torch>=2.7,<3.0",
     "transformers>=4.50,<6.0",
+    "timm>=1.0.11",
 ]
 ultralytics = [
     "ultralytics",
@@ -102,6 +108,7 @@ gpu-outputs = [
 models = [
     "torch>=2.7,<3.0",
     "transformers>=4.50,<6.0",
+    "timm>=1.0.11",
     "ultralytics",
     "torchvision>=0.22,<1.0",
     "keras-hub",

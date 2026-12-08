@@ -366,6 +366,7 @@ class TestLoadRuntime(unittest.TestCase):
             detector = models.load(
                 "tensorflow/ssd-mobilenet-v2-320-coco",
                 directory=directory,
+                class_names={1: "person"},
                 device="cpu",
             )
             spec = next(iter(detector.signature.structured_input_signature[1].values()))
@@ -390,6 +391,7 @@ class TestLoadRuntime(unittest.TestCase):
             detector_f32 = models.load(
                 "tensorflow/ssd-mobilenet-v2-320-coco",
                 directory=directory,
+                class_names={1: "person"},
                 device="cpu",
                 dtype="float32",
             )
@@ -398,6 +400,7 @@ class TestLoadRuntime(unittest.TestCase):
                 models.load(
                     "tensorflow/ssd-mobilenet-v2-320-coco",
                     directory=directory,
+                class_names={1: "person"},
                     dtype="float16",
                 )
 

@@ -10,6 +10,7 @@ except ImportError as exc:
     raise ImportError('KerasCV YOLOv8 requires pip install "klygo[keras-cv]".') from exc
 
 from ._keras_detector import _KerasImageDetector
+from .._checkpoint import checkpoint_metadata, class_names
 from .._labels import PASCAL_VOC
 from ..hooks import (
     ClassPrompt,
@@ -51,16 +52,22 @@ class KerasCVYOLOV8Detect(_KerasImageDetector):
             else nullcontext()
         )
         with scope:
-            self.model = keras_cv.models.YOLOV8Detector.from_preset(
-                options.get("weights") or self.model_id,
-                bounding_box_format="xyxy",
-                load_weights=options["load_weights"],
-                dtype=options["dtype"],
-            )
+            if options.get("weights") is not None and str(options["weights"]).endswith(".keras"):
+                self.model = keras.saving.load_model(options["weights"], compile=False)
+            else:
+                self.model = keras_cv.models.YOLOV8Detector.from_preset(
+                    options.get("weights") or self.model_id,
+                    bounding_box_format="xyxy",
+                    load_weights=options["load_weights"],
+                    dtype=options["dtype"],
+                )
+
         if engine == "torch":
             self.model.to(options["device"])
 
-        self.names = dict(enumerate(PASCAL_VOC))
+        saved = checkpoint_metadata(options)
+        native_names = getattr(self.model, "class_names", None)
+        self.names = class_names(native_names or saved.get("names", dict(enumerate(PASCAL_VOC)) if options.get("weights") is None else None))
         self.input_hook = KerasImageInput()
         self.prompt_hook = ClassPrompt()
         self.output_hook = KerasDetectionOutput()

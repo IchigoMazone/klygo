@@ -6,6 +6,22 @@ raw file export and an example methodology paragraph. Use
 `raw_statistics.py bundle.json --output artifacts/benchmarks/statistics` for
 repeat-level dispersion and paired overhead when the full bundle is available.
 
+## Current inference contract
+
+The current runner uses predict(raw=True), predict(native=True) and Managed on
+one detector instance. Raw bypasses only the base Media pipeline; forward hooks
+remain active. Native now uses the shared Media batching/streaming pipeline for
+all wrappers. Raw upstream source streaming remains specific to supported YOLO
+sources. Video Raw with a different native decode batch is recorded N/A rather
+than compared with a different workload.
+
+Native streaming delivers payload batches; Managed delivers Detection frames.
+The report labels the delivery unit and first_output_host_ms. Conversion for
+parity uses the existing representative benchmark adapters after timing. Missing
+confidence receives score 1.0 only in evaluation copies. Historical results below
+used earlier mode definitions and cannot be treated as current-mode measurements.
+See [mode migration](../../docs/models/inference-modes.md).
+
 ## Recorded NVIDIA L4 results (2026-11-11)
 
 - **Post-optimization (`7729cb7`)**: The [optimized L4 rerun](colab_l4_optimized_2026_11_11/README.md)
@@ -82,12 +98,13 @@ Grounding DINO tiny/base, Faster R-CNN MobileNetV3 FPN and LocateAnything-3B,
 plus the existing KerasHub D-FINE Nano integration. Nano/small representatives
 cover the registry families; this is not every possible YOLO checkpoint size.
 
-Six rows are always reported: raw non-stream/stream, native non-stream/stream,
-managed non-stream/stream. A framework without an upstream source-stream engine
-gets N/A for raw/native stream; Python loops are not relabeled as native streams.
-Klygo native-stream yields upstream generator results lazily frame-by-frame.
-The public API locks native video batch to one; larger video batches therefore
-have N/A for native rows.
+The current runner reports six rows: raw non-stream/source-stream, Native
+non-stream/stream, and Managed non-stream/stream. Raw source-stream is N/A when
+the upstream workflow does not support it. Native stream uses the shared Media
+pipeline for every wrapper and yields one original forward payload per batch.
+Native video supports the requested batch size subject to the backend signature;
+it has no general batch-one restriction. Historical reports used the earlier
+Native definition described in their pinned source revisions.
 
 ## Protocol
 

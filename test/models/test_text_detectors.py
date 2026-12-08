@@ -95,6 +95,12 @@ class TestGroundingDino(unittest.TestCase):
         self.assertEqual(first[0].metadata["threshold"], .5)
         native_res = self.model([self.image], prompt="dog", native=True, verbose=False)
         self.assertIs(native_res, self.native.last_output)
+        source = [self.image]
+        with patch.object(self.model, "forward", wraps=self.model.forward) as forward:
+            raw = self.model(source, prompt="dog", raw=True, verbose=False)
+        self.assertIs(forward.call_args.kwargs["images"], source)
+        self.assertTrue(forward.call_args.kwargs["native"])
+        self.assertIs(raw, self.native.last_output)
         dot_res = self.model([self.image], prompt="dog. cat.", verbose=False)
         self.assertEqual(self.model.predict_config["prompt"], ["dog", "cat"])
         self.assertEqual(self.model.names, {})
@@ -244,6 +250,12 @@ class TestLocateAnything(unittest.TestCase):
 
         native = model(image, prompt="person", native=True, verbose=False)
         self.assertIs(native[0][0], response)
+        source = [image]
+        with patch.object(model, "forward", wraps=model.forward) as forward:
+            raw = model(source, prompt="person", raw=True, verbose=False)
+        self.assertIs(forward.call_args.kwargs["images"], source)
+        self.assertTrue(forward.call_args.kwargs["native"])
+        self.assertIs(raw[0][0], response)
 
         managed = model(image, prompt="person", verbose=False)[0]
         self.assertEqual(managed.metadata["raw_answers"], [response[0]])

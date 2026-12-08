@@ -52,7 +52,9 @@ _BENCHMARK_DEFAULTS = {
 benchmark_config = {}
 
 
-def _resolve_benchmark_config(overrides, *, default_preset="compatibility", unset=_UNSET):
+def _resolve_benchmark_config(
+    overrides, *, default_preset="compatibility", unset=_UNSET
+):
     """Merge explicit call arguments, session benchmark.config, and defaults."""
     unknown_cfg = set(benchmark_config) - set(_BENCHMARK_DEFAULTS)
     if unknown_cfg:
@@ -272,6 +274,9 @@ def _worker(connection, model_source, loading, options, allow_remote_code):
     def send(message):
         connection.send({"kind": "progress", "message": message})
 
+    from ._benchmark import _ISOLATED_WORKER
+
+    token = _ISOLATED_WORKER.set(True)
     try:
         with _event_sink(send):
             progress = _Progress(False)
@@ -287,6 +292,7 @@ def _worker(connection, model_source, loading, options, allow_remote_code):
                 outcome = _run(model_source, loading, options, allow_remote_code)
             connection.send({"kind": "result", "outcome": outcome})
     finally:
+        _ISOLATED_WORKER.reset(token)
         connection.close()
 
 
@@ -597,6 +603,9 @@ def benchmark(
         _images(source)
         _video(video_source)
     manifest = {
+        "inference_contract": "raw-forward-native-media-v1",
+        "concurrency_contract": "instance-isolated-v1",
+        "seed_policy": "apply only in isolated worker processes",
         "models": _plain(names, content=True),
         "loading": _plain(loading, content=True),
         "seeds": seeds,
@@ -736,7 +745,9 @@ def benchmark(
             counts_str = "  ".join(
                 f"{k}={v}" for k, v in store.report.get("counts", {}).items()
             )
-            summary_lines = [f"SUM Total={len(store.report['cases'])}  {counts_str}".strip()]
+            summary_lines = [
+                f"SUM Total={len(store.report['cases'])}  {counts_str}".strip()
+            ]
             for item in store.report["cases"]:
                 dur = f"{float(item.get('seconds') or 0.0):.2f}s"
                 status = item.get("status", "FAIL")

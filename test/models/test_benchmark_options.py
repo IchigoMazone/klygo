@@ -100,29 +100,42 @@ class TestBenchmarkOptions(unittest.TestCase):
                         self.model.benchmark(self.images, verbose=False, **kwargs)
             run.assert_not_called()
 
-    def test_latency_uses_requested_seed_and_restores_random_state(self):
+    def test_latency_keeps_caller_rng_and_reports_unapplied_seed(self):
         import torch
 
         original = self.model.forward
         draws = []
+        before = random.getstate(), np.random.get_state(), torch.random.get_rng_state()
+
+        def draw():
+            return random.random(), float(np.random.rand()), torch.rand(1).item()
+
+        expected = [draw() for _ in range(3)]
+        random.setstate(before[0])
+        np.random.set_state(before[1])
+        torch.random.set_rng_state(before[2])
 
         def forward(*args, **kwargs):
-            draws.append(
-                (random.random(), float(np.random.rand()), torch.rand(1).item())
-            )
+            draws.append(draw())
             return original(*args, **kwargs)
 
-        before = random.getstate(), np.random.get_state(), torch.random.get_rng_state()
-        with patch.object(self.model, "forward", side_effect=forward):
-            for seed in (7, 7, 13):
-                self.model.benchmark(
-                    self.images[:1], seed=seed, iterations=1, warmup=0, verbose=False
-                )
-        self.assertEqual(draws[0], draws[1])
-        self.assertNotEqual(draws[0], draws[2])
-        self.assertEqual(random.getstate(), before[0])
-        np.testing.assert_array_equal(np.random.get_state()[1], before[1][1])
-        self.assertTrue(torch.equal(torch.random.get_rng_state(), before[2]))
+        try:
+            with patch.object(self.model, "forward", side_effect=forward):
+                for seed in (7, 7, 13):
+                    report = self.model.benchmark(
+                        self.images[:1],
+                        seed=seed,
+                        iterations=1,
+                        warmup=0,
+                        verbose=False,
+                    )
+                    self.assertFalse(report["seed_applied"])
+                    self.assertEqual(report["seed_scope"], "caller_rng")
+            self.assertEqual(draws, expected)
+        finally:
+            random.setstate(before[0])
+            np.random.set_state(before[1])
+            torch.random.set_rng_state(before[2])
 
     def test_instance_seed_list_delegates_without_runtime_overrides(self):
         with patch(

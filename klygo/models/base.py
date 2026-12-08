@@ -32,8 +32,6 @@ class BaseModel(ABC):
         task: Optional[str] = None,
         **kwargs,
     ) -> None:
-        utils.suppress_ai_warnings()
-
         self.state: str = "LOADING"
         self._runtime_metadata: ContextVar[Optional[Box]] = ContextVar(
             f"klygo_runtime_metadata_{id(self)}",

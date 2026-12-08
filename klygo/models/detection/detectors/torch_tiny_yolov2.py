@@ -10,6 +10,7 @@ except (ImportError, RuntimeError) as exc:
     raise ImportError('Tiny YOLOv2 requires pip install "klygo[torch]".') from exc
 
 from ..base import Detector
+from .._checkpoint import checkpoint_metadata, class_names
 from .._labels import PASCAL_VOC
 from ..hooks import (
     ClassPrompt,
@@ -24,7 +25,7 @@ __all__ = ["TinyYOLOV2", "TorchTinyYOLOV2Detect"]
 class TinyYOLOV2(nn.Module):
     """Explicit nine-convolution VOC model with native dense box decoding."""
 
-    def __init__(self, anchors):
+    def __init__(self, anchors, num_classes=20):
         super().__init__()
 
         anchors = torch.as_tensor(anchors, dtype=torch.float32)
@@ -35,6 +36,7 @@ class TinyYOLOV2(nn.Module):
         ):
             raise ValueError("Expected five finite positive anchor pairs")
 
+        self.num_classes = num_classes
         self.register_buffer("anchors", anchors)
 
         self.model = nn.Sequential(
@@ -69,14 +71,16 @@ class TinyYOLOV2(nn.Module):
             nn.Conv2d(1024, 1024, 3, padding=1, bias=False),
             nn.BatchNorm2d(1024, eps=1e-5, momentum=0.1),
             nn.LeakyReLU(0.1),
-            nn.Conv2d(1024, 125, 1),
+            nn.Conv2d(1024, 5 * (5 + num_classes), 1),
         )
 
     def forward(self, inputs):
         logits = self.model(inputs).permute(0, 2, 3, 1)
 
         batch, height, width, _ = logits.shape
-        x = logits.reshape(batch, height, width, 5, 25)
+        x = logits.reshape(batch, height, width, 5, 5 + self.num_classes)
+        if self.training:
+            return x
 
         # Grid
         cells = torch.ones_like(x[..., 0, 0])
@@ -117,12 +121,12 @@ class TinyYOLOV2(nn.Module):
         return torch.cat([boxes, scores], dim=-1).reshape(
             batch,
             height * width * 5,
-            24,
+            4 + self.num_classes,
         )
 
 
 class TorchTinyYOLOV2Detect(Detector):
-    """Build native Tiny YOLOv2; optional weights must be this model's state_dict.
+    """Build native Tiny YOLOv2; optional checkpoints carry state_dict and names.
 
     No pretrained download is implied. Without weights, parameters are randomly
     initialized. Native returns dense normalized xyxy boxes and class scores.
@@ -132,7 +136,13 @@ class TorchTinyYOLOV2Detect(Detector):
         super().__init__(metadata=metadata, backend="PyTorch", **kwargs)
 
         options = self.metadata["model"]
+        checkpoint = None
+        if options["weights"] is not None:
+            checkpoint = torch.load(options["weights"], map_location="cpu", weights_only=True)
+        saved = checkpoint_metadata(options, checkpoint)
         size = options["image_size"]
+        if size is None:
+            size = saved.get("preprocessing", {}).get("image_size", 416)
 
         if (
             isinstance(size, bool)
@@ -142,12 +152,15 @@ class TorchTinyYOLOV2Detect(Detector):
         ):
             raise ValueError("image_size must be a positive multiple of 32")
 
-        self.model = TinyYOLOV2(options["anchors"])
-
-        if options["weights"] is not None:
-            self.model.load_state_dict(
-                torch.load(options["weights"], map_location="cpu", weights_only=True)
-            )
+        self.names = class_names(saved.get("names", PASCAL_VOC if checkpoint is None else None))
+        architecture = {"anchors": options["anchors"], "num_classes": max(self.names) + 1}
+        architecture.update(saved.get("model_config", {}))
+        architecture["num_classes"] = saved.get("num_classes", architecture["num_classes"])
+        if architecture["num_classes"] != max(self.names) + 1:
+            raise ValueError("Checkpoint head size and class IDs disagree")
+        self.model = TinyYOLOV2(**architecture)
+        if checkpoint is not None:
+            self.model.load_state_dict(checkpoint.get("state_dict", checkpoint))
 
         self.model.to(
             device=options["device"],
@@ -157,8 +170,6 @@ class TorchTinyYOLOV2Detect(Detector):
                 else options["dtype"]
             ),
         ).eval()
-
-        self.names = dict(enumerate(PASCAL_VOC))
 
         processor = transforms.Compose([
             transforms.ToImage(),
