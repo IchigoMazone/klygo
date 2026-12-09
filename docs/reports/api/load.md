@@ -53,3 +53,10 @@ with TemporaryDirectory() as tmp:
 ```
 
 See [`examples/reports/load.py`](../../../examples/reports/load.py) and [`test/reports/test_reports.py`](../../../test/reports/test_reports.py).
+
+## Generic Torch trainer selection
+
+For runs written by `training.torch.train`, `format="torch", best="auto"` uses
+the recorded monitor and mode rather than assuming an AP metric. Custom scalar
+metrics remain in history/best_metrics. Explicit best/mode overrides still work;
+legacy Torch logs keep AP-first auto selection. See [the trainer](../../training/api/train.md).

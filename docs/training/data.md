@@ -30,16 +30,9 @@ unless explicitly allowed. The repository Torch, Torchvision, HF, Keras and
 Ultralytics examples use this layout. RF-DETR's native YOLO loader also accepts
 it in releases supporting `dataset_file="yolo"`.
 
-A small deterministic execution fixture can be created once in a fresh directory:
-
-```python
-from examples.training.make_smoke_dataset import make_dataset
-
-make_dataset("artifacts/datasets/detection")
-```
-
-This fixture is for smoke execution, not accuracy or convergence. Real datasets
-can use Klygo's [partition API](../datasets/api/partition.md).
+Use a real dataset with the structure above. Split preparation can use the
+public [partition API](../datasets/api/partition.md). Synthetic fixtures belong
+to execution tests and are not required by these training guides.
 
 ## COCO and TFRecord conversion
 

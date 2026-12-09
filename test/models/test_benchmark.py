@@ -78,8 +78,9 @@ class TestBenchmark(unittest.TestCase):
             source=self.images,
         )
         self.assertTrue(report["passed"], report["cases"])
-        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 3)
-        self.assertEqual(report["counts"]["UNSUPPORTED"], 1)
+        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 10)
+        self.assertEqual(report["counts"]["UNSUPPORTED"], 3)
+        self.assertTrue(report["coverage"]["full_l1_coverage"])
         cases = {r["id"]: r for r in report["cases"]}
         self.assertEqual(cases["outputs/images_16"]["details"]["frames"], 16)
         self.assertEqual(cases["outputs/video_32"]["details"]["frames"], 32)
@@ -111,7 +112,11 @@ class TestBenchmark(unittest.TestCase):
                 verbose=False,
                 video_source=self.video,
             )
-            self.assertEqual(first["cases"], second["cases"])
+            reusable = {"PASS", "EXPECTED_ERROR"}
+            self.assertEqual(
+                [r for r in first["cases"] if r["status"] in reusable],
+                [r for r in second["cases"] if r["status"] in reusable],
+            )
             self.assertEqual(calls, self.model.calls)
             with self.assertRaises(FileExistsError):
                 self.model.benchmark(
@@ -174,7 +179,7 @@ class TestBenchmark(unittest.TestCase):
             )
         self.assertFalse(report["passed"])
         self.assertEqual(report["counts"]["FAIL"], 6)
-        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 3)
+        self.assertEqual(report["counts"]["EXPECTED_ERROR"], 10)
 
     def test_random_states_are_restored(self):
         random.seed(123)

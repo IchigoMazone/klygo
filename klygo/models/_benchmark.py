@@ -441,13 +441,15 @@ class _Store:
         self.progress.update(f"RUNNING {name}")
         try:
             if skip:
+                is_disabled = str(skip).startswith("Disabled by ")
                 record.update(
                     status=(
                         "SKIP"
-                        if name.startswith("modes/native_stream")
+                        if is_disabled or name.startswith("modes/native_stream")
                         else "UNSUPPORTED"
                     ),
                     reason=skip,
+                    **({"disabled": True} if is_disabled else {}),
                 )
             else:
                 with _capture(self.progress):
@@ -559,11 +561,18 @@ def _consume(
     try:
         result = model.predict(source, verbose=False, **options)
         if options.get("native") or options.get("raw"):
-            if isinstance(result, Iterator):
-                from ._benchmark_adapters import complete_native
+            from ._benchmark_adapters import complete_native
 
+            if isinstance(result, Iterator):
+                consumed = 0
                 for payload in result:
                     complete_native(payload)
+                    consumed += 1
+                return {
+                    "native_type": f"{type(result).__module__}.{type(result).__name__}",
+                    "batches": consumed,
+                }
+            complete_native(result)
             return {"native_type": f"{type(result).__module__}.{type(result).__name__}"}
         if not isinstance(result, Detections):
             raise AssertionError("Managed prediction must return Detections")
@@ -654,29 +663,125 @@ def _cases(
     modules=None,
     save_outputs=False,
     video_count=32,
+    raw=True,
+    native=True,
+    stream=True,
+    packed=True,
 ):
     """Yield independently selectable contracts; measurement stays in this engine."""
 
     def predict(source, count=None, **controls):
         return _consume(model, source, count, **{**options, **controls})
 
+    def disabled_reason(flag_name):
+        return f"Disabled by {flag_name}=False"
+
     yield "loading/info", lambda: model.info(), None, None
-    for native, stream, packed in itertools.product((False, True), repeat=3):
+    axes = (raw, native, stream, packed)
+    for r, n, s, p in itertools.product(
+        *[(False, True) if enabled else (False,) for enabled in axes]
+    ):
         expected = None
-        if packed and (native or stream):
+        if r and n:
+            expected = (ValueError, "raw=True and native=True are mutually exclusive")
+        elif p and (r or n):
             expected = (
                 ValueError,
                 "packed=True requires a materialized managed result",
             )
-        controls = dict(native=native, stream=stream, packed=packed)
+        elif r and s:
+            expected = (ValueError, "stream=True is unavailable in raw mode")
+        elif s and p:
+            expected = (
+                ValueError,
+                "packed=True requires a materialized managed result",
+            )
+        controls = dict(raw=r, native=n, stream=s, packed=p)
         sample = images[:1]
         yield (
-            f"modes/n{int(native)}s{int(stream)}p{int(packed)}",
-            lambda c=controls, s=sample: predict(s, len(s), **c),
+            f"modes/r{int(r)}n{int(n)}s{int(s)}p{int(p)}",
+            lambda c=controls, s_img=sample: predict(s_img, len(s_img), **c),
             expected,
             None,
         )
-    yield "modes/raw", lambda: predict(images[:1], 1, raw=True), None, None
+
+    supports_model_stream = "stream" in model.metadata.get("model", {})
+    raw_ms_off_skip = (
+        disabled_reason("raw")
+        if not raw
+        else (None if supports_model_stream else "Backend does not register model_stream")
+    )
+    yield (
+        "modes/raw_model_stream_off",
+        lambda: predict(images[:1], 1, raw=True, model_stream=False),
+        None,
+        raw_ms_off_skip,
+    )
+    raw_ms_on_skip = (
+        disabled_reason("raw")
+        if not raw
+        else (
+            disabled_reason("stream")
+            if not stream
+            else (
+                None
+                if supports_model_stream
+                else "Backend does not register model_stream"
+            )
+        )
+    )
+    yield (
+        "modes/raw_model_stream_on",
+        lambda: predict(images[:1], 1, raw=True, model_stream=True),
+        None,
+        raw_ms_on_skip,
+    )
+
+    locked_model_group = model.metadata.get("flags", {}).get("model") is False
+    if supports_model_stream:
+        non_raw_ms_skip = (
+            disabled_reason("native")
+            if not native
+            else (
+                None
+                if locked_model_group
+                else "Model group is mutable at prediction time"
+            )
+        )
+        yield (
+            "modes/native_model_stream_rejected",
+            lambda: predict(images[:1], 1, native=True, model_stream=True),
+            (ValueError, "locked at predict time")
+            if non_raw_ms_skip is None
+            else None,
+            non_raw_ms_skip,
+        )
+
+    def raw_execution_locks():
+        for label, bad_controls in (
+            ("batch", {"batch": 2}),
+            ("workers", {"workers": 2}),
+            ("prefetch", {"prefetch": 2}),
+            ("vid_stride", {"vid_stride": 2}),
+            ("max_frames", {"max_frames": 5}),
+        ):
+            try:
+                model.predict(images[:2], raw=True, verbose=False, **bad_controls)
+            except ValueError as err:
+                if "unavailable in raw mode" not in str(err):
+                    raise
+            else:
+                raise AssertionError(
+                    f"Raw mode unexpectedly accepted execution control {label}"
+                )
+        return {"raw_execution_locks": True}
+
+    yield (
+        "modes/raw_execution_locks",
+        raw_execution_locks,
+        None,
+        None if raw else disabled_reason("raw"),
+    )
 
     image_count = len(images)
 
@@ -704,7 +809,12 @@ def _cases(
         return details
 
     yield "outputs/images_16", image_outputs, None, None
-    yield "outputs/video_32", video_outputs, None, None
+    yield (
+        "outputs/video_32",
+        video_outputs,
+        None,
+        None if stream else disabled_reason("stream"),
+    )
 
     first = None
     if modules is None or "sources" in modules or "preprocessing" in modules:
@@ -745,17 +855,29 @@ def _cases(
                 collection.close()
 
         yield "sources/indexed", lambda: loaded_source(indexed=True), None, None
-        yield "sources/lazy_stream", lambda: loaded_source(stream=True), None, None
+        yield (
+            "sources/lazy_stream",
+            lambda: loaded_source(stream=True),
+            None,
+            None if stream else disabled_reason("stream"),
+        )
     yield "batching/batch_2", lambda: predict(images[:2], 2, batch=2), None, None
+    if len(images) >= 3:
+        yield (
+            "batching/incomplete_final_batch",
+            lambda: predict(images[:3], 3, batch=2),
+            None,
+            None,
+        )
     yield "scheduling/workers_2", lambda: predict(images[:2], 2, workers=2), None, None
     yield "scheduling/prefetch_2", lambda: predict(
         images[:2], 2, prefetch=2
     ), None, None
     yield "sampling/stride_2", lambda: predict(
-        video, (video_count + 1) // 2, stream=True, vid_stride=2
+        video, (video_count + 1) // 2, stream=stream, vid_stride=2
     ), None, None
     yield "sampling/max_frames_5", lambda: predict(
-        video, min(5, video_count), stream=True, max_frames=5
+        video, min(5, video_count), stream=stream, max_frames=5
     ), None, None
     yield "prompts/baseline", lambda: predict(images[:1], 1), None, None
 
@@ -888,7 +1010,12 @@ def _cases(
             )
         return {"parity": True}
 
-    yield "outputs/packed_parity", parity, None, None
+    yield (
+        "outputs/packed_parity",
+        parity,
+        None,
+        None if packed else disabled_reason("packed"),
+    )
 
     def traced():
         from ._benchmark_logging import _sink
@@ -960,9 +1087,22 @@ def _cases(
             next(iter(result))
         finally:
             result.close()
+        if native:
+            nat_stream = model.predict(
+                images[:2], native=True, stream=True, verbose=False, **options
+            )
+            try:
+                next(iter(nat_stream))
+            finally:
+                nat_stream.close()
         return predict(images[:1], 1)
 
-    yield "cleanup/early_stream_close", early_close, None, None
+    yield (
+        "cleanup/early_stream_close",
+        early_close,
+        None,
+        None if stream else disabled_reason("stream"),
+    )
 
     eligible = getattr(model, "_supports_device_map", False)
 
@@ -1012,7 +1152,25 @@ def _cases(
     )
 
 
-def _validate_compatibility(iterations, warmup, seed, modules, options):
+def _validate_compatibility(
+    iterations,
+    warmup,
+    seed,
+    modules,
+    options,
+    *,
+    raw=True,
+    native=True,
+    stream=True,
+    packed=True,
+):
+    for name, value in (
+        ("raw", raw),
+        ("native", native),
+        ("stream", stream),
+        ("packed", packed),
+    ):
+        validators.validate_type(value, bool, name)
     for name, value in (("iterations", iterations), ("warmup", warmup)):
         if value is not None:
             validators.validate_count(value, name, minimum=0 if name == "warmup" else 1)
@@ -1033,6 +1191,7 @@ def _validate_compatibility(iterations, warmup, seed, modules, options):
     ):
         raise ValueError(f"modules must be unique names from {MODULES}")
     forbidden = set(options) & {
+        "raw",
         "native",
         "stream",
         "packed",
@@ -1080,6 +1239,10 @@ def compatibility(
     iterations,
     warmup,
     options,
+    raw=True,
+    native=True,
+    stream=True,
+    packed=True,
     max_log_lines=25,
     log_interval=1,
     save_outputs=False,
@@ -1096,7 +1259,17 @@ def compatibility(
         raise ValueError(
             "Supported suite preset: compatibility; Level 2/3 profiles are not implemented"
         )
-    selected = _validate_compatibility(iterations, warmup, seed, modules, options)
+    selected = _validate_compatibility(
+        iterations,
+        warmup,
+        seed,
+        modules,
+        options,
+        raw=raw,
+        native=native,
+        stream=stream,
+        packed=packed,
+    )
     for name, value in (
         ("resume", resume),
         ("verbose", verbose),
@@ -1125,11 +1298,19 @@ def compatibility(
             raise FileExistsError("Benchmark checkpoint exists; use resume=True")
         video, video_count = _video(video_source, return_count=True)
         manifest = {
-            "inference_contract": "raw-forward-native-media-v1",
+            "inference_contract": "raw-forward-native-media-l1-v2",
+            "compatibility_contract": "l1-rnsp-v2",
             "concurrency_contract": "instance-isolated-v1",
+            "runtime_policy": "single-runtime-per-model-v1",
             "preset": preset,
             "save_outputs": save_outputs,
             "modules": selected,
+            "compatibility_flags": {
+                "raw": raw,
+                "native": native,
+                "stream": stream,
+                "packed": packed,
+            },
             "seed": seed,
             **_seed_metadata(),
             "model": _plain(model._metadata.to_dict(), content=True),
@@ -1178,6 +1359,10 @@ def compatibility(
                     modules=selected,
                     save_outputs=save_outputs,
                     video_count=video_count,
+                    raw=raw,
+                    native=native,
+                    stream=stream,
+                    packed=packed,
                 ):
                     if name.split("/")[0] in selected:
                         # Every module starts from the caller's original state.
@@ -1188,6 +1373,36 @@ def compatibility(
                 r["status"] not in _REUSE | {"UNSUPPORTED", "SKIP"}
                 for r in store.report["cases"]
             )
+            cases = store.report["cases"]
+            counts = store.report.get("counts", {})
+            disabled_count = sum(1 for r in cases if r.get("disabled"))
+            unsupported_count = counts.get("UNSUPPORTED", 0)
+            executed_count = sum(
+                1 for r in cases if r.get("status") not in {"SKIP", "UNSUPPORTED"}
+            )
+            store.report["coverage"] = {
+                "modules": selected,
+                "enabled_axes": {
+                    "raw": raw,
+                    "native": native,
+                    "stream": stream,
+                    "packed": packed,
+                },
+                "planned": len(cases),
+                "executed": executed_count,
+                "disabled": disabled_count,
+                "unsupported": unsupported_count,
+                "passed": counts.get("PASS", 0),
+                "expected_error": counts.get("EXPECTED_ERROR", 0),
+                "failed": sum(
+                    1
+                    for r in cases
+                    if r.get("status") not in _REUSE | {"UNSUPPORTED", "SKIP"}
+                ),
+                "full_l1_coverage": (
+                    selected == list(MODULES) and raw and native and stream and packed
+                ),
+            }
             store.flush()
             files.save(
                 root / "summary.json", store.report, overwrite=True, verbose=False

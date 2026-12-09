@@ -92,3 +92,10 @@ See [`docs/integration/README.md`](integration/README.md) for cross-module evalu
 - **Path Interoperability**: All file, archive, dataset, and media APIs accept `str` and text-returning `os.PathLike[str]` objects. Use `klygo.files` (`files.path`, `files.join`, `files.mkdir`, `files.save`, `files.load`) for runtime path and I/O operations.
 - **Safe Publication**: Pass `overwrite=True` when replacing existing destination files or archives.
 - **Clean Workspace**: Keep generated datasets, downloaded weights, and evaluation reports under `artifacts/` outside source, test, and documentation directories.
+
+## Native Torch training
+
+[training.torch.train](training/api/train.md) accepts caller-owned architectures,
+loaders, criterion/custom steps and one optimizer, with native checkpoint/resume
+and the existing reports schema. [Other backend recipes](training/README.md)
+continue using their native trainers.

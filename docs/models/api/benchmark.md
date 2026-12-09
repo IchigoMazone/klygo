@@ -10,7 +10,8 @@ models.benchmark(
     model_ids=None, *, source=None, preset="compatibility", video_source=None,
     modules=None, seed=42, save=None, resume=False, load_options=None,
     device=None, dtype=None, device_map=None,
-    allow_remote_code=False, timeout=600, verbose=True,
+    allow_remote_code=False, raw=True, native=True, stream=True, packed=True,
+    timeout=600, verbose=True,
     max_log_lines=25, log_interval=1, save_outputs=False, save_logs=True,
     log_timezone=None, log_color=False, cache=True, cache_dir=None, **kwargs,
 )
@@ -34,17 +35,22 @@ positive deadline per job, including loading. Loaded wrappers run in the caller;
 they have no hard timeout and remain caller-owned. Scripts using string sources
 must call the API inside `if __name__ == "__main__":`.
 
-`device`, `dtype` and `device_map` accept a scalar or a nonempty list/tuple.
-Omitting an axis preserves the model's native defaults. Lists form combinations:
-when `device_map` is None, each dtype runs on each device; a non-null device map
-runs once per dtype with `device=None`. A mapping dictionary is one device-map
-choice, not a sequence of dictionary keys. Duplicate choices are removed.
+`device`, `dtype`, `device_map` and `seed` accept a single configuration per model in
+`preset="compatibility"` (L1): list/tuple runtime axes and seed sequences are
+rejected before loading or downloading inputs, and a mapping-valued `device_map`
+is treated as one configuration with effective `device=None`. Multi-runtime and
+multi-seed grids remain supported in `preset="representative"` (L2) and `preset=None`.
+In `preset="compatibility"`, strict boolean coverage flags `raw`, `native`,
+`stream` and `packed` (all `True` by default) generate the $2^k$ RNSP matrix
+and gate positive-mode coverage across all 12 modules. Note the distinction
+between `stream` (Klygo-managed streaming in Native and Managed) and
+`model_stream` (backend-owned streaming, which belongs strictly to `raw=True`
+via `modes/raw_model_stream_off` and `modes/raw_model_stream_on`).
 
 ```python
 report = models.benchmark(
     ["ultralytics/yolov8n", "huggingface/grounding-dino-tiny"],
-    source="artifacts/benchmark_inputs/images_16",
-    video_source="artifacts/benchmark_inputs/video_32f.mp4",
+    preset="representative",
     device=["cpu", "cuda:0"],
     dtype=["float32", "float16"],
     device_map=[None, "auto"],

@@ -673,8 +673,11 @@ class Detector(BaseModel):
         batch: Any = None,
         workers: Any = None,
         prefetch: Any = None,
-        stream: Any = None,
+        stream: Any = _UNSET,
         paths: Any = None,
+        raw: Any = _UNSET,
+        native: Any = _UNSET,
+        packed: Any = _UNSET,
         **kwargs,
     ) -> Dict[str, Any]:
         """Measure latency, compatibility or representative performance and accuracy.
@@ -807,8 +810,41 @@ class Detector(BaseModel):
         _validate_output_saving(save_outputs, preset, modules, save)
         validators.validate_type(save_logs, bool, "save_logs")
         validators.validate_type(cache, bool, "cache")
+        compat_flags = {}
+        if preset == "compatibility":
+            compat_flags = {
+                "raw": True if raw is _UNSET else raw,
+                "native": True if native is _UNSET else native,
+                "stream": True if stream is _UNSET else stream,
+                "packed": True if packed is _UNSET else packed,
+            }
+            for flag_name, flag_val in compat_flags.items():
+                validators.validate_type(flag_val, bool, flag_name)
+            if isinstance(seed, (list, tuple)):
+                raise ValueError(
+                    "Compatibility requires a single integer seed, not a sequence"
+                )
+            validators.validate_type(seed, int, "seed")
+            if isinstance(seed, bool) or not 0 <= seed < 2**32:
+                raise ValueError("seed must be an integer between 0 and 2**32-1")
+            for rt_key, rt_val in (
+                ("device", device),
+                ("dtype", dtype),
+                ("device_map", device_map),
+            ):
+                if isinstance(rt_val, (list, tuple)):
+                    raise ValueError(
+                        f"Compatibility accepts a single {rt_key} configuration, not a sequence"
+                    )
+            rep_stream = None
+        else:
+            if raw is not _UNSET or native is not _UNSET or packed is not _UNSET:
+                raise ValueError(
+                    "raw, native, and packed coverage flags require preset='compatibility'"
+                )
+            rep_stream = None if stream is _UNSET else stream
         _seeds(seed)
-        performance_controls = (target, batch, workers, prefetch, stream, paths)
+        performance_controls = (target, batch, workers, prefetch, rep_stream, paths)
         if preset != "representative" and any(
             value is not None for value in performance_controls
         ):
@@ -863,11 +899,11 @@ class Detector(BaseModel):
                         "batch": batch,
                         "workers": workers,
                         "prefetch": prefetch,
-                        "stream": stream,
+                        "stream": rep_stream,
                         "paths": paths,
                     }
                     if preset == "representative"
-                    else {}
+                    else (compat_flags if preset == "compatibility" else {})
                 ),
             )
         if (timeout_explicit and timeout != 600) or (
@@ -889,7 +925,7 @@ class Detector(BaseModel):
                 batch=1 if batch is None else batch,
                 workers=1 if workers is None else workers,
                 prefetch=1 if prefetch is None else prefetch,
-                stream=(False, True) if stream is None else stream,
+                stream=(False, True) if rep_stream is None else rep_stream,
                 paths=paths,
                 modules=modules,
                 video_source=video_source,
@@ -923,6 +959,7 @@ class Detector(BaseModel):
                 iterations=iterations,
                 warmup=warmup,
                 options=options,
+                **compat_flags,
                 max_log_lines=max_log_lines,
                 log_interval=log_interval,
                 save_outputs=save_outputs,

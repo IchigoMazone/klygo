@@ -749,3 +749,11 @@ One active inference session per detector instance. Each inference thread owns
 its instances; finish or close streams before reusing an instance. See the
 [concurrency contract](docs/models/thread-safety.md) for native limitations, shared resources,
 benchmark seed behavior and validation status.
+
+### Native Torch training
+
+`from klygo import training` exposes `training.torch.train(model, train_loader,
+optimizer, ...)` for single-optimizer supervised Torch workloads. Custom steps
+supply losses and full-loader metrics. It preserves native checkpoint/report
+formats and optional TensorBoard. See [the complete API](docs/training/api/train.md)
+and [backend recipes](docs/training/README.md).

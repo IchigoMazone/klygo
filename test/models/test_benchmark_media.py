@@ -135,9 +135,10 @@ class TestBenchmarkMedia(unittest.TestCase):
             report = models.benchmark(
                 [self.model],
                 source=self.images,
-                video_source=self.video,
+                preset=None,
+                iterations=1,
+                warmup=0,
                 seed=[42, 123],
-                modules=["outputs"],
                 save=root,
                 verbose=False,
             )
@@ -148,7 +149,7 @@ class TestBenchmarkMedia(unittest.TestCase):
     def test_instance_worker_forwards_output_flag(self):
         with tempfile.TemporaryDirectory() as root:
             report = self.bench(
-                root, modules=["outputs"], save_outputs=True, seed=[42], timeout=30
+                root, modules=["outputs"], save_outputs=True, device="cpu", seed=42, timeout=30
             )
             self.assertTrue(report["passed"], report)
             folders = list((files.path(root) / "models").iterdir())
@@ -311,9 +312,9 @@ class TestBenchmarkMedia(unittest.TestCase):
             self.assertTrue(report["passed"], report)
             cases = {c["id"]: c for c in report["cases"]}
             self.assertNotIn("modes/native_stream", cases)
-            self.assertEqual(cases["modes/n1s1p0"]["status"], "PASS")
-            self.assertEqual(cases["modes/raw"]["status"], "PASS")
-            self.assertEqual(cases["modes/n1s1p1"]["status"], "EXPECTED_ERROR")
+            self.assertEqual(cases["modes/r0n1s1p0"]["status"], "PASS")
+            self.assertEqual(cases["modes/r1n0s0p0"]["status"], "PASS")
+            self.assertEqual(cases["modes/r0n1s1p1"]["status"], "EXPECTED_ERROR")
 
     def test_compatibility_uses_default_inputs_when_source_and_video_omitted(self):
         with tempfile.TemporaryDirectory() as root:

@@ -31,9 +31,10 @@ ALL_MODULES = [
     "utils",
     "validators",
     "graphics",
+    "training",
 ]
 
-MODULE_IMPORTS = {"outputs": "klygo.models.detection.results"}
+MODULE_IMPORTS = {"outputs": "klygo.models.detection.results", "training": "klygo.training.torch"}
 
 COLAB_BASE = "https://colab.research.google.com/github/IchigoMazone/klygo/blob/v2-release/tutorials"
 

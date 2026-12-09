@@ -21,13 +21,15 @@ class TestBenchmarkOptions(unittest.TestCase):
     setUp = fixtures.TestBenchmark.setUp
 
     def suite(self, **kwargs):
-        return models.benchmark(
-            "candidate",
+        kwargs.setdefault("preset", None)
+        call_kwargs = dict(
             source=self.images,
-            video_source=self.video,
             verbose=False,
             **kwargs,
         )
+        if kwargs["preset"] == "compatibility":
+            call_kwargs["video_source"] = self.video
+        return models.benchmark("candidate", **call_kwargs)
 
     def test_seeds_cross_runtime_combinations_and_reach_each_job(self):
         with patch.object(
@@ -159,9 +161,9 @@ class TestBenchmarkOptions(unittest.TestCase):
         state = torch.random.get_rng_state()
         report = model.benchmark(
             self.images,
-            video_source=self.video,
-            preset="compatibility",
-            modules=["loading"],
+            preset=None,
+            iterations=1,
+            warmup=0,
             seed=[7, 13],
             verbose=False,
             max_log_lines=3,
@@ -174,12 +176,7 @@ class TestBenchmarkOptions(unittest.TestCase):
             len({row["report"]["worker_pid"] for row in report["cases"]}), 2
         )
         self.assertEqual(
-            len(
-                {
-                    row["report"]["manifest"]["weights"]["sha256"]
-                    for row in report["cases"]
-                }
-            ),
+            len({tuple(row["report"]["weights_sha256"]) for row in report["cases"]}),
             2,
         )
         for key, value in weights.items():

@@ -54,6 +54,7 @@ temp_*/
 !tutorials/media/*.ipynb
 !tutorials/mining/*.ipynb
 !tutorials/models/*.ipynb
+!tutorials/training/*.ipynb
 !tutorials/outputs/*.ipynb
 !tutorials/postprocessing/*.ipynb
 !tutorials/preprocessing/*.ipynb

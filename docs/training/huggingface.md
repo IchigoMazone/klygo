@@ -1,45 +1,219 @@
 # Hugging Face: DETR
 
 Return to the [training index](README.md). The complete recipe trains DETR using
-Transformers Trainer and a shared reference validation evaluator. Use the recorded
+Transformers Trainer, the native CocoDetection loader and native COCOeval. Use the recorded
 Transformers 4.57.1 environment; the script rejects other versions because the
 previous 5.x native resume attempt had missing/unexpected keys. Install the chosen
 Torch/CUDA build, pycocotools, TensorBoard and compatible Transformers dependencies.
 
-## Dataset, initial weights and class head
 
-Use the [YOLO layout](data.md). The script converts each record to the processor's
-COCO target schema, sets custom `id2label`/`label2id`, and allows the native head
-shape to change. `pretrained` is a full HF model directory or Hub ID; a bare
-`state_dict` `.pth` is not a complete Transformers pretrained model/processor.
+## Setup and dataset
 
-## Python and CLI training
+Use the pinned Transformers 4.57.1 environment, a compatible Torch/Torchvision
+build, pycocotools, TensorBoard and Accelerate. Convert a YOLO dataset once:
 
 ```python
-from examples.training.huggingface_detr import train
+from klygo import datasets
 
-report = train(
-    "artifacts/datasets/detection", "artifacts/runs/huggingface",
-    pretrained="facebook/detr-resnet-50", epochs=2, batch=2,
-    seed=42, device="cuda:0", fp16=True, evaluate_test=False,
+datasets.convert(
+    "dataset",
+    "artifacts/datasets/detection-coco",
+    src_format="yolo",
+    dst_format="coco",
+    mode="preserve",
 )
+```
+
+Native CocoDetection reads images/ and each COCO JSON directly. No custom
+Dataset or example helper is needed. COCO foreground category IDs are remapped
+to contiguous zero-based DETR head IDs only inside the processor collator;
+validation converts predictions back to their original category IDs. Empty
+annotations stay empty. The collator copies rows rather than mutating COCO.
+
+## Full runnable source
+
+The processor/model use their native from_pretrained methods. Trainer.train()
+returns its native result; report loading is separate. This validation callback
+uses native COCOeval, original validation images and at most 100 predictions
+per image, preserving AP-based checkpoint selection. GPU visibility must be
+selected before launching; Trainer owns device placement.
+[Transformers Trainer](https://huggingface.co/docs/transformers/v4.57.1/en/main_classes/trainer).
+
+```python
+import torch
+import transformers
+from torchvision.datasets import CocoDetection
+from transformers import AutoImageProcessor, AutoModelForObjectDetection
+from transformers import Trainer, TrainerCallback, TrainingArguments
+from pycocotools.coco import COCO
+from pycocotools.cocoeval import COCOeval
+from klygo import files, reports
+
+source = "artifacts/datasets/detection-coco"
+output = files.path("artifacts/runs/huggingface")
+pretrained = "facebook/detr-resnet-50"
+epochs, batch, seed = 2, 2, 42
+device, fp16 = "cpu", False
+resume = None
+
+if transformers.__version__ != "4.57.1":
+    raise RuntimeError("Use the verified transformers==4.57.1 training environment")
+root = files.path(source)
+train_dataset = CocoDetection(
+    str(root / "images"), str(root / "annotations/instances_train.json")
+)
+val_dataset = CocoDetection(
+    str(root / "images"), str(root / "annotations/instances_val.json")
+)
+category_ids = sorted(train_dataset.coco.cats)
+category_to_label = {cid: index for index, cid in enumerate(category_ids)}
+names = {
+    index: train_dataset.coco.cats[cid]["name"]
+    for index, cid in enumerate(category_ids)
+}
+if train_dataset.coco.cats != val_dataset.coco.cats:
+    raise ValueError("Train and validation categories must agree")
+
+processor = AutoImageProcessor.from_pretrained(pretrained)
+model = AutoModelForObjectDetection.from_pretrained(
+    pretrained,
+    id2label=names,
+    label2id={name: cid for cid, name in names.items()},
+    ignore_mismatched_sizes=True,
+)
+
+
+def collate(items):
+    images, targets = [], []
+    for index, (image, annotations) in enumerate(items):
+        images.append(image)
+        targets.append(
+            {
+                "image_id": annotations[0]["image_id"] if annotations else index,
+                "annotations": [
+                    {**row, "category_id": category_to_label[row["category_id"]]}
+                    for row in annotations
+                ],
+            }
+        )
+    return processor(images=images, annotations=targets, return_tensors="pt")
+
+
+class ValidationAP(TrainerCallback):
+    def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
+        records = []
+        was_training = model.training
+        model.eval()
+        try:
+            with torch.inference_mode():
+                for index, (image, _) in enumerate(val_dataset):
+                    inputs = processor(images=image, return_tensors="pt").to(
+                        model.device
+                    )
+                    result = processor.post_process_object_detection(
+                        model(**inputs),
+                        threshold=0.001,
+                        target_sizes=[image.size[::-1]],
+                    )[0]
+                    for i in result["scores"].argsort(descending=True)[:100]:
+                        x1, y1, x2, y2 = result["boxes"][i].tolist()
+                        records.append(
+                            {
+                                "image_id": val_dataset.ids[index],
+                                "category_id": category_ids[int(result["labels"][i])],
+                                "bbox": [x1, y1, x2 - x1, y2 - y1],
+                                "score": float(result["scores"][i]),
+                            }
+                        )
+        finally:
+            model.train(was_training)
+        if records:
+            predictions = val_dataset.coco.loadRes(records)
+        else:
+            predictions = COCO()
+            predictions.dataset = {**val_dataset.coco.dataset, "annotations": []}
+            predictions.createIndex()
+        evaluator = COCOeval(val_dataset.coco, predictions, "bbox")
+        evaluator.evaluate()
+        evaluator.accumulate()
+        evaluator.summarize()
+        recorded = {
+            "eval_map": float(evaluator.stats[0]),
+            "eval_map_50": float(evaluator.stats[1]),
+        }
+        metrics.update(recorded)
+        self.trainer.log(recorded)
+        return control
+
+
+fingerprint = {
+    str(files.relative(path, root)): files.hash(path)
+    for path in files.find(root, "*", recursive=True)
+    if files.is_file(path)
+}
+if resume is not None:
+    saved = files.load(output / "training_manifest.json", verbose=False)
+    if saved["files"] != fingerprint or saved["pretrained"] != pretrained:
+        raise ValueError("Resume dataset or model source changed")
+elif files.exists(output) and files.list_entries(output):
+    raise FileExistsError("Use a new run directory or resume the original checkpoint")
+files.mkdir(output)
+files.save(
+    output / "training_manifest.json",
+    {"files": fingerprint, "pretrained": pretrained},
+    overwrite=True,
+    verbose=False,
+)
+
+arguments = TrainingArguments(
+    output_dir=str(output),
+    num_train_epochs=epochs,
+    per_device_train_batch_size=batch,
+    per_device_eval_batch_size=batch,
+    eval_strategy="epoch",
+    save_strategy="epoch",
+    load_best_model_at_end=True,
+    metric_for_best_model="eval_map",
+    greater_is_better=True,
+    remove_unused_columns=False,
+    label_names=["labels"],
+    report_to=["tensorboard"],
+    seed=seed,
+    data_seed=seed,
+    fp16=fp16,
+    use_cpu=device == "cpu",
+    dataloader_num_workers=0,
+    save_total_limit=2,
+)
+callback = ValidationAP()
+trainer = Trainer(
+    model=model,
+    args=arguments,
+    train_dataset=train_dataset,
+    eval_dataset=val_dataset,
+    data_collator=collate,
+    processing_class=processor,
+    callbacks=[callback],
+)
+callback.trainer = trainer
+train_result = trainer.train(resume_from_checkpoint=resume)
+trainer.save_state()
+export = output / "export"
+trainer.save_model(str(export))
+processor.save_pretrained(str(export))
+report = reports.load(output, format="transformers", best="mAP50-95")
 print(report["best_metrics"])
 ```
 
-```bash
-python -m examples.training.huggingface_detr artifacts/datasets/detection artifacts/runs/huggingface --epochs 1 --batch 2 --seed 42 --device cuda:0 --fp16 --skip-test
-python -m examples.training.huggingface_detr artifacts/datasets/detection artifacts/runs/huggingface --epochs 2 --batch 2 --seed 42 --device cuda:0 --fp16 --resume artifacts/runs/huggingface/checkpoint-STEP
-python -m examples.training.huggingface_detr --help
-```
+## Resume
 
-Replace `STEP` with an actual saved checkpoint. `--pretrained` selects the original
-model/processor; `--device cpu` without `--fp16` runs CPU. Native Trainer uses its
-own accelerator placement; this is single-device training, not device_map training.
-Select CUDA visibility before launching if isolating one physical GPU. A direct
-HF Trainer program is shown in full below; Transformers has no universal DETR
-training command independent of a task script.
+Set resume to an actual checkpoint-STEP directory in a fresh process and keep
+the same output directory, model source, dataset and class ordering. Trainer
+restores optimizer, scheduler, RNG and its native state. epochs is the total
+target. The final export saves both model and processor; it is for inference,
+not full-state resume. There is no package-level DETR training CLI in this guide.
 
-## Weight directory and full-state resume
+## Weight directory
 
 ```text
 artifacts/runs/huggingface/
@@ -67,7 +241,7 @@ export. The run resolver prefers this immediate export over optimizer checkpoint
 Older runs named `best_export/` still load when that exact directory is passed.
 The newly standardized output directory is `export/`.
 
-## Reload weights and read the report
+## Reload and reports
 
 ```python
 from klygo import models, reports
@@ -88,217 +262,13 @@ They have inference wrappers but are not covered by this supervised DETR recipe.
 See [validation](validation.md) rather than interpreting one DETR run as all-VLM
 training acceptance.
 
-## Full recipe source
 
-The listing below is synchronized with the [executable module](../../examples/training/huggingface_detr.py). Run it through the CLI above from the repository root; imports
-from `examples.training` are repository helpers, not public Klygo APIs.
+## Validation status
 
-```python
-"""Native HF Trainer workflow with a common validation evaluator and full exports.
-
-Use a separate Transformers 4.57.1 environment. The tested 5.x Trainer produced
-missing/unexpected DETR keys when restoring native checkpoints; that execution
-is not counted as a valid resume. No conversion workaround is applied in Klygo.
-"""
-
-import argparse
-from klygo import files, models, reports
-from torch.utils.data import Dataset
-import transformers
-from transformers import Trainer, TrainerCallback, TrainingArguments
-from examples.training._common import fingerprint, load_split, reference_evaluate
-
-
-class CocoDataset(Dataset):
-    def __init__(self, frames):
-        self.frames = frames
-
-    def __len__(self):
-        return len(self.frames)
-
-    def __getitem__(self, index):
-        frame = self.frames[index]
-        annotations = []
-        for identity, (box, cid) in enumerate(zip(frame.boxes, frame.class_ids)):
-            x1, y1, x2, y2 = map(float, box)
-            annotations.append(
-                {
-                    "id": identity,
-                    "image_id": index,
-                    "category_id": cid,
-                    "bbox": [x1, y1, x2 - x1, y2 - y1],
-                    "area": (x2 - x1) * (y2 - y1),
-                    "iscrowd": 0,
-                }
-            )
-        return frame.image, {"image_id": index, "annotations": annotations}
-
-
-class ReferenceAP(TrainerCallback):
-    def __init__(self, detector, truth, names):
-        self.detector, self.truth, self.names = detector, truth, names
-        self.trainer = None
-
-    def on_evaluate(self, args, state, control, metrics=None, model=None, **kwargs):
-        self.detector.model = model
-        values, _ = reference_evaluate(self.detector, self.truth, self.names)
-        if values["mAP50-95"] is None:
-            raise ValueError(
-                "Validation requires ground truth for AP checkpoint selection"
-            )
-        recorded = {"eval_map": values["mAP50-95"], "eval_map_50": values["mAP50"]}
-        metrics.update(recorded)
-        self.trainer.log(recorded)
-        return control
-
-
-def train(
-    source,
-    output,
-    *,
-    pretrained="facebook/detr-resnet-50",
-    epochs=2,
-    batch=2,
-    seed=42,
-    device="cuda:0",
-    resume=None,
-    fp16=False,
-    evaluate_test=True,
-):
-    if transformers.__version__ != "4.57.1":
-        raise RuntimeError(
-            "This training recipe is verified against transformers==4.57.1; use its isolated environment"
-        )
-    output = files.path(output)
-    if files.exists(output) and files.list_entries(output) and resume is None:
-        raise FileExistsError(
-            "Use a new run directory or explicitly resume a checkpoint"
-        )
-    dataset_hash = fingerprint(source)
-    if resume is not None:
-        saved = files.load(output / "training_manifest.json", verbose=False)
-        if saved["dataset_sha256"] != dataset_hash:
-            raise ValueError("Resume dataset fingerprint differs from saved run")
-    files.mkdir(output)
-    config = files.load(files.path(source) / "data.yaml", verbose=False)
-    names = config["names"]
-    names = dict(names) if isinstance(names, dict) else dict(enumerate(names))
-    detector = models.load(
-        "huggingface/detr-resnet-50",
-        weights=pretrained,
-        device=device,
-        model_id2label=names,
-        model_label2id={name: cid for cid, name in names.items()},
-        model_ignore_mismatched_sizes=True,
-    )
-    processor = detector.processor
-    validation = load_split(source, "val")
-    callback = ReferenceAP(detector, validation, names)
-
-    def collate(items):
-        images, annotations = zip(*items)
-        return processor(
-            images=list(images), annotations=list(annotations), return_tensors="pt"
-        )
-
-    args = TrainingArguments(
-        output_dir=str(output),
-        num_train_epochs=epochs,
-        per_device_train_batch_size=batch,
-        per_device_eval_batch_size=batch,
-        eval_strategy="epoch",
-        save_strategy="epoch",
-        load_best_model_at_end=True,
-        metric_for_best_model="eval_map",
-        greater_is_better=True,
-        remove_unused_columns=False,
-        label_names=["labels"],
-        report_to=["tensorboard"],
-        seed=seed,
-        data_seed=seed,
-        fp16=fp16,
-        use_cpu=device == "cpu",
-        dataloader_num_workers=0,
-        save_total_limit=2,
-    )
-    manifest = {
-        "seed": seed,
-        "dataset_sha256": dataset_hash,
-        "pretrained": pretrained,
-        "transformers_version": transformers.__version__,
-        "epochs": epochs,
-        "batch": batch,
-        "evaluation_protocol": {
-            "evaluator": "pycocotools",
-            "confidence": 0.001,
-            "nms_iou": 0.5,
-            "max_detections": 100,
-            "crowd": "bbox-only/non-crowd",
-        },
-    }
-    files.save(
-        output / "training_manifest.json", manifest, overwrite=True, verbose=False
-    )
-    trainer = Trainer(
-        model=detector.model,
-        args=args,
-        train_dataset=CocoDataset(load_split(source, "train")),
-        eval_dataset=CocoDataset(validation),
-        data_collator=collate,
-        processing_class=processor,
-        callbacks=[callback],
-    )
-    callback.trainer = trainer
-    trainer.train(resume_from_checkpoint=resume)
-    trainer.save_state()
-    export = output / "export"
-    trainer.save_model(str(export))
-    processor.save_pretrained(str(export))
-    loaded = models.load("huggingface/detr-resnet-50", weights=export, device=device)
-    if evaluate_test:
-        metrics, predictions = reference_evaluate(
-            loaded, load_split(source, "test"), names
-        )
-        files.save(
-            output / "test_metrics.json",
-            {
-                "metrics": metrics,
-                "evaluation_protocol": manifest["evaluation_protocol"],
-            },
-            overwrite=True,
-            verbose=False,
-        )
-        predictions.export(output / "test_predictions", overwrite=True)
-    return reports.load(output, format="transformers", best="mAP50-95")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source")
-    parser.add_argument("output")
-    parser.add_argument("--pretrained", default="facebook/detr-resnet-50")
-    parser.add_argument("--epochs", type=int, default=2)
-    parser.add_argument("--device", default="cuda:0")
-    parser.add_argument("--batch", type=int, default=2)
-    parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--resume")
-    parser.add_argument("--fp16", action="store_true")
-    parser.add_argument("--skip-test", action="store_true")
-    args = parser.parse_args()
-    train(
-        args.source,
-        args.output,
-        pretrained=args.pretrained,
-        epochs=args.epochs,
-        device=args.device,
-        resume=args.resume,
-        batch=args.batch,
-        seed=args.seed,
-        fp16=args.fp16,
-        evaluate_test=not args.skip_test,
-    )
-
-
-if __name__ == "__main__":
-    main()
-```
+The actual collator and AP callback printed above passed local CPU component
+checks with native CocoDetection/DetrImageProcessor/COCOeval: zero-based head
+mapping, empty targets, unchanged original annotations, model-mode restoration,
+and both nonempty and empty prediction evaluation. Fixed synthetic predictions
+produced expected AP 0.5 and 0.0. This checks data/evaluator behavior, not DETR
+training accuracy. Full pinned-version Trainer train/resume and GPU were not
+re-executed; historical evidence stays in [validation](validation.md).

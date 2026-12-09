@@ -171,3 +171,148 @@ backend guide snippets have source/syntax review rather than new GPU execution.
 - Native four-framework integration smoke was migrated to registered wrappers;
   its pretrained end-to-end run was not repeated. The overview notebook received
   prose corrections only, not a newly executed notebook acceptance result.
+
+## Generic Torch trainer acceptance - 9 December 2026
+
+The public API is now `training.torch.train(model, train_loader, optimizer, ...)`.
+The existing Torch/Torchvision detection recipe builds its task-specific model,
+data, loss and full-set AP evaluator, then delegates optimization/checkpointing to
+this function. Other frameworks keep their native training entry points.
+
+Local Windows / Python 3.13 / Torch CPU evidence:
+
+- Final repository suite: 987 tests in 145.724 seconds, OK with 37 skips.
+- Trainer module: 23 tests in 7.765 seconds, OK with one CUDA skip.
+- Actual CPU classification, segmentation and custom regression optimization;
+  real random-weight Tiny YOLOv2 and Torchvision Faster R-CNN native training loss.
+- Caller-built models/optimizers, default/custom losses, nested input structures,
+  whole-loader validation, custom metrics, epoch/plateau schedulers and clipping.
+- CPU bfloat16 AMP, optional validation/TensorBoard, early stopping and failures.
+- Fresh checkpoint resume matches continuous CPU weights, momentum state, steps,
+  scheduler and Torch RNG exactly on the deterministic dropout/shuffled fixture.
+  Separate validation-loader generators are restored too.
+- Atomic publication failure and interrupted CSV recovery retain a usable completed
+  checkpoint. Explicit rollback from best resets last/history; mismatched best files
+  and unrelated run/optimizer/metadata configurations fail clearly.
+- Registered Tiny checkpoint reload preserves names/preprocessing through models.load;
+  explicit inference class-name/image-size overrides keep existing precedence.
+- Reports retain six fields, preserve custom metrics, and agree with the recorded
+  monitor/mode. Existing aggregate_runs/curves work without another schema.
+- Actual detection example CLI: train epoch 1, resume to epoch 2, run-directory
+  reload with custom names and native report reading passed. The local evidence is
+  `artifacts/generic-training/latest.json`.
+- All module API/docs/example/tutorial audits passed, including the new training API.
+- Both new training notebooks ran their recipe cells twice in clean local kernels.
+  The network dependency-installation cell was deliberately not executed; these
+  runs use the checked-out source, not newly installed Colab/GPU code.
+
+CUDA/FP16 execution was unavailable and skipped, not inferred from CPU success.
+These random/synthetic fixtures are execution evidence, not model-quality results.
+The trainer changes process RNG by design: do not run independent seeded training
+sessions concurrently in one process. Exact persistent-worker, distributed or
+cross-hardware reproducibility is outside its single-optimizer contract.
+
+### Archived example activation state
+
+The legacy `examples/training/torch_detection.py` is retained with
+`EXAMPLE_ACTIVE=False`. Its CLI exits before optional Torch imports and its
+train/main entry points do not invoke the trainer. Historical recipe execution
+above predates this deactivation. The official training.torch.train API and
+examples/training/train.py remain active.
+
+
+## Active Faster R-CNN example: direct native COCO loading
+
+The `examples.training.faster_rcnn` recipe was exercised locally on CPU using
+the synthetic YOLO fixture converted with `mode="preserve"`. Seven focused
+workflow/documentation tests passed. The native Faster R-CNN trained for one
+epoch and resumed to epoch two at size 64, with finite losses (2.00304 and
+1.90691). The tests checked xywh-to-xyxy conversion, empty background targets,
+report loading, run-directory inference reload, preserved foreground names and
+resize configuration, and managed prediction on one image. No custom Dataset
+class or datasets.load() participates in this recipe.
+
+This checks execution rather than convergence. GPU/AMP, the default size 320,
+pretrained fine-tuning, and validation mAP were not exercised in this check.
+
+
+## Training guide alignment: 13 backend groups
+
+The twelve guides alongside Torchvision were reviewed against their current
+recipe sources and native format/loader contracts. Each now identifies setup
+and data, complete source, CLI/resume, weights, reload/reports and validation
+limits. Configuration and checkpoint metadata are named dictionaries where
+applicable, not a fabricated universal native-trainer argument.
+
+The disabled combined Torch/Torchvision recipe remains disabled. The active
+`examples.training.tiny_yolov2` recipe uses direct native CocoDetection loading
+and training.torch.train, with separate model metadata. A local CPU run at
+size 64 converted the synthetic YOLO fixture, trained epoch one, resumed to
+epoch two, and reloaded the run for managed prediction. Losses were finite
+(1.67009 and 1.36265); names, image size and four completed optimizer steps
+were preserved. The corresponding Faster R-CNN integration also passed.
+
+The other native backends were not newly trained in this documentation pass.
+Code compilation, source-listing synchronization and guide-contract checks
+are separate from historical T4 evidence and do not establish convergence.
+
+The complete guide test suite passed (7 tests). After the final section
+reordering, all 3 documentation-only tests passed again. The public API audit
+passed all 16 modules with --skip-examples; unrelated backend examples were
+not executed by that audit. Both native detection integration tests passed
+separately as described above.
+
+
+## Direct native training docs and CLI correction
+
+This revision supersedes the preceding guide layout that displayed local
+examples.training train() wrappers or example CLIs as training entry points.
+Only Torch/Torchvision use training.torch.train. HF shows Trainer.train, the
+Keras family shows compile/fit, and other backends retain their own training
+APIs or upstream-provided commands. Native return values and reports.load are
+separate. No repository example/diagnostic CLI is a library training CLI.
+The explicit D-FINE dependency patch command remains a prerequisite rather
+than a training CLI.
+
+Seven guide tests passed, including Python compilation, native call checks and
+rejection of custom train() wrappers/example CLI instructions. Both direct
+Torch/Torchvision source snippets passed CPU training, full-state resume,
+report and inference reload checks at size 64. The complete Keras snippet also
+passed CPU native fit/resume with the Torch engine: optimizer iterations 2 to 4,
+two report epochs, preserved names and managed inference after run reload.
+These tests execute the source printed in docs, not its old recipe wrapper.
+The initial Keras test attempt failed because the test configuration override
+replaced the later output Path conversion; fixing the test to override only
+initial configuration assignments produced the successful native run.
+
+The all-module documentation audit passed for 16 modules with --skip-examples.
+Other native backends were source/API reviewed and syntax checked, not newly
+trained on GPU; their historical T4 evidence remains separate.
+
+
+## Native loaders, independent Keras engines and Paddle Python entry
+
+Official training snippets no longer import any examples namespace. HF now
+uses native torchvision.datasets.CocoDetection for converted COCO data and
+AutoImageProcessor/AutoModelForObjectDetection/Trainer directly. Its actual
+collator and COCOeval callback passed CPU component tests for category-ID
+remapping, unchanged annotations, empty targets, nonempty/empty predictions
+and model-mode restoration. Fixed synthetic predictions yielded AP 0.5/0.0;
+these are evaluator tests, not trained model accuracy. Full pinned HF training
+and GPU were not repeated.
+
+Keras, KerasCV, KerasHub and D-FINE provide separate self-contained Torch and
+TensorFlow cells with backend selection before import. The plain Keras cells
+both passed actual CPU native fit, resume and inference reload at size 64.
+Optimizer iterations advanced from 2 to 4 and reports retained both epochs.
+Native loss/targets/full-model state were retained; the AP callback now uses
+public Klygo metrics.map_score with explicit threshold/NMS/clip/top processing,
+rather than the old example-only reference COCO helper. This evaluator change
+is documented explicitly and is not called reference COCOeval.
+
+PaddleDetection now shows ppdet.engine.Trainer with native load_weights,
+resume_weights and train(validate=True). These match release/2.8.1 source; the
+new Python entry was compiled/API checked, not executed without the missing
+PaddleDetection environment. KerasCV/Hub/D-FINE optional native fit was not
+repeated in this revision. The public API docs audit passed all 16 modules with
+--skip-examples. Historical T4 evidence remains separate.

@@ -1,35 +1,63 @@
 # Native model training with Klygo
 
-Train using the backend's own model, loss, optimizer and trainer. Klygo loads
-its native outputs for inference and reads training logs through `reports.load`.
-There is no common Klygo Trainer, universal `fit`, or universal `train` CLI.
-Functions under `examples/training/` are executable recipes, not package APIs.
+Klygo provides one task-independent native Torch function:
+[`training.torch.train`](api/train.md). It accepts caller-built models, loaders,
+optimizer, losses and evaluators for ordinary single-optimizer training. The
+legacy Torch/Torchvision detection recipe is retained with EXAMPLE_ACTIVE=False;
+its source shows task-specific delegation but is not an active entry point. Only Torch/Torchvision use that optimization loop because they do not supply
+a complete native fit/Trainer. All other guides call the backend training API
+directly: Trainer.train(), model.fit(), model.train() or the native research loop.
+
+```python
+from klygo import training
+
+# model, loader, optimizer and criterion belong to the caller.
+report = training.torch.train(
+    model, loader, optimizer, criterion=criterion,
+    epochs=10, output="artifacts/runs/custom",
+)
+```
+
+For YOLO data, see the [active Faster R-CNN guide](torchvision.md), which uses
+conversion and native CocoDetection directly.
+
+See the [complete runnable example](../../examples/training/train.py),
+[API contract](api/train.md), [training tutorial](../../tutorials/training/Document_Training_Torch.ipynb),
+and [overview](../../tutorials/training/Document_Training_Overview.ipynb).
+`examples.training.torch_detection.train` is now an inactive archived example,
+not a second public package API or an executable training route. Training snippets use library APIs directly and do not import repository example helpers.
 
 ## Choose a complete backend guide
 
-Every guide covers data/IDs, initialization, full training code or a shared full
-implementation, native resume, CLI availability, directory layout and reload.
+Keras guides provide independent Torch and TensorFlow cells with explicit
+placement. Native dataset loaders are preferred (for example CocoDetection for
+HF); public Klygo loaders cover formats without a suitable native reader.
+
+Every guide covers setup/data, initialization, complete native training code,
+native resume, weight layout, reload/reports and explicit validation status.
+Configuration and checkpoint metadata stay in named dictionaries where needed;
+framework-native configs/processors are retained rather than hidden in a common trainer.
 Choose the guide matching the architecture actually saved in your checkpoint.
 
 | Backend | Representative models.load ID | Guide | Training entry | Report format |
 | --- | --- | --- | --- | --- |
-| Torch | `torch/tiny-yolov2-voc` | [Torch](torch.md) | Repository CLI / native loop | `torch` |
-| Torchvision | `torchvision/faster-rcnn-mobilenet-v3-large-320-fpn` | [Torchvision](torchvision.md) | Repository CLI / native losses | `torch` |
-| Hugging Face | `huggingface/detr-resnet-50` | [Hugging Face](huggingface.md) | Repository CLI / Trainer | `transformers` |
-| Ultralytics | `ultralytics/yolo11n` | [Ultralytics](ultralytics.md) | Native yolo / repository CLI | `yolo` |
-| Keras | `keras/tiny-yolov2-voc` | [Keras](keras.md) | Repository CLI / compile + fit | `keras` |
-| KerasCV | `keras-cv/yolo-v8-m-pascalvoc` | [KerasCV](keras-cv.md) | Repository family CLI / fit | `keras` |
-| KerasHub | `keras-hub/retinanet-resnet50-fpn-coco` | [KerasHub](keras-hub.md) | Repository family CLI / fit | `keras` |
+| Torch | `torch/tiny-yolov2-voc` | [Torch](torch.md) | training.torch.train() | `torch` |
+| Torchvision | `torchvision/faster-rcnn-mobilenet-v3-large-320-fpn` | [Torchvision](torchvision.md) | training.torch.train() | `torch` |
+| Hugging Face | `huggingface/detr-resnet-50` | [Hugging Face](huggingface.md) | Transformers Trainer.train() | `transformers` |
+| Ultralytics | `ultralytics/yolo11n` | [Ultralytics](ultralytics.md) | YOLO.train() / native yolo CLI | `yolo` |
+| Keras | `keras/tiny-yolov2-voc` | [Keras](keras.md) | Keras compile() + fit() | `keras` |
+| KerasCV | `keras-cv/yolo-v8-m-pascalvoc` | [KerasCV](keras-cv.md) | Native compile() + fit() | `keras` |
+| KerasHub | `keras-hub/retinanet-resnet50-fpn-coco` | [KerasHub](keras-hub.md) | Native compile() + fit() | `keras` |
 | RF-DETR | `rfdetr/nano` | [RF-DETR](rfdetr.md) | Native Python / Lightning CLI | `rfdetr` |
 | Detectron2 | `detectron2/faster-rcnn-r50-fpn` | [Detectron2](detectron2.md) | Native Python registration + Trainer | `detectron2` |
 | MMDetection | `mmdet/rtmdet-tiny` | [MMDetection](mmdetection.md) | Native Python / tools/train.py | `mmdet` |
 | SuperGradients | `super-gradients/yolo-nas-s` | [SuperGradients](super-gradients.md) | Native Python / recipe CLI | `super_gradients` |
-| TensorFlow OD | `tensorflow/ssd-mobilenet-v2-320-coco` | [TensorFlow OD](tensorflow.md) | Native Python / model_main_tf2.py | `tensorflow` |
-| PaddleDetection | `paddledetection/ppyoloe-plus-s-coco` | [PaddleDetection](paddledetection.md) | Native YAML / tools/train.py | `paddledet` |
+| TensorFlow OD | `tensorflow/ssd-mobilenet-v2-320-coco` | [TensorFlow OD](tensorflow.md) | TF OD model_lib_v2.train_loop() | `tensorflow` |
+| PaddleDetection | `paddledetection/ppyoloe-plus-s-coco` | [PaddleDetection](paddledetection.md) | Native Trainer.train() / tools/train.py | `paddledet` |
 
 [D-FINE](dfine.md) has its own target/loss/patch guide under KerasHub.
 [Dataset layouts and native conversion](data.md), [checkpoint discovery](checkpoints.md),
-[full shared recipe helpers](recipe-helpers.md), and [execution evidence](validation.md)
+[execution evidence](validation.md)
 are common references.
 
 ## End-to-end flow
@@ -82,14 +110,17 @@ that every backend selected the same metric. `reports.load()` reads logs and
 returns a dictionary regardless of the backend trainer's own return type.
 Absent AP/loss/time values remain missing instead of being inferred from weights.
 
-## CLI scope and working directory
+## Native CLI scope
 
-Repository commands use `python -m examples.training.NAME` from this checkout.
-`tools/train.py` belongs to the named upstream checkout. Commands use absolute
-paths when switching repositories. Bash environment prefixes are Linux/Colab
-syntax; PowerShell sets `$env:KERAS_BACKEND` on a preceding line.
-A CLI is listed only where it exists; native registration/configuration is still
-required. Use `--help` from the exact installed backend version.
+Only backend-provided training commands are listed as CLI: Ultralytics yolo,
+RF-DETR's installed Lightning entry, and the shipped MMDetection,
+SuperGradients and PaddleDetection training entries. Paths to native upstream
+tools belong to their matching checkout, not this repository.
+
+Torch, Torchvision, Keras, KerasCV, KerasHub and TensorFlow use the Python calls
+shown in their guides. A test/example script accepting arguments is not a
+library training CLI and is not documented as one. Detectron2 dataset
+registration and native Trainer setup are shown in Python.
 
 ## Coverage and evidence
 
@@ -103,4 +134,5 @@ Grounding DINO, Florence-2 and Locate Anything currently have inference wrappers
 but no complete task-specific training recipe in this guide. YOLO-World also needs
 its own open-vocabulary trainer/data contract, described in the Ultralytics guide;
 changing a closed-vocabulary checkpoint name is not a complete training recipe.
-No standalone training notebooks are added or claimed to have run on Colab here.
+The generic Torch training notebooks are available above; their local execution
+is separate from Colab/GPU acceptance of these backend recipes.

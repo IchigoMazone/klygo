@@ -95,6 +95,10 @@ class ValidationCheckpoint(keras.callbacks.Callback):
         self.state.update(epoch=epoch + 1)
         if improved:
             self.state.update(best=score, best_epoch=epoch + 1)
+        metadata = {
+            "names": self.names,
+            "preprocessing": {"image_size": self.state["image_size"]},
+        }
         for name in (["last", "best"] if improved else ["last"]):
             temporary = self.output / f"{name}.tmp.keras"
             target = self.output / f"{name}.keras"
@@ -102,10 +106,7 @@ class ValidationCheckpoint(keras.callbacks.Callback):
             files.move(temporary, target, overwrite=True)
             files.save(
                 str(target) + ".json",
-                {
-                    "names": self.names,
-                    "preprocessing": {"image_size": self.state["image_size"]},
-                },
+                metadata,
                 overwrite=True,
                 verbose=False,
             )

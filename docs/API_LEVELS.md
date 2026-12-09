@@ -57,6 +57,17 @@ wrapper that merely renames it. Do not add calls just to increase module coverag
 | Select diverse samples | `mining.select(method="diversity")` | Recreate supported cluster representative selection |
 | Evaluate detections | `metrics.evaluate()` or a suitable direct metric | Recreate matching and TP/FP/FN aggregation |
 | Export a supported detection dataset | `Detections.export()` | Manually write images, labels and `data.yaml` |
+| Read/write files, JSON, YAML, TOML, or archives | `files.load()`, `files.save()`, `archive.extract()` | Calling `json`, `yaml`, `pathlib`, `shutil`, or `zipfile` directly |
+| Load images or videos | `media.load()` | Direct `cv2.VideoCapture` or manual frame-decoding loops |
+| Run compatibility or representative benchmarks | `models.benchmark(...)` with minimal overrides | Redundantly restating default flags (`preset`, `raw`, `native`, `stream`, `packed`, `seed`) or building custom loops |
+
+## Mandatory Klygo-native rule
+
+Always use Klygo's native public APIs rather than duplicating them with standard-library
+or third-party libraries (`pathlib`, `os.path`, `shutil`, `json`, `zipfile`, `cv2`,
+`PIL.Image.open`, or raw backend loaders/NMS) outside explicit low-level adapter or
+raw-reference boundaries. Omit optional arguments whose values already match Klygo's
+documented defaults so application and benchmark scripts stay concise.
 
 These are semantic choices, not mechanically interchangeable snippets. Check the
 requested layout, label behavior, selection semantics, device and data contract

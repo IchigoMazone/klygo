@@ -9,7 +9,7 @@ Public Modules (15 packages + Config):
     - ``metrics``        : Composable object-detection evaluation metrics.
     - ``mining``         : Dataset analysis, deduplication, clustering, and balancing.
     - ``models``         : Multi-backend model wrappers (Ultralytics, HF, Torchvision, Keras).
-    - ``outputs``        : Standardized detection containers (``Box``, ``Detection``, ``Detections``, ``DetectionGroup``).
+    - ``training``       : Optional native single-optimizer Torch training.
     - ``postprocessing`` : Composable NMS, thresholding, clipping, and IoU helpers.
     - ``preprocessing``  : Lazy image transforms, quality metrics, and coordinate trace restoration.
     - ``utils``          : Mapping helpers, binary size formatting, table rendering, and ``ProgressBar``.
@@ -38,7 +38,7 @@ from .config import Config
 __version__ = "2.1.2"
 __author__ = "IchigoMazone"
 
-_LAZY_MODULES = {"models"}
+_LAZY_MODULES = {"models", "training"}
 
 
 def __getattr__(name: str):
@@ -62,6 +62,7 @@ __all__ = [
     "metrics",
     "mining",
     "models",
+    "training",
     "postprocessing",
     "preprocessing",
     "reports",

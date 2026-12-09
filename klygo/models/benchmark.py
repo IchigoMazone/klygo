@@ -364,6 +364,10 @@ def benchmark(
     dtype=_UNSET,
     device_map=_UNSET,
     allow_remote_code=_UNSET,
+    raw=_UNSET,
+    native=_UNSET,
+    stream=_UNSET,
+    packed=_UNSET,
     timeout=_UNSET,
     verbose=_UNSET,
     max_log_lines=_UNSET,
@@ -494,9 +498,54 @@ def benchmark(
 
     _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
     _validate_output_saving(save_outputs, preset, modules, save)
-    seeds = _seeds(seed)
     if preset not in (None, "compatibility", "representative"):
         raise ValueError("Supported presets are None, compatibility and representative")
+    compat_flags = {}
+    if preset == "compatibility":
+        raw = True if raw is _UNSET else raw
+        native = True if native is _UNSET else native
+        stream = True if stream is _UNSET else stream
+        packed = True if packed is _UNSET else packed
+        for flag_name, flag_val in (
+            ("raw", raw),
+            ("native", native),
+            ("stream", stream),
+            ("packed", packed),
+        ):
+            validators.validate_type(flag_val, bool, flag_name)
+        compat_flags = {
+            "raw": raw,
+            "native": native,
+            "stream": stream,
+            "packed": packed,
+        }
+        if isinstance(seed, (list, tuple)):
+            raise ValueError("Compatibility requires a single integer seed, not a sequence")
+        validators.validate_type(seed, int, "seed")
+        if isinstance(seed, bool) or not 0 <= seed < 2**32:
+            raise ValueError("seed must be an integer between 0 and 2**32-1")
+        for rt_key, rt_val in (
+            ("device", device),
+            ("dtype", dtype),
+            ("device_map", device_map),
+        ):
+            if isinstance(rt_val, (list, tuple)):
+                raise ValueError(
+                    f"Compatibility accepts a single {rt_key} configuration, not a sequence"
+                )
+    else:
+        if raw is not _UNSET or native is not _UNSET or packed is not _UNSET:
+            raise ValueError(
+                "raw, native, and packed coverage flags require preset='compatibility'"
+            )
+        if stream is not _UNSET:
+            if preset == "representative":
+                kwargs = dict(kwargs, stream=stream)
+            else:
+                raise ValueError(
+                    "stream requires preset='compatibility' or preset='representative'"
+                )
+    seeds = _seeds(seed)
     validators.validate_type(timeout, (int, float), "timeout")
     if isinstance(timeout, bool) or not 0 < timeout < float("inf"):
         raise ValueError("timeout must be a finite positive number")
@@ -536,6 +585,20 @@ def benchmark(
     loading = {} if load_options is None else dict(load_options)
     if set(loading) - set(names):
         raise ValueError("load_options keys must identify selected models")
+    if preset == "compatibility":
+        for model_name, model_load in loading.items():
+            if isinstance(model_load, Mapping):
+                group_cfg = model_load.get("model", {})
+                for rt_key in ("device", "dtype", "device_map"):
+                    for candidate in (
+                        model_load.get(rt_key),
+                        model_load.get(f"model_{rt_key}"),
+                        group_cfg.get(rt_key) if isinstance(group_cfg, Mapping) else None,
+                    ):
+                        if isinstance(candidate, (list, tuple)):
+                            raise ValueError(
+                                f"Compatibility accepts a single {rt_key} configuration in load_options[{model_name!r}], not a sequence"
+                            )
     common = dict(device=device, dtype=dtype, device_map=device_map)
     for key, value in common.items():
         _choices(value, key)
@@ -565,7 +628,12 @@ def benchmark(
     if preset == "compatibility":
         options.update(video_source=video_source, modules=modules)
         _validate_compatibility(
-            options.get("iterations"), options.get("warmup"), seeds[0], modules, options
+            options.get("iterations"),
+            options.get("warmup"),
+            seeds[0],
+            modules,
+            options,
+            **compat_flags,
         )
     elif preset == "representative":
         from ._benchmark_performance import validate
@@ -603,9 +671,22 @@ def benchmark(
         _images(source)
         _video(video_source)
     manifest = {
-        "inference_contract": "raw-forward-native-media-v1",
+        "inference_contract": (
+            "raw-forward-native-media-l1-v2"
+            if preset == "compatibility"
+            else "raw-forward-native-media-v1"
+        ),
         "concurrency_contract": "instance-isolated-v1",
         "seed_policy": "apply only in isolated worker processes",
+        **(
+            {
+                "compatibility_contract": "l1-rnsp-v2",
+                "runtime_policy": "single-runtime-per-model-v1",
+                "compatibility_flags": compat_flags,
+            }
+            if preset == "compatibility"
+            else {}
+        ),
         "models": _plain(names, content=True),
         "loading": _plain(loading, content=True),
         "seeds": seeds,
@@ -680,6 +761,8 @@ def benchmark(
                 )
                 if preset is not None:
                     call_options.update(save=folder, resume=resume, verbose=False)
+                if preset == "compatibility":
+                    call_options.update(compat_flags)
                 record = {
                     "id": job_id,
                     "model_id": name,

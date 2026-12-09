@@ -1,6 +1,8 @@
-# Repository recipe helpers
+# Archived repository recipe helpers
 
-Return to the [training index](README.md). These are local example utilities,
+Return to the [training index](README.md). Current training guides use public
+or native data/metric APIs directly and do not import these helpers.
+The code below is retained as historical diagnostic context. These are local utilities,
 not exported Klygo training APIs. The shared helper loads splits using public
 `datasets.load`, fingerprints input files, and evaluates through pycocotools.
 It is shown once to keep full training listings traceable without duplicated

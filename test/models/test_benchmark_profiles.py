@@ -28,6 +28,9 @@ class RuntimeDetector(fixtures.BenchmarkDetector):
         report = super().benchmark(*args, **kwargs)
         report["worker_pid"] = os.getpid()
         report["parameter_dtype"] = str(next(self.model.parameters()).dtype)
+        report["weights_sha256"] = [
+            float(p.detach().sum().item()) for p in self.model.parameters()
+        ]
         return report
 
     def forward(self, images, **kwargs):
@@ -43,13 +46,15 @@ class TestRuntimeProfiles(unittest.TestCase):
     setUp = fixtures.TestBenchmark.setUp
 
     def suite(self, **kwargs):
-        return models.benchmark(
-            ["candidate"],
+        kwargs.setdefault("preset", None)
+        call_kwargs = dict(
             source=self.images,
-            video_source=self.video,
             verbose=False,
             **kwargs,
         )
+        if kwargs["preset"] == "compatibility":
+            call_kwargs["video_source"] = self.video
+        return models.benchmark(["candidate"], **call_kwargs)
 
     def test_cartesian_devices_and_dtypes_plus_independent_maps(self):
         with patch.object(
@@ -157,8 +162,8 @@ class TestRuntimeProfiles(unittest.TestCase):
     def test_borrowed_models_reject_runtime_changes(self):
         for kwargs in (
             {"device": "cpu"},
-            {"dtype": ["float32"]},
-            {"device_map": [None]},
+            {"dtype": ["float32"], "preset": None},
+            {"device_map": [None], "preset": None},
         ):
             with (
                 self.subTest(kwargs=kwargs),
@@ -190,10 +195,16 @@ class TestRuntimeProfiles(unittest.TestCase):
 
     def test_profile_save_directories_are_distinct(self):
         with tempfile.TemporaryDirectory() as root:
-            with patch.object(
-                orchestrator, "_isolated", return_value={"status": "PASS"}
-            ) as run:
-                self.suite(dtype=["float32", "float16"], save=root)
+            with (
+                patch(
+                    "klygo.models._benchmark_data.worker_data",
+                    return_value=(self.images, None, None),
+                ),
+                patch.object(
+                    orchestrator, "_isolated", return_value={"status": "PASS"}
+                ) as run,
+            ):
+                self.suite(preset="representative", dtype=["float32", "float16"], save=root)
             folders = [str(call.args[2]["save"]) for call in run.call_args_list]
             self.assertEqual(len(set(folders)), 2)
 
@@ -291,8 +302,7 @@ class TestInstanceRuntimeProfiles(unittest.TestCase):
         ) as run:
             report = self.model.benchmark(
                 self.images,
-                preset="compatibility",
-                video_source=self.video,
+                preset=None,
                 device=["cpu"],
                 dtype=["float32", "float16"],
                 device_map=[None],
@@ -315,7 +325,7 @@ class TestInstanceRuntimeProfiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             options = dict(
                 source=self.images,
-                video_source=self.video,
+                preset=None,
                 dtype=["float32", "float64"],
                 save=root,
                 verbose=False,
@@ -336,8 +346,7 @@ class TestInstanceRuntimeProfiles(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "empty"):
                 self.model.benchmark(
                     self.images,
-                    preset="compatibility",
-                    video_source=self.video,
+                    preset=None,
                     dtype=[],
                 )
             plain = models.Detector()
@@ -392,7 +401,7 @@ class TestInstanceRuntimeProfiles(unittest.TestCase):
                 preset="compatibility",
                 video_source=self.video,
                 modules=["modes"],
-                dtype=["float32"],
+                dtype="float32",
                 save=root,
                 verbose=False,
                 timeout=30,
@@ -403,4 +412,4 @@ class TestInstanceRuntimeProfiles(unittest.TestCase):
                 resumed = self.model.benchmark(resume=True, **options)
                 run.assert_not_called()
             self.assertEqual(first["cases"], resumed["cases"])
-            self.assertEqual(first["cases"][0]["report"]["counts"]["EXPECTED_ERROR"], 3)
+            self.assertEqual(first["cases"][0]["report"]["counts"]["EXPECTED_ERROR"], 10)

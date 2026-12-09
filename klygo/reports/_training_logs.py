@@ -178,7 +178,11 @@ def normalize(raw_rows, config, format, best, mode):
     keys = sorted(set().union(*(row.keys() for row in rows)))
     history = {key: [row.get(key) for row in rows] for key in keys}
     chosen = best
-    if best == "auto":
+    if best == "auto" and format == "torch" and config.get("trainer") == "klygo.training.torch":
+        chosen = config.get("monitor") or "last"
+        if mode == "auto":
+            mode = config.get("mode") or "auto"
+    if chosen == "auto":
         chosen = next((key for key in ("mAP50-95", "mAP50") if any(finite(row.get(key)) for row in rows)), "last")
     if chosen == "last":
         selected = rows[-1]

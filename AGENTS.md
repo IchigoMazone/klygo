@@ -4,7 +4,7 @@ This document provides authoritative architectural context, API conventions, dog
 
 ---
 
-## 1. Architecture & 13 Public Modules
+## 1. Architecture and Public Modules
 
 Klygo is a modular, composable Python toolkit (`Python >= 3.10`) organized into four cooperative layers across **13 public modules**:
 
@@ -29,6 +29,7 @@ Klygo is a modular, composable Python toolkit (`Python >= 3.10`) organized into 
 | `mining` | `from klygo import mining` | Analyze, deduplicate, cluster, select, balance, and compare object-detection datasets at image level | [`docs/mining/README.md`](docs/mining/README.md) |
 | `media` | `from klygo import media` | Lazy image (`LazyImage`) and unified indexed/streaming frames (`MediaFrames`), frame iteration, and PIL/NumPy/Tensor conversion | [`docs/media/README.md`](docs/media/README.md) |
 | `preprocessing` | `from klygo import preprocessing as p` | 137 lazy transforms, image quality metrics/predicates, and automatic coordinate restoration (`trace`) | [`docs/preprocessing/README.md`](docs/preprocessing/README.md) |
+| `training` | `from klygo import training` | One native Torch train function accepting caller models, loaders, losses and optimizer | [`docs/training/api/train.md`](docs/training/api/train.md) |
 | `models` | `from klygo import models` | 3-tier model wrappers (`BaseModel`, `Detector`), schema builders (`metadata`, `flags`, `priority`, `details`, `configure`), and `load` | [`docs/models/README.md`](docs/models/README.md) |
 | `outputs` | `from klygo.models.detection import results as outputs` | Standardized detection containers (`Box`, `Detection`, `Detections`) and `build_detections` | [`docs/outputs/README.md`](docs/outputs/README.md) |
 | `postprocessing` | `from klygo import postprocessing as post` | Composable and direct box operations (`nms`/`suppress`, `threshold`/`filter_score`, `clip`/`clip_boxes`, `box_iou`, `top`) | [`docs/postprocessing/README.md`](docs/postprocessing/README.md) |
@@ -95,8 +96,8 @@ from klygo.models.detection import results as outputs
 ```
 Never import private internal helpers (`_helper`) in user-facing examples, tutorials, or workflows.
 
-### Rule 2: Mandatory Cross-Module Dogfooding (No Raw `pathlib` / `os.path` / `shutil` / `json` / `zipfile`)
-Inside Klygo modules, examples (`examples/`), tutorials (`tutorials/`), and integration workflows, **always use Klygo's own public APIs** instead of standard-library or third-party equivalents:
+### Rule 2: Mandatory Cross-Module Dogfooding & Klygo-Native First (No Redundant Stdlib / Third-Party Libraries)
+Inside Klygo modules, examples (`examples/`), tutorials (`tutorials/`), benchmark runners, and integration workflows, **always use Klygo's own native public APIs** instead of standard-library or third-party equivalents, and rely on Klygo's built-in defaults instead of restating redundant parameters:
 
 | Instead of... | Always use Klygo API |
 | :--- | :--- |
@@ -109,6 +110,9 @@ Inside Klygo modules, examples (`examples/`), tutorials (`tutorials/`), and inte
 | `json.load` / `yaml.safe_load` / `toml.load` / `Path.read_text` | `files.load(path, verbose=False)` (supports 14 formats automatically) |
 | `json.dump` / `yaml.dump` / `Path.write_text` | `files.save(path, data, overwrite=True, verbose=False)` |
 | `zipfile.ZipFile` / `tarfile.open` | `archive.compress(...)`, `archive.extract(...)`, `archive.list_files(...)` |
+| `PIL.Image.open` / `cv2.imread` / `cv2.VideoCapture` | `media.load(source)` / `media.to_pil(...)` |
+| Direct `YOLO(...)` / `AutoModel.from_pretrained(...)` / raw NMS | `models.load(...)`, `detector.predict(...)`, `postprocessing.*` |
+| `models.benchmark(..., preset="compatibility", raw=True, native=True, stream=True, packed=True, seed=42)` | `models.benchmark(...)` (omit parameters that match Klygo defaults) |
 | `{k: v for k, v in d.items() if k not in keys}` | `utils.exclude_keys(d, keys)` |
 | `{v: k for k, v in d.items()}` | `utils.invert(d)` |
 | `if not isinstance(x, T): raise TypeError(...)` | `validators.validate_type(x, T, "param_name")` |
@@ -290,8 +294,21 @@ Native uses the base media/batching pipeline; Managed builds Detections.
 Each inference thread owns its instance; each instance has one active session.
 Follow [the ownership contract](docs/models/thread-safety.md).
 
-Training uses native backend trainers, not a common Klygo Trainer. Use the
+Torch has the single public function training.torch.train for caller-owned models, loaders and one optimizer. Other frameworks use native trainers; no common Trainer class exists. Use the
 [per-backend training guides](docs/training/README.md), full example sources,
 checkpoint directory layouts and explicit CLI boundaries. Preserve native
 optimizer checkpoints for resume and native inference exports for models.load.
 Do not treat diagnostics or historical smoke results as all-model acceptance.
+
+Training guides must call backend-native training APIs directly. Only Torch and
+Torchvision use training.torch.train because they have no complete native trainer.
+Do not import an examples.training train() wrapper in official training docs.
+Document CLI only for an upstream-provided training command, never for an example
+or diagnostic script's argument parser. Preserve native return values; read
+normalized reports separately from the resulting logs.
+
+Training docs must not import any examples namespace. Prefer existing native
+data loaders (such as torchvision.datasets.CocoDetection for HF COCO inputs)
+or public Klygo dataset/metric APIs rather than copying example helpers.
+Keras Torch and TensorFlow workflows belong in separate executable cells,
+with engine selection before import and explicit native device placement.

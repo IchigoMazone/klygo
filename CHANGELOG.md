@@ -17,3 +17,6 @@
   checkpoint layouts, native CLI boundaries and synchronized recipe sources.
 - Standardize HF final exports as `export/` and expose existing training recipe
   batch/size/seed/worker controls through their CLIs.
+- Add lazy `training.torch.train` for caller-owned Torch models/loaders, custom
+  steps, native optimizer/AMP/scheduler resume and monitor-consistent reports.
+- Delegate the existing Torch detection recipe to the generic trainer.
