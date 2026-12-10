@@ -38,7 +38,7 @@ from .config import Config
 __version__ = "2.1.2"
 __author__ = "IchigoMazone"
 
-_LAZY_MODULES = {"models", "training"}
+_LAZY_MODULES = {"environments", "models", "training"}
 
 
 def __getattr__(name: str):
@@ -57,6 +57,7 @@ __all__ = [
     "archive",
     "config",
     "datasets",
+    "environments",
     "files",
     "media",
     "metrics",

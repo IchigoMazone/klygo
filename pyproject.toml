@@ -49,6 +49,7 @@ dependencies = [
     "tqdm>=4.66",
     "matplotlib>=3.5",
     "rich>=13.0",
+    "tomli>=2.0; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
@@ -120,6 +121,9 @@ rarfile = [
     "rarfile",
 ]
 
+[project.scripts]
+klygo = "klygo.environments._cli:main"
+
 [project.urls]
 Homepage = "https://github.com/IchigoMazone/klygo"
 Source = "https://github.com/IchigoMazone/klygo"
@@ -135,4 +139,4 @@ exclude = ["artifacts*", "benchmarks*", "data*", "docs*", "examples*", "test*", 
 namespaces = false
 
 [tool.setuptools.package-data]
-klygo = ["models/*.json"]
+klygo = ["models/*.json", "environments/*.toml"]
