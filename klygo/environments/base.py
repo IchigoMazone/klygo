@@ -83,6 +83,9 @@ class Environment:
     def environ(self) -> dict[str, str]:
         """Complete child-process environment mapping without mutating parent os.environ."""
         merged = dict(os.environ)
+        # Strip notebook-only matplotlib inline backend unless explicitly set on this env.
+        if merged.get("MPLBACKEND", "").startswith("module://"):
+            merged.pop("MPLBACKEND", None)
         merged.update(resource_env_vars(self._root))
         merged.update(self._activation_environ())
         merged.update(self.variables)

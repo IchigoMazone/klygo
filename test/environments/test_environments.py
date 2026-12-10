@@ -111,6 +111,8 @@ class TestEnvironmentsLifecycle(unittest.TestCase):
         sys_env = environments.current()
         self.assertEqual(sys_env.type, "system")
         self.assertTrue(sys_env.python.exists())
+        with patch.dict("os.environ", {"MPLBACKEND": "module://matplotlib_inline.backend_inline"}):
+            self.assertNotIn("MPLBACKEND", sys_env.environ)
         with self.assertRaises(SecurityError):
             sys_env.install(["numpy"])
         with self.assertRaises(ValueError):
