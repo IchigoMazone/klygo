@@ -262,7 +262,14 @@ class TFDetectionTransform:
         for image in images:
             pixels = np.asarray(image.convert("RGB")) if hasattr(image, "convert") else image
             tensor = tf.convert_to_tensor(pixels)
-            tensors.append(self.processor(tensor) if self.processor is not None else tensor)
+            out = self.processor(tensor) if self.processor is not None else tensor
+            if not isinstance(out, tf.Tensor):
+                if hasattr(out, "detach"):
+                    out = out.detach()
+                if hasattr(out, "cpu"):
+                    out = out.cpu()
+                out = tf.convert_to_tensor(np.asarray(out))
+            tensors.append(out)
         return tf.stack(tensors)
 
 

@@ -276,12 +276,12 @@ class TestBenchmarkMedia(unittest.TestCase):
             files.mkdir(folder)
             for i in range(4):
                 self.images[i].save(folder / f"sample_{i}.jpg")
-            video = files.path(root) / "clip_10f.mp4"
+            video = files.path(root) / "clip_10f.avi"
             writer = cv2.VideoWriter(
-                str(video), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (32, 24)
+                str(video), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (64, 48)
             )
             for i in range(10):
-                writer.write(np.full((24, 32, 3), i * 20, dtype=np.uint8))
+                writer.write(np.full((48, 64, 3), i * 20, dtype=np.uint8))
             writer.release()
             report = self.model.benchmark(
                 source=folder,

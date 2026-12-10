@@ -184,6 +184,7 @@ class TestTorchTraining(unittest.TestCase):
             torch.optim.SGD(model.parameters(), lr=0.1),
             train_step=step,
             epochs=2,
+            device="cpu",
             output=self.root / "nested",
             verbose=False,
         )
@@ -211,6 +212,7 @@ class TestTorchTraining(unittest.TestCase):
             epochs=5,
             patience=1,
             monitor="accuracy",
+            device="cpu",
             output=self.root / "metrics",
             verbose=False,
         )

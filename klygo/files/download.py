@@ -278,10 +278,13 @@ def download(
         raise ValueError("Source file does not match expected_sha256")
 
     try:
+        from IPython import get_ipython
         from google.colab import files as colab_files
 
-        colab_files.download(str(source_path))
-        return
+        ip = get_ipython()
+        if getattr(ip, "kernel", None) is not None:
+            colab_files.download(str(source_path))
+            return
     except ImportError:
         pass
 
