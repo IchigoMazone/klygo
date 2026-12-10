@@ -330,6 +330,99 @@ class TestL1Compatibility(unittest.TestCase):
                     verbose=False,
                 )
 
+    def test_yolo_world_default_vocabulary_avoids_repeated_set_classes_in_l1(self):
+        from klygo.models.detection.hooks import TextPrompt
+
+        class FakeYOLOWorldBackend:
+            def __init__(self):
+                self.names = {0: "person", 1: "car", 2: "dog"}
+                self.set_classes_calls = []
+
+            def set_classes(self, classes):
+                self.set_classes_calls.append(list(classes))
+                self.names = {i: c for i, c in enumerate(classes)}
+
+        class FakeYOLOWorldDetect(models.Detector):
+            def __init__(self):
+                super().__init__(
+                    metadata={
+                        "model_id": "fake-yolo-world",
+                        "flags": {"model": False, "post": True},
+                        "model": {"default_classes": ["person", "car", "dog"]},
+                        "post": {"threshold": 0.25},
+                        "priority": {"post": ["threshold"]},
+                    },
+                    backend="Ultralytics",
+                )
+                self.model = FakeYOLOWorldBackend()
+                self.prompt_hook = TextPrompt(allow_none=True)
+
+            def forward(self, images, prompt=None, native=False, **kwargs):
+                names, classes = self.prompt_hook.prepare(
+                    prompt, names=dict(enumerate(self.metadata["model"]["default_classes"]))
+                )
+                if list(self.model.names.values()) != classes:
+                    self.model.set_classes(classes)
+                records = [
+                    {"boxes": [[1, 2, 4, 5]], "scores": [0.9], "labels": [names[0]], "class_ids": [0]}
+                    for _ in images
+                ]
+                return records if native else outputs.build_detections(images, records, names=names)
+
+        det = FakeYOLOWorldDetect()
+        report = det.benchmark(
+            self.images,
+            video_source=self.video,
+            preset="compatibility",
+            modules=["modes", "outputs", "prompts"],
+            verbose=False,
+        )
+        self.assertTrue(report["passed"], report["cases"])
+        # set_classes is only exercised in prompts/* (not repeated on every modes/outputs case)
+        self.assertLessEqual(len(det.model.set_classes_calls), 8)
+
+    def test_device_map_auto_evaluates_actual_placement_when_hf_device_map_absent(self):
+        import torch
+
+        class FakeMappedDetector(models.Detector):
+            _supports_device_map = True
+
+            def __init__(self, metadata=None, **kwargs):
+                super().__init__(
+                    metadata=metadata
+                    or {
+                        "model_id": "fake-florence-mapped",
+                        "flags": {"model": False, "post": True},
+                        "model": {"device_map": None, "device": "cpu"},
+                        "post": {},
+                    },
+                    backend="Hugging Face",
+                )
+                self.model = torch.nn.Linear(2, 2)
+
+            def forward(self, images, prompt=None, native=False, **kwargs):
+                records = [
+                    {"boxes": [[1, 2, 4, 5]], "scores": [0.9], "labels": ["object"], "class_ids": [0]}
+                    for _ in images
+                ]
+                return records if native else outputs.build_detections(images, records)
+
+        det = FakeMappedDetector()
+        with patch("klygo.models.load", return_value=FakeMappedDetector()):
+            report = det.benchmark(
+                self.images,
+                video_source=self.video,
+                preset="compatibility",
+                modules=["device_map"],
+                verbose=False,
+            )
+        self.assertTrue(report["passed"], report["cases"])
+        dm_case = report["cases"][0]
+        self.assertEqual(dm_case["id"], "device_map/auto")
+        self.assertEqual(dm_case["status"], "PASS")
+        self.assertEqual(dm_case["details"]["actual_devices"], ["cpu"])
+        self.assertIsNone(dm_case["details"]["hf_device_map"])
+
 
 if __name__ == "__main__":
     unittest.main()

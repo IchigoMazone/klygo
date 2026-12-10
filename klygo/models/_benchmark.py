@@ -1126,14 +1126,23 @@ def _cases(
                     sink("device_map/auto: loading model")
                 mapped = models.load(metadata)
             placement = getattr(mapped.model, "hf_device_map", None)
-            if not placement:
+            params = getattr(mapped.model, "parameters", None)
+            actual_devices = (
+                sorted({str(p.device) for p in params()}) if callable(params) else []
+            )
+            if "meta" in actual_devices:
                 raise AssertionError(
-                    "Loader did not expose the requested hf_device_map"
+                    "Model retained unmaterialized 'meta' parameters after device_map"
+                )
+            if not placement and not actual_devices:
+                raise AssertionError(
+                    "Loader did not expose hf_device_map or placed model parameters"
                 )
             if sink is not None:
                 sink("device_map/auto: loaded, predicting")
             outcome = _consume(mapped, images[:1], 1, **options)
             outcome["hf_device_map"] = placement
+            outcome["actual_devices"] = actual_devices
             return outcome
         finally:
             if mapped is not None and mapped is not model:
@@ -1281,7 +1290,10 @@ def compatibility(
         raise ValueError("resume requires a save directory")
     options = dict(options)
     if "prompt" not in options and model.predict_config.get("prompt") is None:
-        if "GroundingDino" in model.class_name or "YOLOWorld" in model.class_name:
+        if "GroundingDino" in model.class_name or (
+            "YOLOWorld" in model.class_name
+            and not model.metadata.get("model", {}).get("default_classes")
+        ):
             options["prompt"] = ["person", "car"]
         elif "LocateAnything" in model.class_name:
             options["prompt"] = ["person"]

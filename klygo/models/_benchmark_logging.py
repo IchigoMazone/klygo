@@ -80,6 +80,11 @@ _NOISY_PREFIXES = (
 
 _CASE_DESCRIPTIONS = {
     "loading/info": "verify model metadata, schema flags, and info() contract",
+    "modes/raw_model_stream_off": "verify raw mode with backend model_stream=False",
+    "modes/raw_model_stream_on": "verify raw mode with backend model_stream=True",
+    "modes/native_model_stream_rejected": "verify non-raw mode rejects model_stream=True",
+    "modes/raw_execution_locks": "verify raw mode rejects Klygo execution controls",
+    "batching/incomplete_final_batch": "verify batching handles incomplete final batch",
     "outputs/images_16": "predict image batch into standard Detections frames",
     "outputs/video_32": "stream video frames into ordered Detections frames",
     "outputs/packed_parity": "compare packed=True vs materialized Detections parity",
@@ -157,6 +162,10 @@ def _colorize_line(line):
 def _describe_case(subject):
     if subject in _CASE_DESCRIPTIONS:
         return _CASE_DESCRIPTIONS[subject]
+    if re.match(r"^modes/r[01]n[01]s[01]p[01]$", subject):
+        return (
+            f"run mode raw={subject[7]}, native={subject[9]}, stream={subject[11]}, packed={subject[13]}"
+        )
     if re.match(r"^modes/n[01]s[01]p[01]$", subject):
         return (
             f"run mode native={subject[7]}, stream={subject[9]}, packed={subject[11]}"
@@ -538,6 +547,8 @@ class _Progress:
             self.thread.join(timeout=2)
         with self.lock:
             self._flush_pending_bar()
+            if self._log_file is not None:
+                self._log_file.flush()
         self._render()
         if (
             self.enabled
