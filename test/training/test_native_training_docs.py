@@ -150,7 +150,7 @@ with tempfile.TemporaryDirectory() as temporary:
 """
         for engine in engines:
             with self.subTest(engine=engine):
-                environment = dict(os.environ, KERAS_BACKEND=engine)
+                environment = dict(os.environ, KERAS_BACKEND=engine, CUDA_VISIBLE_DEVICES="")
                 result = subprocess.run(
                     [sys.executable, "-c", script, engine],
                     cwd=ROOT,

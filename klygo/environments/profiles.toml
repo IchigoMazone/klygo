@@ -1,0 +1,101 @@
+# Official Klygo environment profiles mapped to verified registry backends.
+# Python versions are baseline minimums (>=3.10) unless pinned by upstream constraints.
+
+[profiles.ultralytics]
+python = "3.11"
+python_locked = false
+dependencies = ["ultralytics"]
+backend = "Ultralytics"
+
+[profiles.torch]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "torchvision>=0.22,<1.0"]
+backend = "PyTorch"
+
+[profiles.torchvision]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "torchvision>=0.22,<1.0"]
+backend = "Torchvision"
+
+[profiles.transformers]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "transformers>=4.50,<6.0", "timm>=1.0.11"]
+backend = "Hugging Face"
+
+[profiles.florence2]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "transformers>=4.56,<6.0"]
+backend = "Hugging Face"
+
+[profiles.locate-anything]
+python = "3.11.8"
+python_locked = true
+dependencies = [
+    "torch>=2.7,<3.0",
+    "transformers==4.57.1",
+    "accelerate>=1.5.2",
+    "torchvision>=0.22,<1.0",
+    "peft",
+    "decord==0.6.0",
+    "lmdb>=1.7.5",
+    "timm>=1.0.11",
+]
+backend = "Hugging Face"
+
+[profiles.keras]
+python = "3.11"
+python_locked = false
+dependencies = ["keras>=3.8,<4.0", "torch>=2.7,<3.0"]
+backend = "Keras"
+
+[profiles.keras-hub]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "keras-hub"]
+backend = "Keras"
+
+[profiles.keras-cv]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "keras-cv>=0.9,<0.10"]
+backend = "Keras"
+
+[profiles.rfdetr]
+python = "3.11"
+python_locked = false
+dependencies = ["rfdetr"]
+backend = "RF-DETR"
+
+[profiles.tensorflow]
+python = "3.11"
+python_locked = false
+dependencies = ["tensorflow"]
+backend = "TensorFlow"
+
+[profiles.paddle]
+python = "3.11"
+python_locked = false
+dependencies = ["paddlepaddle"]
+backend = "PaddleDetection"
+
+[profiles.detectron2]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "detectron2"]
+backend = "Detectron2"
+
+[profiles.mmdet]
+python = "3.11"
+python_locked = false
+dependencies = ["torch>=2.7,<3.0", "mmdet", "mmcv", "mmengine"]
+backend = "MMDetection"
+
+[profiles.super-gradients]
+python = "3.11"
+python_locked = false
+dependencies = ["super-gradients"]
+backend = "SuperGradients"

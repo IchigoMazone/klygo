@@ -209,10 +209,14 @@ class TestRuntimeProfiles(unittest.TestCase):
             self.assertEqual(len(set(folders)), 2)
 
     def test_unsupported_device_map_is_reported_before_load(self):
-        with patch("klygo.models.load") as load:
-            result = orchestrator._run(
-                "ultralytics/yolov8n", {"model": {"device_map": "auto"}}, {}, False
-            )
+        from types import SimpleNamespace
+
+        wrapper = SimpleNamespace(_supports_device_map=False)
+        with patch("klygo.models.load._resolve_class", return_value=wrapper):
+            with patch("klygo.models.load") as load:
+                result = orchestrator._run(
+                    "ultralytics/yolov8n", {"model": {"device_map": "auto"}}, {}, False
+                )
         self.assertEqual(result["status"], "UNSUPPORTED")
         load.assert_not_called()
 
