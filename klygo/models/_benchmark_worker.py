@@ -8,6 +8,7 @@ from klygo import files
 from ._benchmark import _environment, _ISOLATED_WORKER
 from ._benchmark_logging import _Progress, _capture, _event_sink
 from ._benchmark_subprocess import _PROTOCOL
+from ._benchmark_vram import PLACEMENT_FILE
 from .benchmark import _run
 
 
@@ -51,6 +52,7 @@ def main(arguments):
             outcome = _run(
                 source, request["loading"], request["options"], request["allow_remote_code"],
                 validate_profile=True,
+                placement_path=files.path(result_path).parent / PLACEMENT_FILE if request.get('vram') else None,
             )
         files.save(
             result_path, {"protocol": _PROTOCOL, "id": request["id"], "outcome": outcome},

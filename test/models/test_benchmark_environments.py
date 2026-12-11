@@ -35,7 +35,7 @@ class TestExternalBenchmark(unittest.TestCase):
         cls.root = files.path(temporary.name)
         source_root = str(files.path(__file__).resolve().parents[2])
         cls.targets = []
-        for name in ("first", "second"):
+        for name in ("first", "second", "third"):
             prefix = cls.root / f"{name} français"
             builder = venv.EnvBuilder(system_site_packages=True, with_pip=False)
             builder.create(str(prefix))
@@ -65,7 +65,7 @@ class TestExternalBenchmark(unittest.TestCase):
         return metadata
 
     def test_exact_interpreter_activation_lease_and_resume(self):
-        first, second = self.targets
+        first, second = self.targets[:2]
         target = environments.register("resume-profile", first.path, root=self.root / "registry")
         target.set("KLYGO_TEST_JOB", "first")
         metadata = self.metadata(target.name)
@@ -111,7 +111,7 @@ class TestExternalBenchmark(unittest.TestCase):
         self.assertFalse(files.exists(kwargs["save"] / "benchmark.log"))
 
     def test_selects_multiple_profiles_and_falls_back_to_local(self):
-        first, second = self.targets
+        first, second = self.targets[:2]
         entries = [
             {**self.metadata(profile), "model_id": f"model-{profile}"}
             for profile in (first.name, second.name, "unregistered")
@@ -154,8 +154,27 @@ class TestExternalBenchmark(unittest.TestCase):
             self.assertEqual(models.benchmark(entries, resume=True, **options)["cases"], report["cases"])
             rerun.assert_not_called()
 
+    def test_three_profiles_use_three_registered_interpreters(self):
+        entries = [
+            {**self.metadata(target.name), "model_id": f"model-{target.name}"}
+            for target in self.targets
+        ]
+        run = self.root / "three-profiles"
+        report = models.benchmark(
+            entries, source=self.source, preset=None, iterations=1, warmup=0,
+            timeout=60, verbose=False, save=run,
+        )
+        self.assertEqual(report["counts"], {"PASS": 3}, report["cases"])
+        log = files.load(run / "benchmark.log", verbose=False)
+        locks = self.targets[0]._lock_path().parent
+        for target in self.targets:
+            recorded = report["manifest"]["target_environments"][target.name]
+            self.assertEqual(recorded["python_executable"], str(target.python))
+            self.assertIn(f"external interpreter {target.python}; marker {target.name}", log)
+            self.assertFalse(active_leases(locks, target.name))
+
     def test_unavailable_profile_does_not_stop_other_models(self):
-        first, second = self.targets
+        first, second = self.targets[:2]
         entries = [
             {**self.metadata(target.name), "model_id": f"model-{target.name}"}
             for target in (first, second)
@@ -217,7 +236,7 @@ class TestExternalBenchmark(unittest.TestCase):
         finally:
             writer.release()
         name = "torch/tiny-yolov2-voc"
-        for target in self.targets:
+        for target in self.targets[:2]:
             with self.subTest(environment=target.name):
                 environments.register("torch", target.path, root=self.root / "registry")
                 report = models.benchmark(

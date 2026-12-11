@@ -189,6 +189,8 @@ class _Progress:
         log_timezone=None,
         log_color=False,
         timeout=600,
+        *,
+        defer_log=False,
     ):
         _validate_logging(max_log_lines, log_interval, log_timezone, log_color)
         self.enabled, self.log_interval, self.log_color = (
@@ -216,13 +218,9 @@ class _Progress:
         self._closed = False
         self._status_width = 0
         self._mode = "silent"
+        self._deferred_log = deque(maxlen=4) if defer_log else None
         if log_path is not None:
-            try:
-                resolved = files.path(log_path)
-                files.mkdir(files.parent(resolved))
-                self._log_file = open(resolved, "a", encoding="utf-8", errors="backslashreplace")
-            except OSError as error:
-                self._diagnostic(f"could not open log file: {error}")
+            self.open_log(log_path)
         if enabled:
             self._mode = self._stream_mode()
             try:
@@ -242,7 +240,7 @@ class _Progress:
                 pass
             except Exception as error:
                 self._diagnostic(f"notebook display initialization failed: {error}")
-        if self.enabled or self._log_file is not None:
+        if self.enabled or log_path is not None or defer_log:
             self.thread = threading.Thread(target=self._heartbeat, daemon=True)
             self.thread.start()
 
@@ -261,7 +259,21 @@ class _Progress:
         except Exception:
             pass
 
+    def open_log(self, path):
+        with self.lock:
+            deferred, self._deferred_log = self._deferred_log, None
+            try:
+                resolved = files.path(path)
+                files.mkdir(files.parent(resolved))
+                self._log_file = open(resolved, "a", encoding="utf-8", errors="backslashreplace")
+            except OSError as error:
+                self._diagnostic(f"could not open log file: {error}")
+            for entry in deferred or ():
+                self._file_entry(entry)
+
     def _file_entry(self, entry):
+        if self._deferred_log is not None:
+            self._deferred_log.append(entry)
         if self._log_file is None:
             return
         try:
@@ -452,6 +464,12 @@ class _Progress:
             if dur:
                 return f"LOAD  {dur[1]:>{w}}  {subject} {dur[2]}".rstrip()
             return f"LOAD  {dash}  {subject} {rest}".rstrip()
+        if status == "DL":
+            dur = re.match(r"^\(([^)]+)\)$", subject)
+            return (f"DL    {dur[1]:>{w}}  {rest}" if dur
+                    else f"DL    {dash}  {subject} {rest}").rstrip()
+        if status == "VRAM":
+            return f"VRAM  {job_num or '-':>{w}}  {subject} {rest}".rstrip()
         if status == "RUNNING":
             desc = _describe_case(subject)
             full = f"{subject} {rest}".strip()
@@ -528,7 +546,7 @@ class _Progress:
         message = _ANSI.sub("", str(message))
         if self.sink is not None:
             self.sink(message)
-        if not self.enabled and self._log_file is None:
+        if not self.enabled and self._log_file is None and self._deferred_log is None:
             return
         with self.lock:
             if self._closed:

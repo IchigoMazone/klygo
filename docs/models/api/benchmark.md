@@ -90,6 +90,12 @@ Carriage-return progress updates are coalesced. The coordinator reports file
 write failures separately. Per-job checkpoints are updated as jobs run.
 `summary.json` is written when the suite finishes.
 
+Compatibility input preparation appears under DL, including supplied media,
+verified cache hits, downloads, and failures. When NVIDIA telemetry is available,
+VRAM lines follow each worker's final status and compare device-level memory
+usage before the job and after worker exit. CUDA devices are matched by GPU UUID
+when available. These numbers include any other processes using the same GPU.
+
 ## Runtime choices
 
 `device`, `dtype`, `device_map` and `seed` accept a single configuration per model in

@@ -55,6 +55,26 @@ class TestBenchmarkMedia(unittest.TestCase):
             self.assert_no_media(root)
             self.assertFalse(files.exists(files.path(root) / "inputs"))
 
+    def test_supplied_and_failed_downloads_are_logged_before_worker_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = files.path(root)
+            with patch.object(fixtures.orchestrator, "_isolated", return_value={"status": "PASS"}):
+                models.benchmark(
+                    "candidate", source=self.images, video_source=self.video,
+                    save=root / "supplied", verbose=False,
+                )
+            log = files.load(root / "supplied" / "benchmark.log", verbose=False)
+            self.assertLess(log.index("supplied and verified"), log.index(" JOB "))
+            with patch("klygo.files.download", side_effect=OSError("example download failure")):
+                with self.assertRaisesRegex(OSError, "example download failure"):
+                    models.benchmark(
+                        "candidate", cache=False, save=root / "failed", verbose=False,
+                    )
+            log = files.load(root / "failed" / "benchmark.log", verbose=False)
+            self.assertIn("downloading benchmark inputs", log)
+            self.assertIn("example download failure", log)
+            self.assertNotIn(" JOB ", log)
+
     def test_source_contracts_use_disposable_files_for_memory_inputs(self):
         saved = []
         original = Image.Image.save
@@ -357,15 +377,19 @@ class TestBenchmarkMedia(unittest.TestCase):
 
             with patch.object(bm.files, "download", side_effect=fake_download) as dl:
                 # 1st call downloads into a new UUIDv4 folder without creating any .json index file
+                events = []
                 imgs1, vid1 = bm._default_compatibility_inputs(
-                    cache=True, cache_dir=cache_root, verbose=False
+                    cache=True, cache_dir=cache_root, verbose=False, emit=events.append
                 )
+                self.assertIn("downloading benchmark inputs", events[0])
+                self.assertIn("downloaded and verified", events[1])
                 self.assertEqual(dl.call_count, 1)
                 self.assertFalse(files.exists(cache_root / "benchmark_cache.json"))
                 # 2nd call reuses the exact cached folder without downloading
                 imgs2, vid2 = bm._default_compatibility_inputs(
-                    cache=True, cache_dir=cache_root, verbose=False
+                    cache=True, cache_dir=cache_root, verbose=False, emit=events.append
                 )
+                self.assertIn("cache hit and verified", events[-1])
                 self.assertEqual(dl.call_count, 1)
                 self.assertEqual((imgs1, vid1), (imgs2, vid2))
                 # Corrupted video triggers a fresh UUIDv4 download

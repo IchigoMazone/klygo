@@ -65,9 +65,11 @@ def _compatibility_cache_valid(images_dir, video_file):
     return True
 
 
-def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True):
+def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True, emit=None):
     """Ensure the default compatibility images and video exist and are readable."""
     global _COMPAT_LAST_DIR
+    started = time.monotonic()
+    dataset = _COMPAT_DATA_URL.rsplit("/", 1)[-1]
     validators.validate_type(cache, bool, "cache")
     validators.validate_type(verbose, bool, "verbose")
     if not cache and cache_dir is not None:
@@ -99,7 +101,11 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True):
             video_file = cached_dir / "video_32f.mp4"
             if _compatibility_cache_valid(images_dir, video_file):
                 _COMPAT_LAST_DIR = cached_dir
+                if emit is not None:
+                    emit(f"DL ({time.monotonic() - started:.2f}s) {dataset} - cache hit and verified")
                 return images_dir, video_file
+    if emit is not None:
+        emit(f"DL {dataset} - downloading benchmark inputs")
     target_dir = cache_root / str(uuid.uuid4())
     images_dir = target_dir / "images_16"
     video_file = target_dir / "video_32f.mp4"
@@ -109,7 +115,7 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True):
         files.download(
             _COMPAT_DATA_URL,
             download_dir,
-            verbose=verbose,
+            verbose=verbose if emit is None else False,
             retries=2,
         )
         downloaded = files.find(download_dir)
@@ -129,11 +135,13 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True):
             f"Default compatibility inputs missing or corrupted under {target_dir}"
         )
     _COMPAT_LAST_DIR = target_dir
+    if emit is not None:
+        emit(f"DL ({time.monotonic() - started:.2f}s) {dataset} - downloaded and verified")
     return images_dir, video_file
 
 
 def _resolve_compatibility_inputs(
-    source, video_source, *, cache=True, cache_dir=None, verbose=True
+    source, video_source, *, cache=True, cache_dir=None, verbose=True, emit=None
 ):
     validators.validate_type(cache, bool, "cache")
     if not cache and cache_dir is not None:
@@ -145,7 +153,8 @@ def _resolve_compatibility_inputs(
             )
         return source, video_source
     default_images, default_video = _default_compatibility_inputs(
-        cache=cache, cache_dir=cache_dir, verbose=verbose
+        cache=cache, cache_dir=cache_dir, verbose=verbose,
+        **({"emit": emit} if emit is not None else {}),
     )
     if source is None:
         source = default_images
@@ -397,6 +406,8 @@ class _Store:
         log_timezone=None,
         log_color=False,
         timeout=600,
+        *,
+        progress=None,
     ):
         self.root, self.verbose = files.path(root), verbose
         files.mkdir(self.root)
@@ -413,7 +424,7 @@ class _Store:
             self.report = previous
             files.remove(self.root / "completion.log", missing_ok=True)
         log_path = (self.root / "benchmark.log") if save_logs else None
-        self.progress = _Progress(
+        self.progress = progress if progress is not None else _Progress(
             verbose,
             max_log_lines,
             log_interval,

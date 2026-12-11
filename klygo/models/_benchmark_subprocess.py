@@ -32,7 +32,7 @@ def _transport(value):
         return [_transport(item) for item in value]
     raise TypeError(
         f"External benchmark requires JSON-compatible options and inputs or paths, "
-        f"got {type(value).__name__}. Use env='local' for in-memory inputs."
+        f"got {type(value).__name__}. Pass filesystem paths for external benchmark inputs."
     )
 
 

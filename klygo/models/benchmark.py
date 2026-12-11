@@ -28,6 +28,7 @@ from ._benchmark import (
 
 from ._benchmark_logging import _Progress, _capture, _event_sink, _validate_logging
 from ._benchmark_subprocess import _probe, _run_external, _transport
+from ._benchmark_vram import PLACEMENT_FILE, _gpu_memory, _save_vram_devices, _vram_lines
 
 __all__ = ["benchmark"]
 
@@ -172,11 +173,14 @@ def _target_snapshot(target, folder):
         yield current.python, activation, _probe(current, activation, folder)
 
 
-def _run(model_source, loading, options, allow_remote_code, *, validate_profile=False):
+def _run(
+    model_source, loading, options, allow_remote_code, *,
+    validate_profile=False, placement_path=None,
+):
     """Load once and delegate once; all prediction checks belong to the instance."""
     from klygo import models
 
-    model = None
+    model = report = None
     phase = "load"
     locate = False
     requested_map = None
@@ -227,6 +231,8 @@ def _run(model_source, loading, options, allow_remote_code, *, validate_profile=
         with _seeded(options.get("seed", 42)):
             model = models.load(model_source, **loading)
         load_seconds = time.perf_counter() - started
+        if placement_path is not None:
+            _save_vram_devices(placement_path, model)
         from ._benchmark_logging import _sink
 
         sink = _sink.get()
@@ -303,6 +309,8 @@ def _run(model_source, loading, options, allow_remote_code, *, validate_profile=
             "seconds": time.perf_counter() - started,
         }
     finally:
+        if placement_path is not None:
+            _save_vram_devices(placement_path, model, report)
         model = None
         gc.collect()
         torch = sys.modules.get("torch")
@@ -316,7 +324,7 @@ def _run(model_source, loading, options, allow_remote_code, *, validate_profile=
             paddle.device.cuda.empty_cache()
 
 
-def _worker(connection, model_source, loading, options, allow_remote_code):
+def _worker(connection, model_source, loading, options, allow_remote_code, placement_path=None):
     # Native libraries can bypass Python streams; suppress their file descriptors
     # in the disposable worker while relaying Python output and cases through IPC.
     import os
@@ -343,18 +351,24 @@ def _worker(connection, model_source, loading, options, allow_remote_code):
             )
             progress.update(f"LOADING {label}")
             with _capture(progress):
-                outcome = _run(model_source, loading, options, allow_remote_code)
+                outcome = _run(
+                    model_source, loading, options, allow_remote_code,
+                    placement_path=placement_path,
+                )
             connection.send({"kind": "result", "outcome": outcome})
     finally:
         _ISOLATED_WORKER.reset(token)
         connection.close()
 
 
-def _isolated(model_source, loading, options, allow_remote_code, timeout, progress):
+def _isolated(
+    model_source, loading, options, allow_remote_code, timeout, progress, *, placement_path=None
+):
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
-        target=_worker, args=(sender, model_source, loading, options, allow_remote_code)
+        target=_worker,
+        args=(sender, model_source, loading, options, allow_remote_code, placement_path),
     )
     started = time.monotonic()
     process.start()
@@ -714,68 +728,85 @@ def benchmark(
     # Iterator consumption would give different models different workloads.
     if hasattr(source, "__next__") or getattr(source, "is_stream", False):
         raise ValueError("Multi-model benchmark requires a reusable finite source")
-    if preset == "compatibility":
-        source, video_source = _resolve_compatibility_inputs(
-            source, video_source, cache=cache, cache_dir=cache_dir, verbose=verbose
-        )
-        options.update(
-            source=source,
-            video_source=video_source,
-            cache=cache,
-            cache_dir=None,
-        )
-        # Reject invalid workloads before allocating any model or accelerator.
-        _images(source)
-        _video(video_source)
-    manifest = {
-        "inference_contract": (
-            "raw-forward-native-media-l1-v2"
-            if preset == "compatibility"
-            else "raw-forward-native-media-v1"
-        ),
-        "concurrency_contract": "instance-isolated-v1",
-        "seed_policy": "apply only in isolated worker processes",
-        **(
-            {
-                "compatibility_contract": "l1-rnsp-v2",
-                "runtime_policy": "single-runtime-per-model-v1",
-                "compatibility_flags": compat_flags,
-            }
-            if preset == "compatibility"
-            else {}
-        ),
-        "models": _plain(names, content=True),
-        "loading": _plain(loading, content=True),
-        "seeds": seeds,
-        "specs": {
-            name: _plain(dict(item), content=True)
-            for name, item in zip(names, selected)
-            if isinstance(item, Mapping)
-        },
-        "jobs": [
-            {
-                "id": key,
-                "model_id": name,
-                "runtime": _plain(runtime),
-                "seed": run_seed,
-                "loading": _plain(parameters, content=True),
-            }
-            for key, name, _, runtime, parameters, run_seed in jobs
-        ],
-        "options": _plain(options, content=True),
-        "data": data_identity,
-        "loaded_models": {},
-        "allow_remote_code": allow_remote_code,
-        "timeout": timeout,
-        "environment": _environment(probe_torch=len(targets) < len(names)),
-    }
-    if targets:
-        _transport(options)
-        for job in manifest["jobs"]:
-            target = targets.get(job["model_id"])
-            job["target_environment"] = target.name if target is not None else None
-    with files.temp_dir(prefix="klygo-models-benchmark-") as temporary:
+    with files.temp_dir(prefix="klygo-models-benchmark-") as temporary, ExitStack() as cleanup:
         workspace = files.path(temporary)
+        root = files.path(save if save is not None else temporary)
+        log_path = root / "benchmark.log" if save_logs and save is not None else None
+        progress = None
+        defer_log = False
+        if preset == "compatibility":
+            has_checkpoint = files.is_file(root / "checkpoint.json")
+            if has_checkpoint and not resume:
+                raise FileExistsError("Benchmark checkpoint exists; use resume=True")
+            defer_log = has_checkpoint and log_path is not None
+            progress = _Progress(
+                verbose, max_log_lines, log_interval,
+                log_path=None if defer_log else log_path, log_timezone=log_timezone,
+                log_color=log_color, timeout=timeout, defer_log=defer_log,
+            )
+            cleanup.callback(progress.close)
+            supplied_media = source is not None and video_source is not None
+            started = time.monotonic()
+            try:
+                source, video_source = _resolve_compatibility_inputs(
+                    source, video_source, cache=cache, cache_dir=cache_dir,
+                    verbose=verbose, emit=progress.update,
+                )
+                _images(source)
+                _video(video_source)
+            except Exception as error:
+                progress.update(f"DL ({time.monotonic() - started:.2f}s) Benchmark inputs - {error}")
+                raise
+            if supplied_media:
+                progress.update(f"DL ({time.monotonic() - started:.2f}s) Benchmark inputs - supplied and verified")
+            options.update(source=source, video_source=video_source, cache=cache, cache_dir=None)
+        manifest = {
+            "inference_contract": (
+                "raw-forward-native-media-l1-v2"
+                if preset == "compatibility"
+                else "raw-forward-native-media-v1"
+            ),
+            "concurrency_contract": "instance-isolated-v1",
+            "seed_policy": "apply only in isolated worker processes",
+            **(
+                {
+                    "compatibility_contract": "l1-rnsp-v2",
+                    "runtime_policy": "single-runtime-per-model-v1",
+                    "compatibility_flags": compat_flags,
+                }
+                if preset == "compatibility"
+                else {}
+            ),
+            "models": _plain(names, content=True),
+            "loading": _plain(loading, content=True),
+            "seeds": seeds,
+            "specs": {
+                name: _plain(dict(item), content=True)
+                for name, item in zip(names, selected)
+                if isinstance(item, Mapping)
+            },
+            "jobs": [
+                {
+                    "id": key,
+                    "model_id": name,
+                    "runtime": _plain(runtime),
+                    "seed": run_seed,
+                    "loading": _plain(parameters, content=True),
+                }
+                for key, name, _, runtime, parameters, run_seed in jobs
+            ],
+            "options": _plain(options, content=True),
+            "data": data_identity,
+            "loaded_models": {},
+            "allow_remote_code": allow_remote_code,
+            "timeout": timeout,
+            "environment": _environment(probe_torch=len(targets) < len(names)),
+        }
+        if targets:
+            _transport(options)
+            for job in manifest["jobs"]:
+                target = targets.get(job["model_id"])
+                job["target_environment"] = target.name if target is not None else None
         identities = {}
         unavailable = {}
         for target in targets.values():
@@ -795,7 +826,6 @@ def benchmark(
                 }
         if targets:
             manifest["target_environments"] = identities
-        root = files.path(save if save is not None else temporary)
         store = _Store(
             root,
             manifest,
@@ -807,7 +837,10 @@ def benchmark(
             log_timezone=log_timezone,
             log_color=log_color,
             timeout=timeout,
+            progress=progress,
         )
+        if defer_log:
+            progress.open_log(log_path)
         summary_lines = []
         try:
             total_jobs = len(jobs)
@@ -858,62 +891,75 @@ def benchmark(
                     store.progress.update(f"[{job_index}/{total_jobs}] {message}")
 
                 target = targets.get(name)
-                try:
-                    if target is not None and target.name in unavailable:
-                        outcome = {
-                            "status": "SKIPPED_ENVIRONMENT",
-                            "phase": "startup",
-                            "reason": unavailable[target.name],
-                        }
-                    elif target is not None:
-                        with files.temp_dir(dir=workspace, prefix="job-") as job, ExitStack() as lease:
-                            job_path = files.path(job)
-                            try:
-                                python, activation, identity = lease.enter_context(
-                                    _target_snapshot(target, job_path)
-                                )
-                                if identity != identities[target.name]:
-                                    raise ValueError(
-                                        f"Environment {target.name!r} changed since benchmark preflight. "
-                                        "Use a new run directory to benchmark the updated environment."
+                with files.temp_dir(dir=workspace, prefix="job-") as job:
+                    job_path = files.path(job)
+                    placement_path = job_path / PLACEMENT_FILE
+                    before = {}
+                    device = str(runtime.get("device") or "").lower()
+                    sample_gpu = (verbose or log_path is not None) and not device.startswith(("cpu", "mps", "xpu"))
+                    try:
+                        if target is not None and target.name in unavailable:
+                            outcome = {
+                                "status": "SKIPPED_ENVIRONMENT",
+                                "phase": "startup",
+                                "reason": unavailable[target.name],
+                            }
+                        elif target is not None:
+                            with ExitStack() as lease:
+                                try:
+                                    python, activation, identity = lease.enter_context(
+                                        _target_snapshot(target, job_path)
                                     )
-                            except _TARGET_ERRORS as error:
-                                outcome = {
-                                    "status": "SKIPPED_ENVIRONMENT",
-                                    "phase": "startup",
-                                    "reason": str(error),
-                                }
-                            else:
-                                outcome = _run_external(
-                                    python, activation, job_path,
-                                    {
-                                        "id": job_id,
-                                        "model_source": _transport(model_source),
-                                        "loading": _transport(load_kwargs),
-                                        "options": _transport(call_options),
-                                        "allow_remote_code": allow_remote_code,
-                                    },
-                                    timeout, SimpleNamespace(update=job_progress),
-                                )
-                    else:
-                        outcome = _isolated(
-                            model_source,
-                            load_kwargs,
-                            call_options,
-                            allow_remote_code,
-                            timeout,
-                            SimpleNamespace(update=job_progress),
+                                    if identity != identities[target.name]:
+                                        raise ValueError(
+                                            f"Environment {target.name!r} changed since benchmark preflight. "
+                                            "Use a new run directory to benchmark the updated environment."
+                                        )
+                                except _TARGET_ERRORS as error:
+                                    outcome = {
+                                        "status": "SKIPPED_ENVIRONMENT",
+                                        "phase": "startup",
+                                        "reason": str(error),
+                                    }
+                                else:
+                                    before = _gpu_memory() if sample_gpu else {}
+                                    outcome = _run_external(
+                                        python, activation, job_path,
+                                        {
+                                            "id": job_id,
+                                            "model_source": _transport(model_source),
+                                            "loading": _transport(load_kwargs),
+                                            "options": _transport(call_options),
+                                            "allow_remote_code": allow_remote_code,
+                                            "vram": bool(before),
+                                        },
+                                        timeout, SimpleNamespace(update=job_progress),
+                                    )
+                        else:
+                            before = _gpu_memory() if sample_gpu else {}
+                            outcome = _isolated(
+                                model_source,
+                                load_kwargs,
+                                call_options,
+                                allow_remote_code,
+                                timeout,
+                                SimpleNamespace(update=job_progress),
+                                **({"placement_path": str(placement_path)} if before else {}),
+                            )
+                        record.update(outcome)
+                    except BaseException:
+                        record["status"] = "INTERRUPTED"
+                        raise
+                    finally:
+                        store.flush()
+                        store.progress.update(
+                            f"[{job_index}/{total_jobs}] {record['status']} {name} "
+                            f"seed={run_seed} {_plain(runtime)} {record.get('reason', '')}",
+                            job_counts=store.report["counts"],
                         )
-                    record.update(outcome)
-                except BaseException:
-                    record["status"] = "INTERRUPTED"
-                    raise
-                finally:
-                    store.flush()
-                store.progress.update(
-                    f"[{job_index}/{total_jobs}] {record['status']} {name} seed={run_seed} {_plain(runtime)} {record.get('reason', '')}",
-                    job_counts=store.report["counts"],
-                )
+                        if before:
+                            for line in _vram_lines(before, placement_path):
+                                job_progress(line)
             store.report["complete"] = True
             store.report["passed"] = all(
                 r["status"] == "PASS" for r in store.report["cases"]

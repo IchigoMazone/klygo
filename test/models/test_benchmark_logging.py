@@ -366,6 +366,16 @@ class TestWorkerProgress(unittest.TestCase):
         self.assertIn("loading/info", rendered)
         self.assertIn("batching/case", rendered)
 
+    def test_download_and_vram_use_the_benchmark_log_columns(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = files.path(root) / "benchmark.log"
+            with _Progress(False, log_path=path) as progress:
+                progress.update("DL (2.31s) inputs.zip - downloaded and verified")
+                progress.update("[1/2] VRAM cuda:0 | used before job: 0 MiB | used after worker exit: 0 MiB")
+            lines = files.load(path, verbose=False).splitlines()
+        self.assertRegex(lines[0], r"DL\s+2.31s\s+inputs.zip - downloaded and verified$")
+        self.assertRegex(lines[1], r"VRAM\s+1/2\s+cuda:0 \| used before job: 0 MiB")
+
     def test_aligned_counter_and_ansi_free_file_log(self):
         with tempfile.TemporaryDirectory() as root:
             path = files.path(root) / "benchmark.log"
