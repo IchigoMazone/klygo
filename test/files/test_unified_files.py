@@ -120,7 +120,9 @@ class TestUnifiedFilesAPI(unittest.TestCase):
             self.assertTrue(files.is_empty(dst))
 
             # Paths
-            self.assertTrue(files.is_reserved("COM1.txt"))
+            self.assertTrue(files.is_reserved("COM1.txt", platform="windows"))
+            if sys.platform.startswith("win"):
+                self.assertTrue(files.is_reserved("COM1.txt"))
             self.assertFalse(files.is_reserved("normal.txt"))
             uri = files.as_uri(f1)
             self.assertEqual(files.from_uri(uri).resolve(), f1.resolve())

@@ -844,8 +844,18 @@ _WIN_RESERVED_STEMS = {
 }
 
 
-def is_reserved(value: PathInput) -> bool:
-    """Return whether any component of ``value`` is a Windows reserved device name."""
+def is_reserved(value: PathInput, *, platform: Optional[str] = None) -> bool:
+    """Return whether any component of ``value`` is a reserved device name."""
+    if platform is not None and platform.lower() in ("win", "windows", "nt"):
+        from pathlib import PureWindowsPath
+
+        win_path = PureWindowsPath(os.fspath(value))
+        for part in win_path.parts:
+            stem_part = part.split(".", 1)[0].upper()
+            if stem_part in _WIN_RESERVED_STEMS:
+                return True
+        return False
+
     candidate = path(value)
     if hasattr(os.path, "isreserved"):
         return bool(os.path.isreserved(candidate))

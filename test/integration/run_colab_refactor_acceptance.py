@@ -132,16 +132,16 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
         t0 = time.monotonic()
         entry: dict = {"profile": profile_name}
         try:
-            if environments.exists(env_name, root=env_root):
-                env = environments.get(env_name, root=env_root)
+            if environments.exists(profile_name, root=env_root):
+                env = environments.get(profile_name, root=env_root)
             else:
-                env = environments.venv(
-                    env_name,
+                env = environments.install(
+                    profile_name,
+                    mode="venv",
                     backend="uv",
                     root=env_root,
                 )
-                env.install(profile=profile_name)
-                env.install([repo_root], editable=True)
+                env.install([repo_root])
 
             chk = env.check()
             entry["provision_s"] = round(time.monotonic() - t0, 2)

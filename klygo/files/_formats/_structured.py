@@ -29,7 +29,7 @@ _XML_UNSAFE_RE = re.compile(r"<!\s*(DOCTYPE|ENTITY)\b", re.IGNORECASE)
 
 
 def _split_opts(kwargs: Dict[str, Any], allowed: set[str]) -> Dict[str, Any]:
-    return {k: v for k, v in kwargs.items() if k in allowed and v is not None}
+    return {k: v for k, v in kwargs.items() if k in allowed}
 
 
 def _reject_unsafe_xml(text: str) -> None:
