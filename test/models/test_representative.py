@@ -162,9 +162,9 @@ class TestRepresentative(unittest.TestCase):
             self.assertEqual(profile["stages"]["output_conversion"]["calls"], 2)
             self.assertEqual(profile["stages"]["native_call"]["calls"], 2)
 
-    def test_borrowed_wrapper_orchestrator_and_target_serialization(self):
+    def test_reloadable_metadata_orchestrator_and_target_serialization(self):
         report = models.benchmark(
-            [self.model],
+            self.model.metadata.to_dict(),
             source=self.images,
             target=self.target,
             preset="representative",

@@ -5,6 +5,7 @@ import io
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
@@ -20,7 +21,7 @@ class TestProgress(unittest.TestCase):
     def test_more_than_5000_lines_update_one_notebook_display(self):
         handle = Mock()
         with (
-            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
             patch("IPython.display.DisplayHandle", return_value=handle),
         ):
             progress = _Progress(True)
@@ -41,7 +42,7 @@ class TestProgress(unittest.TestCase):
         tick = threading.Event()
         handle.update.side_effect = lambda value: tick.set()
         with (
-            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
             patch("IPython.display.DisplayHandle", return_value=handle),
         ):
             progress = _Progress(True, log_interval=0.05)
@@ -55,20 +56,115 @@ class TestProgress(unittest.TestCase):
             finally:
                 progress.close()
 
-    def test_terminal_does_not_append_per_event_and_quiet_is_silent(self):
+    def test_redirected_output_keeps_all_events_and_quiet_is_silent(self):
         output = io.StringIO()
         with redirect_stdout(output), patch("IPython.get_ipython", return_value=None):
             progress = _Progress(True)
             for i in range(6001):
                 progress.update(f"event {i}")
             progress.close()
-            self.assertLessEqual(output.getvalue().count("\n"), 3)
+            self.assertEqual(output.getvalue().count("\n"), 6001)
+            self.assertEqual(output.getvalue().count("event 6000\n"), 1)
             output.seek(0)
             output.truncate()
             quiet = _Progress(False)
             quiet.update("invisible")
             quiet.close()
         self.assertEqual(output.getvalue(), "")
+
+    def test_notebook_update_failure_falls_back_without_losing_file_log(self):
+        output = io.StringIO()
+        handle = Mock()
+        handle.update.side_effect = RuntimeError("disconnected")
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("sys.stdout", output),
+            patch("sys.stderr", io.StringIO()) as diagnostics,
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
+            patch("IPython.display.DisplayHandle", return_value=handle),
+        ):
+            log_path = files.path(root) / "benchmark.log"
+            with _Progress(True, max_log_lines=1, log_path=log_path) as progress:
+                progress.update("first")
+                progress.update("second\nthird")
+            progress.close()
+            self.assertIsNone(progress._rendered)
+            handle.update.assert_called_once()
+            self.assertIn("update failed", diagnostics.getvalue())
+            self.assertEqual(len(output.getvalue().splitlines()), 3)
+            self.assertEqual(len(files.load(log_path, verbose=False).splitlines()), 3)
+
+    def test_terminal_ipython_and_notebook_initialization_failure(self):
+        class TTY(io.StringIO):
+            def isatty(self):
+                return True
+
+        with (
+            patch("sys.stdout", TTY()) as output,
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=None)),
+            patch("IPython.display.DisplayHandle") as create,
+        ):
+            with _Progress(True) as progress:
+                progress.update("PASS case")
+                self.assertEqual(progress._mode, "terminal")
+            create.assert_not_called()
+            self.assertIn("\r", output.getvalue())
+            self.assertIn("case\n", output.getvalue())
+        with (
+            patch("sys.stdout", io.StringIO()) as output,
+            patch("sys.stderr", io.StringIO()) as diagnostics,
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
+            patch("IPython.display.DisplayHandle", side_effect=RuntimeError("unsupported")),
+        ):
+            with _Progress(True) as progress:
+                progress.update("still visible")
+            self.assertIn("initialization failed", diagnostics.getvalue())
+            self.assertIn("still visible", output.getvalue())
+
+    def test_repeated_display_failures_disable_presentation_only(self):
+        broken_stream = Mock()
+        broken_stream.isatty.return_value = True
+        broken_stream.write.side_effect = OSError("stream closed")
+        handle = Mock()
+        handle.update.side_effect = RuntimeError("notebook closed")
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("sys.stdout", broken_stream),
+            patch("sys.stderr", io.StringIO()) as diagnostics,
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
+            patch("IPython.display.DisplayHandle", return_value=handle),
+        ):
+            log_path = files.path(root) / "benchmark.log"
+            with _Progress(True, log_path=log_path) as progress:
+                progress.update("first")
+                progress.update("second")
+                self.assertEqual(progress._mode, "silent")
+            handle.update.assert_called_once()
+            self.assertIn("notebook closed", diagnostics.getvalue())
+            self.assertIn("stream closed", diagnostics.getvalue())
+            self.assertEqual(len(files.load(log_path, verbose=False).splitlines()), 2)
+
+    def test_file_failure_is_separate_from_display_and_capture_cleanup(self):
+        broken_log = Mock()
+        broken_log.write.side_effect = OSError("disk full")
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch("builtins.open", return_value=broken_log),
+            patch("sys.stdout", io.StringIO()) as output,
+            patch("sys.stderr", io.StringIO()) as diagnostics,
+            patch("IPython.get_ipython", return_value=None),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "model error"):
+                with _Progress(True, log_path=files.path(root) / "benchmark.log") as progress:
+                    with _capture(progress):
+                        with _capture(progress):
+                            print("still visible", end="")
+                        raise RuntimeError("model error")
+            self.assertIn("disk full", diagnostics.getvalue())
+            self.assertIn("still visible", output.getvalue())
+            self.assertIn("model error", output.getvalue())
+            self.assertFalse(progress.thread.is_alive())
+            broken_log.close.assert_called_once()
 
     def test_worker_sink_receives_events_with_local_display_disabled(self):
         messages = []
@@ -156,14 +252,15 @@ class TestWorkerProgress(unittest.TestCase):
             self.assertTrue(all(timestamp < finished for timestamp, _ in events))
 
     def test_borrowed_model_is_not_closed_or_reconfigured(self):
-        with patch("gc.collect"), patch("klygo.models.load", return_value=self.model):
-            result = models.benchmark(
-                [self.model],
+        with patch("klygo.models.load") as load:
+            result = self.model.benchmark(
+                preset="compatibility",
                 source=self.images,
                 video_source=self.video,
                 modules=["modes"],
                 verbose=False,
             )
+        load.assert_not_called()
         self.assertTrue(result["passed"])
         self.assertIsNotNone(self.model.predict(self.images[0], verbose=False))
 
@@ -186,7 +283,7 @@ class TestWorkerProgress(unittest.TestCase):
 
         handle = Mock()
         with (
-            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
             patch("IPython.display.DisplayHandle", return_value=handle),
         ):
             progress = _Progress(True)
@@ -272,7 +369,7 @@ class TestWorkerProgress(unittest.TestCase):
         handle_color = Mock()
         handle_plain = Mock()
         with (
-            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.get_ipython", return_value=SimpleNamespace(kernel=object(), display_pub=Mock())),
             patch("IPython.display.DisplayHandle", side_effect=[handle_color, handle_plain]),
         ):
             with tempfile.TemporaryDirectory() as root:

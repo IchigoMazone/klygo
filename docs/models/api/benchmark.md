@@ -1,6 +1,6 @@
 # models.benchmark
 
-Run a finite model manifest sequentially by delegating to each loaded model's
+Run a finite model manifest sequentially by loading each candidate and delegating to its
 `benchmark()` method. The orchestrator does not implement prediction or timing.
 
 ## Signature
@@ -17,8 +17,7 @@ models.benchmark(
 )
 ```
 
-`model_ids` accepts load names, reloadable metadata mappings, or loaded `BaseModel` wrappers implementing the
-benchmark contract. Omission expands the current registry into 67 concrete
+`model_ids` accepts load names, paths to exported JSON, or reloadable metadata mappings. Omission expands the current registry into 67 concrete
 candidates for compatibility; representative selects 13 concrete models, one per
 library. Wildcard patterns and arbitrary checkpoint paths are not enumerated.
 Registry presence does not guarantee upstream checkpoint availability.
@@ -30,10 +29,67 @@ call arguments, including `None`, always take precedence). When `source` and
 compatibility archive via `files.download()` and caches it under `cache_dir`
 (default `"."`) when `cache=True`.
 
-String model sources and metadata mappings run in sequential spawned processes. `timeout` is a finite
-positive deadline per job, including loading. Loaded wrappers run in the caller;
-they have no hard timeout and remain caller-owned. Scripts using string sources
-must call the API inside `if __name__ == "__main__":`.
+Model sources run in sequential worker processes. `timeout` is a finite
+positive deadline per job, including loading. Scripts must call the API inside
+`if __name__ == "__main__":`. Use `model.benchmark()` to measure a model
+that is already loaded in the current interpreter.
+
+## Select a Python environment
+
+By default, the benchmark resolves each model's environment profile. A registered
+environment with that profile name supplies the job's Python and activation
+variables. Models with an unregistered profile run in the current interpreter.
+A single run can use multiple registered environments.
+
+```python
+from klygo import models
+
+report = models.benchmark(
+    ["ultralytics/yolov8n", "torch/tiny-yolov2-voc"],
+    source="artifacts/benchmark_inputs/images_16",
+    video_source="artifacts/benchmark_inputs/video_32f.mp4",
+    device="cpu",
+    modules=["loading"],
+    save="artifacts/benchmarks/by-model-profile",
+)
+```
+
+Use the instance's benchmark method to measure the loaded object in the caller. A registered target
+that fails preflight reports SKIPPED_ENVIRONMENT for its jobs while other
+targets continue. Benchmark gets its environment from the model's profile
+or the already-loaded object.
+
+Prepare the target environment with the same Klygo release and the model's
+dependencies before running the benchmark. Klygo briefly leases each
+registered environment to record its identity, then acquires a fresh lease
+for each job and checks that the identity still matches. The lease is released
+when that job exits, fails to start, times out, or is cancelled. The worker
+loads the model and measures inference with the same preset implementation.
+The per-job timeout includes worker startup and model loading. Inference timing is measured inside the worker.
+
+Use a model ID or reloadable metadata and filesystem paths for inputs.
+External job options must be JSON-compatible. For live models and in-memory
+inputs such as images or arrays, call the instance's benchmark method. Klygo starts the
+worker in Python isolated mode, so install Klygo and custom model modules into
+the target environment.
+
+When resuming an external run, Klygo compares the target interpreter, Klygo
+build, dependency versions and runtime visibility with the checkpoint. The manifest records each
+job's target in a multi-environment run. Start a new run directory if the
+environment differs or the old checkpoint cannot verify the per-job target.
+
+## Progress and durable logs
+
+The notebook shows a bounded live view. Terminals retain events above a live
+status line, and redirected output emits newline-delimited events. If notebook
+display fails, Klygo falls back to stream output. `verbose=False` suppresses
+progress display. With `save` set and `save_logs=True`, `benchmark.log`
+retains timestamped events independently of display and `max_log_lines`.
+Carriage-return progress updates are coalesced. The coordinator reports file
+write failures separately. Per-job checkpoints are updated as jobs run.
+`summary.json` is written when the suite finishes.
+
+## Runtime choices
 
 `device`, `dtype`, `device_map` and `seed` accept a single configuration per model in
 `preset="compatibility"` (L1): list/tuple runtime axes and seed sequences are
@@ -67,9 +123,8 @@ errors retain their status and do not silently fall back to another dtype/device
 Each configuration owns a fresh worker and a distinct checkpoint directory; the
 worker exits before the next configuration starts. `timeout` applies to each
 configuration, including loading. Direct sweeps accept string load IDs/config paths or metadata mappings.
-`models.benchmark([loaded_model], device=...)` rejects reconfiguration of a borrowed
-wrapper. Use `loaded_model.benchmark(device=...)` to explicitly reload temporary
-models from its effective metadata.
+For a loaded detector, `loaded_model.benchmark(device=...)` explicitly reloads
+temporary models from its effective metadata.
 
 `load_options` maps model IDs to loading keywords. Per-model runtime values replace
 the common axis, including list choices. For example, `{"device": "cpu",
@@ -99,9 +154,7 @@ report = models.benchmark(
 
 A seed list on `model.benchmark()` explicitly reloads temporary models even when
 runtime arguments are omitted. With a scalar seed and no runtime choices, it
-measures the current instance without reseeding or rewinding process RNG. Caller-owned wrappers passed
-directly to `models.benchmark([loaded], seed=[...])` run in place with requested seeds recorded but unapplied;
-that path retains the current weights and has no hard timeout.
+measures the current instance without reseeding or rewinding process RNG.
 
 `allow_remote_code=True` explicitly permits the pinned Locate Anything
 implementation; it still requires its dependency set and CUDA.
@@ -185,7 +238,7 @@ Managed throughput includes scheduling and output construction. Evaluation conte
 setup is outside Raw/Native call timers. Raw ready time includes conversion;
 Native ready time also includes evaluation-context setup. Inputs are decoded before timing;
 disk decoding, downloads and model loading are excluded. Aggregate jobs expose
-`load_seconds` separately (`None` for borrowed instances). Profiling and telemetry
+`load_seconds` separately. Profiling and telemetry
 have their own scope descriptions; unavailable telemetry is `None`. These scopes
 must be considered before comparing numbers from different paths. Prediction
 frames are retained for accuracy in every path, including streams; sampled memory
@@ -409,11 +462,7 @@ single = detector.benchmark(
     "artifacts/benchmark_inputs/images_16", video_source="artifacts/benchmark_inputs/video_32f.mp4",
     preset="compatibility", modules=["modes"],
 )
-suite = models.benchmark(
-    [detector], source="artifacts/benchmark_inputs/images_16",
-    video_source="artifacts/benchmark_inputs/video_32f.mp4", modules=["modes"],
-)
-print(single["counts"], suite["coverage"])
+print(single["counts"])
 ```
 
 For installed real backends, run this from a guarded script or Colab:

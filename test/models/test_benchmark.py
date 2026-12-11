@@ -226,8 +226,8 @@ class TestBenchmark(unittest.TestCase):
 
         self.model.model = torch.nn.Linear(2, 2)
         with tempfile.TemporaryDirectory() as root:
-            models.benchmark(
-                [self.model],
+            self.model.benchmark(
+                preset="compatibility",
                 modules=["loading"],
                 save=root,
                 verbose=False,
@@ -237,8 +237,8 @@ class TestBenchmark(unittest.TestCase):
             with torch.no_grad():
                 self.model.model.weight.add_(1)
             with self.assertRaisesRegex(ValueError, "manifest"):
-                models.benchmark(
-                    [self.model],
+                self.model.benchmark(
+                    preset="compatibility",
                     modules=["loading"],
                     save=root,
                     resume=True,
@@ -254,9 +254,9 @@ class TestBenchmark(unittest.TestCase):
             for i in range(16):
                 Image.new("RGB", (16, 16)).save(source / f"{i}.png")
             save = files.path(root) / "report"
-            with patch.object(self.model, "benchmark", return_value={"passed": True}):
+            with patch.object(orchestrator, "_isolated", return_value={"status": "PASS"}):
                 models.benchmark(
-                    [self.model],
+                    "candidate",
                     source=source,
                     save=save,
                     verbose=False,
@@ -265,7 +265,7 @@ class TestBenchmark(unittest.TestCase):
                 Image.new("RGB", (16, 16), "red").save(source / "0.png")
                 with self.assertRaisesRegex(ValueError, "manifest"):
                     models.benchmark(
-                        [self.model],
+                        "candidate",
                         source=source,
                         save=save,
                         resume=True,
@@ -285,9 +285,9 @@ class TestBenchmark(unittest.TestCase):
         self.assertNotIn("private-test-value", repr(report["manifest"]))
 
     def test_multi_latency_preserves_instance_api(self):
-        report = models.benchmark(
-            [self.model], preset=None, iterations=2, warmup=0, verbose=False
-        )
+        model = self.model.metadata.to_dict()
+        model["class"] = "test.models.test_benchmark.BenchmarkDetector"
+        report = models.benchmark(model, preset=None, iterations=2, warmup=0, verbose=False)
         result = report["cases"][0]["report"]
         self.assertEqual(result["iterations"], 2)
         self.assertEqual(result["images_per_iteration"], 1)
@@ -359,40 +359,29 @@ class TestBenchmark(unittest.TestCase):
         self.assertEqual(self.model.calls, 0)
 
     def test_multi_model_delegates_once_per_model(self):
-        other = BenchmarkDetector()
-        other.model_id = "other"
-        with patch.object(
-            self.model, "benchmark", return_value={"passed": True}
-        ) as first:
-            with patch.object(
-                other, "benchmark", return_value={"passed": True}
-            ) as second:
-                report = models.benchmark(
-                    [self.model, other],
-                    modules=["modes"],
-                    verbose=False,
-                    video_source=self.video,
-                    source=self.images,
-                )
-        first.assert_called_once()
-        second.assert_called_once()
-        self.assertEqual(first.call_args.kwargs["modules"], ["modes"])
+        with patch.object(orchestrator, "_isolated", return_value={"status": "PASS"}) as run:
+            report = models.benchmark(
+                ["first", "second"], modules=["modes"], verbose=False,
+                video_source=self.video, source=self.images,
+            )
+        self.assertEqual([call.args[0] for call in run.call_args_list], ["first", "second"])
+        self.assertEqual(run.call_args.args[2]["modules"], ["modes"])
         self.assertEqual(report["counts"], {"PASS": 2})
 
     def test_multi_resume_does_not_reload_successful_models(self):
         with tempfile.TemporaryDirectory() as root:
             with patch.object(
-                self.model, "benchmark", return_value={"passed": True}
+                orchestrator, "_isolated", return_value={"status": "PASS"}
             ) as call:
                 models.benchmark(
-                    [self.model],
+                    "candidate",
                     save=root,
                     verbose=False,
                     video_source=self.video,
                     source=self.images,
                 )
                 models.benchmark(
-                    [self.model],
+                    "candidate",
                     save=root,
                     resume=True,
                     verbose=False,

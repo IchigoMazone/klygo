@@ -132,8 +132,7 @@ class TestBenchmarkMedia(unittest.TestCase):
 
     def test_multiseed_defaults_keep_only_reports(self):
         with tempfile.TemporaryDirectory() as root:
-            report = models.benchmark(
-                [self.model],
+            report = self.model.benchmark(
                 source=self.images,
                 preset=None,
                 iterations=1,

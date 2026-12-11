@@ -159,7 +159,7 @@ class TestRuntimeProfiles(unittest.TestCase):
                     self.suite(**kwargs)
                 run.assert_not_called()
 
-    def test_borrowed_models_reject_runtime_changes(self):
+    def test_loaded_models_reject_runtime_sweeps(self):
         for kwargs in (
             {"device": "cpu"},
             {"dtype": ["float32"], "preset": None},
@@ -167,7 +167,7 @@ class TestRuntimeProfiles(unittest.TestCase):
         ):
             with (
                 self.subTest(kwargs=kwargs),
-                self.assertRaisesRegex(ValueError, "already-loaded"),
+                self.assertRaisesRegex(TypeError, "already-loaded"),
             ):
                 models.benchmark([self.model], **kwargs)
         self.assertIsNotNone(self.model.predict(self.images[0], verbose=False))

@@ -17,6 +17,7 @@ _CAPTURE_TARGET = ContextVar("klygo_capture_target", default=None)
 _CAPTURE_LOCK = threading.Lock()
 _CAPTURE_USERS = 0
 _CAPTURE_ROUTERS = None
+_ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 
 
 class _StreamRouter:
@@ -71,12 +72,6 @@ def _validate_logging(max_log_lines, log_interval, log_timezone=None, log_color=
 
 
 _sink = ContextVar("benchmark_progress_sink", default=None)
-
-_NOISY_PREFIXES = (
-    "Creating new Ultralytics Settings",
-    "View Ultralytics Settings",
-    "Update Settings with",
-)
 
 _CASE_DESCRIPTIONS = {
     "loading/info": "verify model metadata, schema flags, and info() contract",
@@ -218,30 +213,121 @@ class _Progress:
         self.lock, self.stop = threading.RLock(), threading.Event()
         self.handle = self.thread = self._log_file = None
         self._rendered = None
+        self._closed = False
+        self._status_width = 0
+        self._mode = "silent"
         if log_path is not None:
-            resolved = files.path(log_path)
-            files.mkdir(files.parent(resolved))
-            self._log_file = open(resolved, "a", encoding="utf-8")
+            try:
+                resolved = files.path(log_path)
+                files.mkdir(files.parent(resolved))
+                self._log_file = open(resolved, "a", encoding="utf-8", errors="backslashreplace")
+            except OSError as error:
+                self._diagnostic(f"could not open log file: {error}")
         if enabled:
+            self._mode = self._stream_mode()
             try:
                 from IPython import get_ipython
                 from IPython.display import DisplayHandle, Pretty
 
-                if get_ipython() is not None:
-                    self.handle = DisplayHandle()
-                    self.handle.display(Pretty(""))
+                shell = get_ipython()
+                if (
+                    getattr(shell, "kernel", None) is not None
+                    and callable(getattr(getattr(shell, "display_pub", None), "publish", None))
+                ):
+                    handle = DisplayHandle()
+                    handle.display(Pretty(""))
+                    self.handle, self._pretty = handle, Pretty
+                    self._mode = "notebook"
             except ImportError:
                 pass
+            except Exception as error:
+                self._diagnostic(f"notebook display initialization failed: {error}")
+        if self.enabled or self._log_file is not None:
             self.thread = threading.Thread(target=self._heartbeat, daemon=True)
             self.thread.start()
+
+    def _stream_mode(self):
+        try:
+            return "terminal" if self.output.isatty() else "plain"
+        except Exception:
+            return "plain"
+
+    @staticmethod
+    def _diagnostic(message):
+        try:
+            stream = _console_output(sys.stderr)
+            stream.write(f"Klygo benchmark: {message}\n")
+            stream.flush()
+        except Exception:
+            pass
+
+    def _file_entry(self, entry):
+        if self._log_file is None:
+            return
+        try:
+            self._log_file.write(entry + "\n")
+            self._log_file.flush()
+        except (OSError, ValueError) as error:
+            self._diagnostic(f"could not write benchmark log: {error}")
+            self._close_file()
+
+    def _close_file(self):
+        log_file, self._log_file = self._log_file, None
+        if log_file is not None:
+            try:
+                log_file.close()
+            except (OSError, ValueError) as error:
+                self._diagnostic(f"could not close benchmark log: {error}")
+
+    def _stream_write(self, text):
+        while self._mode in {"terminal", "plain", "notebook"}:
+            written = False
+            try:
+                try:
+                    self.output.write(text)
+                except UnicodeEncodeError as error:
+                    safe = text.encode(error.encoding, "backslashreplace").decode(error.encoding)
+                    self.output.write(safe)
+                written = True
+                self.output.flush()
+                return True
+            except Exception as error:
+                mode = self._mode
+                self._mode = "plain" if mode == "terminal" else "silent"
+                self._diagnostic(f"{mode} output failed: {error}")
+                if self._mode == "plain" and not written:
+                    text = _ANSI.sub("", text).replace("\r", "").strip()
+                    if not text:
+                        return False
+                    text += "\n"
+                else:
+                    return False
+        return False
+
+    def _emit(self, entry):
+        self._file_entry(entry)
+        if self._mode == "terminal":
+            prefix = "\r" + " " * self._status_width + "\r" if self._status_width else ""
+            self._status_width = 0
+            color = _colorize_line(entry) if self.log_color else entry
+            self._stream_write(prefix + color + "\n")
+        elif self._mode == "plain":
+            self._stream_write(entry + "\n")
+
+    def publish_summary(self, lines):
+        with self.lock:
+            if self._mode == "notebook" and len(lines) + 1 > self.lines.maxlen:
+                self._stream_write("".join(self._aligned(line) + "\n" for line in lines))
 
     def __enter__(self):
         return self
 
     def __exit__(self, error_type, error, traceback):
-        if error_type is not None:
-            self.update(f"{error_type.__name__}: {error}")
-        self.close()
+        try:
+            if error_type is not None:
+                self.update(f"{error_type.__name__}: {error}")
+        finally:
+            self.close()
 
     def _stamp(self):
         return datetime.now(self.tz).strftime("%H:%M:%S")
@@ -266,9 +352,8 @@ class _Progress:
         return bool(re.search(r"\d+%[|\s\u2500-\u259f]", line))
 
     def _flush_pending_bar(self):
-        if self._pending_file_bar is not None and self._log_file is not None:
-            self._log_file.write(self._pending_file_bar + "\n")
-            self._log_file.flush()
+        if self._pending_file_bar is not None:
+            self._emit(self._pending_file_bar)
         self._pending_file_bar = None
         self._active_bar = None
 
@@ -296,6 +381,7 @@ class _Progress:
                 self.current_case = ""
                 self.current_step = "LOADING"
                 self.step_started = time.monotonic()
+                self._next_slow_warn = 60
                 return
             status = rest.split(maxsplit=1)[0]
             if status in _ALL_OUTCOMES:
@@ -308,7 +394,11 @@ class _Progress:
                 self.step_started = time.monotonic()
                 return
             line = rest
-        if line.startswith("RUNNING "):
+        if line.startswith("LOADING "):
+            self.current_step = "LOADING"
+            self.step_started = time.monotonic()
+            self._next_slow_warn = 60
+        elif line.startswith("RUNNING "):
             self.current_case = line[len("RUNNING ") :].strip()
             self.current_step = f"RUN {self.current_case}"
             self.step_started = time.monotonic()
@@ -411,49 +501,46 @@ class _Progress:
             base = f"{tag:<5} {time_col:>{w}}  {subject}".rstrip()
             tail = reason or desc
             return f"{base} - {tail}" if tail else base
+        column = f"{job_num:>{w}}" if counter else dash
         if line.startswith(("WARNING:", "WARNING ")):
-            return f"WARN  {dash}  {line}"
-        return f"INFO  {dash}  {line}"
+            return f"WARN  {column}  {line}"
+        return f"INFO  {column}  {line}"
 
     def _heartbeat(self):
         while not self.stop.wait(self.log_interval):
             with self.lock:
+                elapsed = time.monotonic() - self.step_started
                 if (
-                    (self.enabled or self._log_file is not None)
-                    and self.current_case
-                    and time.monotonic() - self.step_started >= self._next_slow_warn
+                    (self.current_case or self.current_step == "LOADING")
+                    and elapsed >= self._next_slow_warn
+                    and not self._closed
                 ):
-                    elapsed_s = f"{float(self._next_slow_warn):.2f}s"
-                    desc = _describe_case(self.current_case)
-                    suffix = f" ({desc})" if desc else ""
+                    label = self.current_case or self.current_job or "Loading model"
+                    elapsed_s = f"{elapsed:.2f}s"
                     entry = (
                         f"[{self._stamp()}] PROG  {elapsed_s:>{self.time_width}}  "
-                        f"{self.current_case} - still running{suffix}"
-                    )[:2048]
-                    bar_key = ("PROG", self.current_case)
-                    if self._active_bar != bar_key or not self.lines:
-                        self._flush_pending_bar()
-                        self._active_bar = bar_key
-                        self._bar_started = self.step_started
-                        self.lines.append(entry)
-                    else:
-                        self.lines[-1] = entry
-                    self._pending_file_bar = entry
-                    self._next_slow_warn += 60
-            self._render()
+                        f"{label} - still running"
+                    )
+                    self._flush_pending_bar()
+                    self.lines.append(entry[:2048])
+                    self._emit(entry)
+                    self._next_slow_warn = elapsed + 60
+                self._render()
 
     def update(self, message):
         # File logs and IPC contain plain text only, even for colored backend logs.
-        message = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", str(message))
+        message = _ANSI.sub("", str(message))
         if self.sink is not None:
-            self.sink(message.replace("\r", " ")[:2048])
+            self.sink(message)
         if not self.enabled and self._log_file is None:
             return
         with self.lock:
+            if self._closed:
+                return
             first = not self.lines
             for raw in message.replace("\r\n", "\n").splitlines():
                 line = raw.rsplit("\r", 1)[-1].strip()
-                if not line or line.startswith(_NOISY_PREFIXES):
+                if not line:
                     continue
                 self._track_state(line)
                 clean_line = re.sub(r"^\[(\d+)/(\d+)\]\s*", "", line)
@@ -489,78 +576,68 @@ class _Progress:
                     self._pending_file_bar = entry
                     continue
                 self._flush_pending_bar()
-                entry = f"[{self._stamp()}] {self._aligned(line)}"[:2048]
-                if self.lines and self.lines[-1] == entry:
-                    continue
-                self.lines.append(entry)
-                if self._log_file is not None:
-                    self._log_file.write(entry + "\n")
-                    self._log_file.flush()
-            if self.enabled and first:
+                entry = f"[{self._stamp()}] {self._aligned(line)}"
+                self.lines.append(entry[:2048])
+                self._emit(entry)
+            if first:
                 self._render()
 
     def _render(self):
-        with self.lock:
-            if not self.enabled or not self.lines:
+        if self._mode not in {"notebook", "terminal"} or not self.lines:
+            return
+        elapsed = self._format_duration(time.monotonic() - self.started)
+        step_s = int(max(0, time.monotonic() - self.step_started))
+        job_part = f" | {self.current_job}" if self.current_job else ""
+        counts_part = (
+            f" | PASS={self.job_counts['PASS']} FAIL={self.job_counts['FAIL']}"
+            if self.current_job
+            else ""
+        )
+        header = f"Elapsed: {elapsed}{job_part} | {self.current_step} ({step_s}s){counts_part}"
+        if self._mode == "notebook":
+            body = [_colorize_line(line) for line in self.lines] if self.log_color else self.lines
+            if self.log_color:
+                header = f"\x1b[1;35m{header}\x1b[0m"
+            snapshot = "\n".join([header, *body])
+            if snapshot == self._rendered:
                 return
-            elapsed = self._format_duration(time.monotonic() - self.started)
-            step_s = int(max(0, time.monotonic() - self.step_started))
-            job_part = f" | {self.current_job}" if self.current_job else ""
-            counts_part = (
-                f" | PASS={self.job_counts['PASS']} FAIL={self.job_counts['FAIL']}"
-                if self.current_job
-                else ""
-            )
-            header = f"Elapsed: {elapsed}{job_part} | {self.current_step} ({step_s}s){counts_part}"
-            if self.handle is not None:
-                from IPython.display import Pretty
-
-                rendered_lines = (
-                    [_colorize_line(line) for line in self.lines]
-                    if self.log_color
-                    else list(self.lines)
-                )
-                rendered_header = (
-                    f"\x1b[1;35m{header}\x1b[0m" if self.log_color else header
-                )
-                current = f"{rendered_header}\n" + "\n".join(rendered_lines)
-                if current == self._rendered:
-                    return
-                self._rendered = current
-                self.handle.update(Pretty(current))
+            try:
+                self.handle.update(self._pretty(snapshot))
+            except Exception as error:
+                self._diagnostic(f"notebook display update failed: {error}")
+                self.handle = None
+                self._mode = self._stream_mode()
+                for entry in self.lines:
+                    if not self._stream_write(entry + "\n"):
+                        break
             else:
-                body = "\n".join(self.lines)
-                if body == self._rendered:
-                    return
-                self._rendered = body
-                last = self.lines[-1]
-                if getattr(self.output, "isatty", lambda: False)():
-                    out_line = _colorize_line(last) if self.log_color else last
-                    self.output.write("\r" + out_line[:200].ljust(200))
-                else:
-                    self.output.write(last + "\n")
-                self.output.flush()
+                self._rendered = snapshot
+        elif header != self._rendered or not self._status_width:
+            header = header[:200]
+            if self._stream_write("\r" + header.ljust(self._status_width)):
+                self._status_width = len(header)
+                self._rendered = header
 
     def close(self):
-        self.stop.set()
-        if self.thread is not None:
-            self.thread.join(timeout=2)
         with self.lock:
-            self._flush_pending_bar()
-            if self._log_file is not None:
-                self._log_file.flush()
-        self._render()
-        if (
-            self.enabled
-            and self.handle is None
-            and getattr(self.output, "isatty", lambda: False)()
-        ):
-            self.output.write("\n")
-            self.output.flush()
-        with self.lock:
-            if self._log_file is not None:
-                self._log_file.close()
-                self._log_file = None
+            if self._closed:
+                return
+            self._closed = True
+            self.stop.set()
+        try:
+            if self.thread is not None:
+                self.thread.join(timeout=2)
+            with self.lock:
+                try:
+                    self._flush_pending_bar()
+                    self._render()
+                    if self._mode == "terminal" and self._status_width:
+                        self._stream_write("\n")
+                finally:
+                    self.handle = None
+        finally:
+            with self.lock:
+                self._close_file()
 
 
 class _LogStream:
@@ -574,6 +651,7 @@ class _LogStream:
 
     def write(self, text):
         # Coalesce carriage-return redraws and split before accumulation so logs stay bounded.
+        length = len(text)
         text = text.replace("\r\n", "\n")
         for offset in range(0, len(text), 2048):
             chunk = text[offset : offset + 2048]
@@ -586,7 +664,7 @@ class _LogStream:
             if len(self.pending) >= 2048:
                 self._progress.update(self.pending[:2048])
                 self.pending = self.pending[2048:]
-        return len(text)
+        return length
 
     def flush(self):
         if self.pending.strip():

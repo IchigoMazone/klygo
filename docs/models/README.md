@@ -326,7 +326,7 @@ inference settings. See the [benchmark contract](api/Detector.md#benchmark-runti
 ### Compatibility benchmark
 
 [`models.benchmark()`](api/benchmark.md) orchestrates the same instance benchmark
-across concrete model IDs or caller-owned wrappers. Supply 16 real images and a
+across concrete model IDs or reloadable model metadata. Supply 16 real images and a
 real 32-frame video. `preset="compatibility"` selects Level 1; `preset=None` selects
 latency measurement. Level 2 `preset="representative"` measures raw/native/managed performance, stage
 timing and mAP on COCO128 by default or supplied labeled data. Level 3 remains
@@ -337,8 +337,7 @@ See the [runnable example](../../examples/models/benchmark.py).
 Pass scalar values or lists to `models.benchmark(device=..., dtype=...,
 device_map=...)` to test runtime combinations in separate workers. Non-null maps
 own placement and run once per dtype with `device=None`. Per-model `load_options`
-replace common axes. Each configuration has its own result and resume checkpoint;
-already-loaded wrappers retain their existing runtime and reject sweep options.
+replace common axes. Each configuration has its own result and resume checkpoint.
 
 The same runtime choices are accepted by `detector.benchmark(...)`: temporary
 models reload effective metadata through the shared orchestrator, while the

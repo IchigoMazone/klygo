@@ -185,10 +185,11 @@ class TestBenchmarkOptions(unittest.TestCase):
             )
         self.assertTrue(torch.equal(state, torch.random.get_rng_state()))
 
-    def test_borrowed_model_seed_list_reuses_current_model_safely(self):
-        before = deepcopy(self.model.predict_config)
+    def test_model_metadata_seed_list_reaches_each_job(self):
+        metadata = self.model.metadata.to_dict()
+        metadata["class"] = "test.models.test_benchmark.BenchmarkDetector"
         report = models.benchmark(
-            [self.model],
+            metadata,
             preset=None,
             source=self.images[:1],
             seed=[7, 13],
@@ -198,13 +199,11 @@ class TestBenchmarkOptions(unittest.TestCase):
         )
         self.assertTrue(report["passed"], report)
         self.assertEqual([row["seed"] for row in report["cases"]], [7, 13])
-        self.assertEqual(self.model.predict_config, before)
-        self.assertIsNotNone(self.model.predict(self.images[0], verbose=False))
 
     def test_custom_max_lines_bounds_one_display(self):
         handle = Mock()
         with (
-            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.get_ipython", return_value=Mock(kernel=object(), display_pub=Mock())),
             patch("IPython.display.DisplayHandle", return_value=handle),
         ):
             with _Progress(True, max_log_lines=3, log_interval=0.25) as progress:
@@ -243,7 +242,7 @@ class TestBenchmarkOptions(unittest.TestCase):
     def test_one_line_window_still_throttles_display_updates(self):
         handle = Mock()
         with (
-            patch("IPython.get_ipython", return_value=object()),
+            patch("IPython.get_ipython", return_value=Mock(kernel=object(), display_pub=Mock())),
             patch("IPython.display.DisplayHandle", return_value=handle),
         ):
             with _Progress(True, max_log_lines=1, log_interval=60) as progress:

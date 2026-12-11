@@ -268,7 +268,7 @@ def _weights(model):
     }
 
 
-def _environment():
+def _environment(*, probe_torch=True):
     import klygo
 
     versions = {}
@@ -299,8 +299,8 @@ def _environment():
         for p in files.find(root)
         if files.extension(p) in {".py", ".json"}
     }
-    torch = sys.modules.get("torch")
-    if torch is None:
+    torch = sys.modules.get("torch") if probe_torch else None
+    if probe_torch and torch is None:
         try:
             import torch
         except ImportError:

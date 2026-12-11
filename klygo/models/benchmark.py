@@ -1,10 +1,11 @@
 """Sequential orchestration of the single-model benchmark API."""
 
 from collections.abc import Mapping
+from contextlib import ExitStack, contextmanager
 import gc
 import multiprocessing
+from subprocess import SubprocessError
 import sys
-import tempfile
 import time
 from types import SimpleNamespace
 
@@ -20,17 +21,18 @@ from ._benchmark import (
     _seeds,
     _validate_compatibility,
     _validate_output_saving,
-    _weights,
     _images,
     _resolve_compatibility_inputs,
     _video,
 )
 
 from ._benchmark_logging import _Progress, _capture, _event_sink, _validate_logging
+from ._benchmark_subprocess import _probe, _run_external, _transport
 
 __all__ = ["benchmark"]
 
 _UNSET = object()
+_TARGET_ERRORS = (KeyError, OSError, ValueError, RuntimeError, SubprocessError)
 _BENCHMARK_DEFAULTS = {
     "preset": "compatibility",
     "seed": 42,
@@ -119,7 +121,58 @@ def _status(error):
     return "FAIL"
 
 
-def _run(model_source, loading, options, allow_remote_code):
+def _model_metadata(source):
+    from .load import _resolve
+
+    if isinstance(source, Mapping):
+        return source
+    if files.is_file(source) and files.extension(source).lower() == ".json":
+        return files.load(source, verbose=False)
+    return _resolve(source) or {}
+
+
+def _registered_targets(named_models):
+    from klygo import environments
+    from klygo.environments._resources import layout_paths
+    from ._environment import resolve_environment_profile
+
+    if not files.is_file(layout_paths()["registry"]):
+        return {}
+    by_profile = {}
+    targets = {}
+    for name, model in named_models:
+        try:
+            metadata = _model_metadata(model)
+        except (OSError, ValueError):
+            # Let the normal loader report unreadable or invalid metadata.
+            continue
+        if not isinstance(metadata, Mapping):
+            continue
+        profile = resolve_environment_profile(metadata, source_id=model)
+        if profile is None:
+            continue
+        if profile not in by_profile:
+            try:
+                by_profile[profile] = environments.get(profile)
+            except KeyError:
+                by_profile[profile] = None
+        target = by_profile[profile]
+        if target is not None:
+            targets[name] = target
+    return targets
+
+
+@contextmanager
+def _target_snapshot(target, folder):
+    from klygo import environments
+
+    with target.lease():
+        current = environments.get(target.name)
+        activation = current.environ
+        yield current.python, activation, _probe(current, activation, folder)
+
+
+def _run(model_source, loading, options, allow_remote_code, *, validate_profile=False):
     """Load once and delegate once; all prediction checks belong to the instance."""
     from klygo import models
 
@@ -129,22 +182,7 @@ def _run(model_source, loading, options, allow_remote_code):
     requested_map = None
     started = time.perf_counter()
     try:
-        from .load import _resolve
-
-        metadata = (
-            model_source._metadata
-            if isinstance(model_source, BaseModel)
-            else (
-                model_source
-                if isinstance(model_source, Mapping)
-                else (
-                    files.load(model_source, verbose=False)
-                    if files.is_file(model_source)
-                    and files.extension(model_source) == ".json"
-                    else _resolve(model_source) or {}
-                )
-            )
-        )
+        metadata = _model_metadata(model_source)
         locate = "LocateAnything" in str(metadata.get("class", ""))
         remote = (
             locate
@@ -157,6 +195,19 @@ def _run(model_source, loading, options, allow_remote_code):
                 "status": "SKIPPED_POLICY",
                 "reason": "Remote model code requires allow_remote_code=True",
             }
+        if validate_profile:
+            from klygo import environments
+            from ._environment import resolve_environment_profile, _validate_profile_dependencies
+
+            profile = resolve_environment_profile(metadata, source_id=model_source)
+            if profile is not None:
+                try:
+                    _validate_profile_dependencies(profile, environments.current())
+                except RuntimeError as error:
+                    return {
+                        "status": "SKIPPED_ENVIRONMENT", "phase": "load",
+                        "error_type": type(error).__name__, "reason": str(error),
+                    }
         if locate and allow_remote_code:
             loading = {**loading, "model_trust_remote_code": True}
         requested_map = loading.get(
@@ -195,11 +246,16 @@ def _run(model_source, loading, options, allow_remote_code):
         outcome = {
             "status": "PASS" if passed else "FAIL",
             "report": report,
-            "load_seconds": (
-                load_seconds if not isinstance(model_source, BaseModel) else None
-            ),
+            "load_seconds": load_seconds,
             "seconds": time.perf_counter() - started,
         }
+        if validate_profile:
+            model_config = model.metadata.get("model", {})
+            outcome["effective_runtime"] = {
+                key: _plain(model_config[key])
+                for key in ("device", "dtype", "device_map")
+                if key in model_config
+            }
         if not passed:
             failed = [
                 f"{item.get('id')}: {item.get('reason') or item.get('status')}"
@@ -249,17 +305,15 @@ def _run(model_source, loading, options, allow_remote_code):
     finally:
         model = None
         gc.collect()
-        if not isinstance(model_source, BaseModel):
-            torch = sys.modules.get("torch")
-            if torch is not None and torch.cuda.is_initialized():
-                torch.cuda.empty_cache()
-            # Workers own their TensorFlow/Keras sessions; borrowed wrappers do not.
-            keras = sys.modules.get("keras")
-            if keras is not None:
-                keras.backend.clear_session()
-            paddle = sys.modules.get("paddle")
-            if paddle is not None and paddle.device.is_compiled_with_cuda():
-                paddle.device.cuda.empty_cache()
+        torch = sys.modules.get("torch")
+        if torch is not None and torch.cuda.is_initialized():
+            torch.cuda.empty_cache()
+        keras = sys.modules.get("keras")
+        if keras is not None:
+            keras.backend.clear_session()
+        paddle = sys.modules.get("paddle")
+        if paddle is not None and paddle.device.is_compiled_with_cuda():
+            paddle.device.cuda.empty_cache()
 
 
 def _worker(connection, model_source, loading, options, allow_remote_code):
@@ -384,10 +438,10 @@ def benchmark(
 
     Parameters
     ----------
-    model_ids : str, BaseModel, mapping or sequence, optional
-        Concrete load names, reloadable metadata mappings or loaded wrappers. None selects all concrete
-        registry candidates, or one model per library for representative. Strings and metadata run in fresh spawned processes; loaded
-        wrappers run in the caller and cannot have a hard deadline.
+    model_ids : str, mapping or sequence, optional
+        Concrete load names, JSON paths, or reloadable metadata mappings.
+        None selects all concrete registry candidates, or one model per library
+        for representative. Use model.benchmark() to measure a loaded model.
     source : object, optional
         Finite images forwarded to the instance API.
     preset : {"compatibility", "representative", None}, default="compatibility"
@@ -410,13 +464,13 @@ def benchmark(
     device, dtype, device_map : object or list, optional
         Common load-time runtime choices. Lists expand into combinations; non-null
         device_map choices run once per dtype with device=None. Per-model
-        load_options replace these axes. Existing wrappers cannot be reconfigured.
+        load_options replace these axes.
     allow_remote_code : bool, default=False
         Explicitly opt into the pinned Locate Anything remote implementation.
     timeout : float, default=600
         Hard deadline in seconds per string model job, including loading.
     verbose : bool, default=True
-        Update a bounded live display once per second; no backend logs are saved.
+        Show progress in the current notebook or terminal. File logging is controlled separately.
     max_log_lines : int, default=25
         Maximum recent log lines retained in the live display.
     log_interval : float, default=1
@@ -449,15 +503,22 @@ def benchmark(
     ------
     ValueError
         Invalid arguments, preset, or incompatible resume manifest.
+    TypeError
+        A loaded model instance or unsupported model source was provided.
     FileExistsError
         A checkpoint exists without resume=True.
 
     Notes
     -----
-    This function contains no prediction or measurement implementation. In a
-    Python script, call it under an if __name__ == "__main__" guard. The level-3
+    Reloadable models use the registered environment matching their profile,
+    or the current interpreter when no environment is registered. Use paths or
+    JSON-compatible inputs and options for external jobs. In a Python script,
+    call this function under an if __name__ == "__main__" guard. The level-3
     application preset is reserved for future implementation.
     """
+    if "env" in kwargs:
+        raise TypeError("models.benchmark() does not accept env; it selects environments by model profile")
+
     cfg = _resolve_benchmark_config(
         {
             "preset": preset,
@@ -567,17 +628,15 @@ def benchmark(
     if not selected:
         raise ValueError("model_ids must not be empty")
     for item in selected:
-        validators.validate_type(item, (str, BaseModel, Mapping), "model_ids entry")
-    names = [
-        (
-            item.model_id
-            if isinstance(item, BaseModel)
-            else (
-                str(item.get("model_id") or item.get("class") or "custom-model")
-                if isinstance(item, Mapping)
-                else item
+        if isinstance(item, BaseModel):
+            raise TypeError(
+                "models.benchmark() requires a model ID or reloadable metadata. "
+                "Use model.benchmark() for an already-loaded model."
             )
-        )
+        validators.validate_type(item, (str, Mapping), "model_ids entry")
+    names = [
+        str(item.get("model_id") or item.get("class") or "custom-model")
+        if isinstance(item, Mapping) else item
         for item in selected
     ]
     if len(set(names)) != len(names):
@@ -585,6 +644,9 @@ def benchmark(
     loading = {} if load_options is None else dict(load_options)
     if set(loading) - set(names):
         raise ValueError("load_options keys must identify selected models")
+    if any(isinstance(config, Mapping) and "env" in config for config in loading.values()):
+        raise TypeError("benchmark load_options do not accept env; use the model's environment profile")
+    targets = _registered_targets(zip(names, selected))
     if preset == "compatibility":
         for model_name, model_load in loading.items():
             if isinstance(model_load, Mapping):
@@ -604,16 +666,11 @@ def benchmark(
         _choices(value, key)
     jobs = []
     for name, item in zip(names, selected):
-        if isinstance(item, BaseModel):
-            if loading.get(name) or any(value is not None for value in common.values()):
-                raise ValueError(
-                    "Runtime choices cannot reconfigure an already-loaded model; pass its load ID instead"
-                )
-            profiles = [
-                ({key: item.metadata.get("model", {}).get(key) for key in common}, {})
-            ]
-        else:
-            profiles = _profiles(loading.get(name, {}), common)
+        profiles = _profiles(loading.get(name, {}), common)
+        if name in targets:
+            _transport(item)
+            for _, load_kwargs in profiles:
+                _transport(load_kwargs)
         for runtime, load_kwargs in profiles:
             for run_seed in seeds:
                 identity = {"runtime": runtime, "seed": run_seed}
@@ -707,20 +764,37 @@ def benchmark(
         ],
         "options": _plain(options, content=True),
         "data": data_identity,
-        "loaded_models": {
-            name: {
-                "metadata": _plain(item._metadata.to_dict(), content=True),
-                "settings": _plain(getattr(item, "predict_config", {})),
-                "weights": _weights(item),
-            }
-            for name, item in zip(names, selected)
-            if isinstance(item, BaseModel)
-        },
+        "loaded_models": {},
         "allow_remote_code": allow_remote_code,
         "timeout": timeout,
-        "environment": _environment(),
+        "environment": _environment(probe_torch=len(targets) < len(names)),
     }
-    with tempfile.TemporaryDirectory(prefix="klygo-models-benchmark-") as temporary:
+    if targets:
+        _transport(options)
+        for job in manifest["jobs"]:
+            target = targets.get(job["model_id"])
+            job["target_environment"] = target.name if target is not None else None
+    with files.temp_dir(prefix="klygo-models-benchmark-") as temporary:
+        workspace = files.path(temporary)
+        identities = {}
+        unavailable = {}
+        for target in targets.values():
+            if target.name in identities:
+                continue
+            try:
+                with (
+                    files.temp_dir(dir=workspace, prefix="probe-") as probe_dir,
+                    _target_snapshot(target, files.path(probe_dir)) as (_, _, identity),
+                ):
+                    identities[target.name] = identity
+            except _TARGET_ERRORS as error:
+                unavailable[target.name] = str(error)
+                identities[target.name] = {
+                    "name": target.name, "python_executable": str(target.python),
+                    "unavailable": True,
+                }
+        if targets:
+            manifest["target_environments"] = identities
         root = files.path(save if save is not None else temporary)
         store = _Store(
             root,
@@ -782,18 +856,44 @@ def benchmark(
                 def job_progress(message):
                     store.progress.update(f"[{job_index}/{total_jobs}] {message}")
 
+                target = targets.get(name)
                 try:
-                    if isinstance(model_source, BaseModel):
-                        with (
-                            _event_sink(job_progress),
-                            _capture(store.progress),
-                        ):
-                            outcome = _run(
-                                model_source,
-                                load_kwargs,
-                                call_options,
-                                allow_remote_code,
-                            )
+                    if target is not None and target.name in unavailable:
+                        outcome = {
+                            "status": "SKIPPED_ENVIRONMENT",
+                            "phase": "startup",
+                            "reason": unavailable[target.name],
+                        }
+                    elif target is not None:
+                        with files.temp_dir(dir=workspace, prefix="job-") as job, ExitStack() as lease:
+                            job_path = files.path(job)
+                            try:
+                                python, activation, identity = lease.enter_context(
+                                    _target_snapshot(target, job_path)
+                                )
+                                if identity != identities[target.name]:
+                                    raise ValueError(
+                                        f"Environment {target.name!r} changed since benchmark preflight. "
+                                        "Use a new run directory to benchmark the updated environment."
+                                    )
+                            except _TARGET_ERRORS as error:
+                                outcome = {
+                                    "status": "SKIPPED_ENVIRONMENT",
+                                    "phase": "startup",
+                                    "reason": str(error),
+                                }
+                            else:
+                                outcome = _run_external(
+                                    python, activation, job_path,
+                                    {
+                                        "id": job_id,
+                                        "model_source": _transport(model_source),
+                                        "loading": _transport(load_kwargs),
+                                        "options": _transport(call_options),
+                                        "allow_remote_code": allow_remote_code,
+                                    },
+                                    timeout, SimpleNamespace(update=job_progress),
+                                )
                     else:
                         outcome = _isolated(
                             model_source,
@@ -847,10 +947,10 @@ def benchmark(
                 store.progress.update(line)
             return store.report
         finally:
-            store.close()
-            if verbose and len(store.report.get("cases", [])) + 2 > max_log_lines:
-                for line in summary_lines:
-                    print(store.progress._aligned(line))
+            try:
+                store.progress.publish_summary(summary_lines)
+            finally:
+                store.close()
 
 
 benchmark.config = benchmark_config
