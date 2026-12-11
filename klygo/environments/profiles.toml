@@ -49,7 +49,7 @@ backend = "Hugging Face"
 [profiles.keras]
 python = "3.11"
 python_locked = false
-dependencies = ["keras>=3.8,<4.0", "torch>=2.7,<3.0"]
+dependencies = ["keras>=3.8,<4.0", "torch>=2.7,<3.0", "tensorflow"]
 backend = "Keras"
 
 [profiles.keras-hub]
@@ -61,7 +61,7 @@ backend = "Keras"
 [profiles.keras-cv]
 python = "3.11"
 python_locked = false
-dependencies = ["torch>=2.7,<3.0", "keras-cv>=0.9,<0.10"]
+dependencies = ["torch>=2.7,<3.0", "keras-cv>=0.9,<0.10", "tensorflow"]
 backend = "Keras"
 
 [profiles.rfdetr]
@@ -79,7 +79,7 @@ backend = "TensorFlow"
 [profiles.paddle]
 python = "3.11"
 python_locked = false
-dependencies = ["paddlepaddle"]
+dependencies = ["paddlepaddle", "paddledet"]
 backend = "PaddleDetection"
 
 [profiles.detectron2]

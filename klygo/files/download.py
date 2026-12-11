@@ -48,7 +48,7 @@ def download(
     backend: str = "auto",
     mode: str = "auto",
     recursive: bool = True,
-    extract: bool = True,
+    extract: bool = False,
     keep_archive: bool = False,
     resume: bool = True,
     workers: int = 4,
@@ -173,7 +173,7 @@ def download(
         else:
             result_path = provider.download_file(resource, destination_dir, **transfer_kwargs)
 
-        if extract and mode in ("auto", "archive") and result_path.is_file() and provider.name != "local":
+        if extract and result_path.is_file() and provider.name != "local":
             state = DownloadState.EXTRACTING
             result_path = extract_archive_safely(
                 result_path,
