@@ -222,6 +222,43 @@ def _signature_precision(signature: tuple[Any, ...], bits: int) -> tuple[Any, ..
     )
 
 
+def _coerce_names(value: Any) -> Optional[Mapping[int, Any] | Sequence[Any]]:
+    """Convert JSON string class IDs back to integers before delegating to ``_names``."""
+    if value is None:
+        return None
+    if isinstance(value, Mapping):
+        converted: dict[Any, Any] = {}
+        for k, v in value.items():
+            if isinstance(k, str) and k.isdigit():
+                converted[int(k)] = v
+            else:
+                converted[k] = v
+        return converted
+    return value
+
+
+def _restore_lazy_source(source_path: Optional[str], frame_index: int) -> Any:
+    """Lazily restore an accessible image or video frame source without decoding pixels."""
+    if not source_path or not isinstance(source_path, str):
+        return None
+    if not files.is_file(source_path):
+        return None
+    try:
+        from klygo import media
+
+        ext = files.extension(source_path).lower()
+        if ext in media.IMAGE_SUFFIXES:
+            return media.LazyImage(source_path)
+        if ext in media.VIDEO_SUFFIXES:
+            frames = media.load(source_path, stream=False, verbose=False)
+            if 0 <= frame_index < len(frames):
+                return frames[frame_index]
+            return None
+        return media.LazyImage(source_path)
+    except Exception:
+        return None
+
+
 class Detection:
     """Contain annotations and source identity for one image or video frame."""
 
@@ -1407,6 +1444,37 @@ class Detection:
                 "source_path": self.source_path, "image_size": list(self.image_size),
                 "metadata": deepcopy(self.metadata), "names": self.names,
                 "boxes": boxes_dicts}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Detection":
+        """Restore a :class:`Detection` frame from a serialized dictionary."""
+        validators.validate_type(data, Mapping, "data")
+        if "image_size" not in data or data["image_size"] is None:
+            raise ValueError("Detection dictionary must contain 'image_size'")
+        raw_boxes = data.get("boxes", ())
+        if isinstance(raw_boxes, (str, bytes)) or not isinstance(raw_boxes, Iterable):
+            raise TypeError("boxes must be an iterable of box mappings")
+        boxes = [Box.from_dict(item) for item in raw_boxes]
+
+        frame_index = data.get("frame_index", 0)
+        source_path = data.get("source_path")
+        if source_path is not None and not isinstance(source_path, str):
+            raise TypeError("source_path must be a string or None")
+        lazy_source = _restore_lazy_source(
+            source_path,
+            frame_index if isinstance(frame_index, int) and not isinstance(frame_index, bool) else -1,
+        )
+
+        return cls(
+            boxes,
+            source_id=data.get("source_id"),
+            frame_index=frame_index,
+            source_path=source_path,
+            image_size=tuple(data["image_size"]),
+            source=lazy_source,
+            metadata=data.get("metadata"),
+            names=_coerce_names(data.get("names")),
+        )
 
     def _mark_restored(self) -> None:
         """Mark coordinates as restored without applying the trace again."""
@@ -2906,6 +2974,27 @@ class Detections:
         return {"count": self.count, "total_frames": self.total_frames,
                 "total_objects": self.total_objects, "names": self.names,
                 "metadata": deepcopy(self.metadata), "frames": [f.to_dict() for f in self]}
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Detections":
+        """Restore a materialized :class:`Detections` collection from a dictionary."""
+        validators.validate_type(data, Mapping, "data")
+        if "frames" not in data:
+            raise ValueError("Detections dictionary must contain 'frames'")
+        raw_frames = data["frames"]
+        if isinstance(raw_frames, (str, bytes)) or not isinstance(raw_frames, Iterable):
+            raise TypeError("frames must be an iterable of detection mappings")
+        frames = [Detection.from_dict(frame) for frame in raw_frames]
+        return cls(
+            frames,
+            metadata=data.get("metadata"),
+            names=_coerce_names(data.get("names")),
+        )
+
+    @classmethod
+    def load(cls, path: Any) -> "Detections":
+        """Load serialized :class:`Detections` from a JSON file created by ``export(format='json')``."""
+        return cls.from_dict(files.load(path, verbose=False))
 
     def save_images(self, output_dir: Any, prefix: str = "frame", mode: str = "default", *,
                     extension: str = ".jpg", show_labels: bool = True,

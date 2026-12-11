@@ -367,6 +367,24 @@ class Box:
                 "score": self._score, "box": list(self._box), "track_id": self._track_id,
                 "metadata": deepcopy(self._metadata) if self._metadata else {}}
 
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "Box":
+        """Restore a :class:`Box` from a serialized dictionary."""
+        validators.validate_type(data, Mapping, "data")
+        if "box" not in data:
+            raise ValueError("Box dictionary must contain 'box'")
+        if "label" not in data:
+            raise ValueError("Box dictionary must contain 'label'")
+        return cls(
+            data["box"],
+            label=data["label"],
+            score=data.get("score", 1.0),
+            class_id=data.get("class_id"),
+            uid=data.get("uid"),
+            track_id=data.get("track_id"),
+            metadata=data.get("metadata"),
+        )
+
     def __iter__(self) -> Iterator[float]:
         """Yield box coordinates (xmin, ymin, xmax, ymax)."""
         yield from self._box
