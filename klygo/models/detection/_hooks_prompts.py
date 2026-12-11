@@ -338,7 +338,3 @@ class InstructionPrompt:
 
 
 # Outputs
-
-
-_EMPTY_BOXES = np.empty((0, 4), dtype=np.float64)
-

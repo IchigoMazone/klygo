@@ -26,6 +26,9 @@ from .results import build_detections
 from ._hooks_transforms import _normalize_names
 
 
+_EMPTY_BOXES = np.empty((0, 4), dtype=np.float64)
+
+
 _EMPTY_SCORES = np.empty((0,), dtype=np.float64)
 
 
