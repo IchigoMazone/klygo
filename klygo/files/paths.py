@@ -776,9 +776,93 @@ def parent(value: PathInput) -> Path:
     return path(value).parent
 
 
+def expanduser(value: PathInput) -> Path:
+    """Expand a leading ``~`` or ``~user`` component in ``value``."""
+    return Path(os.path.expanduser(os.fspath(value)))
+
+
+def expandvars(value: PathInput) -> Path:
+    """Expand environment variables such as ``$HOME`` or ``%USERPROFILE%``."""
+    return Path(os.path.expandvars(os.fspath(value)))
+
+
+def is_relative(value: PathInput) -> bool:
+    """Return whether ``value`` is a relative path."""
+    return not is_absolute(value)
+
+
+def match(value: PathInput, pattern: str) -> bool:
+    """Return whether ``value`` matches a glob ``pattern``."""
+    validate_type(pattern, str, "pattern")
+    return path(value).match(pattern)
+
+
+def parts(value: PathInput) -> tuple[str, ...]:
+    """Return the individual path components of ``value``."""
+    return path(value).parts
+
+
+def drive(value: PathInput) -> str:
+    """Return the drive or UNC share prefix of ``value``."""
+    return path(value).drive
+
+
+def root(value: PathInput) -> str:
+    """Return the root separator component of ``value``."""
+    return path(value).root
+
+
+def anchor(value: PathInput) -> str:
+    """Return the combined ``drive + root`` anchor of ``value``."""
+    return path(value).anchor
+
+
+def as_uri(value: PathInput) -> str:
+    """Convert an absolute path to a ``file://`` URI."""
+    return resolve(value).as_uri()
+
+
+def from_uri(uri: str) -> Path:
+    """Convert a ``file://`` URI into a local :class:`pathlib.Path`."""
+    validate_type(uri, str, "uri")
+    from urllib.parse import urlparse
+    from urllib.request import url2pathname
+
+    parsed = urlparse(uri)
+    if parsed.scheme.lower() != "file":
+        raise ValueError(f"Expected a file:// URI, got {uri!r}")
+    if parsed.netloc and parsed.netloc.lower() != "localhost":
+        unc = f"//{parsed.netloc}{parsed.path}"
+        return Path(url2pathname(unc))
+    return Path(url2pathname(parsed.path))
+
+
+_WIN_RESERVED_STEMS = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def is_reserved(value: PathInput) -> bool:
+    """Return whether any component of ``value`` is a Windows reserved device name."""
+    candidate = path(value)
+    if hasattr(os.path, "isreserved"):
+        return bool(os.path.isreserved(candidate))
+    if hasattr(candidate, "is_reserved"):
+        return bool(candidate.is_reserved())
+    for part in candidate.parts:
+        stem_part = part.split(".", 1)[0].upper()
+        if stem_part in _WIN_RESERVED_STEMS:
+            return True
+    return False
+
+
 __all__ = [
     "path", "join", "normalize", "resolve", "relative", "is_within",
     "common_path", "replace_root", "with_name", "with_stem",
     "with_extension", "unique_path", "extensions", "compound_extension",
     "parents", "is_absolute", "as_posix", "name", "stem", "extension", "parent",
+    "expanduser", "expandvars", "is_relative", "match", "parts",
+    "drive", "root", "anchor", "as_uri", "from_uri", "is_reserved",
 ]

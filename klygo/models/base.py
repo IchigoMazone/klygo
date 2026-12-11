@@ -49,7 +49,17 @@ class BaseModel(ABC):
         )
         self.class_name: str = f"{self.__class__.__module__}.{self.__class__.__qualname__}"
         self._settings: Dict[str, Any] = utils.parameter_groups(self.metadata)
+        self._env_info: Optional[Dict[str, Any]] = (
+            dict(self.metadata.get("environment"))
+            if isinstance(self.metadata.get("environment"), Mapping)
+            else None
+        )
         self.state = "READY"
+
+    @property
+    def env(self) -> Optional[Dict[str, Any]]:
+        """Safe runtime environment metadata for this loaded model."""
+        return dict(self._env_info) if self._env_info is not None else None
 
     @property
     def backend(self) -> str:

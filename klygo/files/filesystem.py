@@ -713,7 +713,225 @@ def rename(path: PathInput, new_name_or_path: PathInput, overwrite: bool = False
             shutil.rmtree(staging)
 
 
+def _reject_root_path(candidate: Path, operation: str) -> None:
+    resolved = candidate.resolve(strict=False)
+    if resolved == resolved.parent:
+        raise ValueError(f"Refusing destructive {operation}() on root path: {resolved}")
+
+
+def is_empty(path: PathInput) -> bool:
+    """Return whether a file has zero bytes or a directory has no entries."""
+    candidate = _to_path(path)
+    if not exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    if is_file(candidate):
+        return candidate.stat().st_size == 0
+    if is_dir(candidate):
+        return next(candidate.iterdir(), None) is None
+    raise ValueError(f"Path must be a file or directory: {candidate}")
+
+
+def is_mount(path: PathInput) -> bool:
+    """Return whether ``path`` is a filesystem mount point."""
+    return os.path.ismount(_to_path(path))
+
+
+def is_junction(path: PathInput) -> bool:
+    """Return whether ``path`` is a Windows directory junction."""
+    candidate = _to_path(path)
+    if hasattr(os.path, "isjunction"):
+        return bool(os.path.isjunction(candidate))
+    return False
+
+
+def touch(path: PathInput, mode: int = 0o666, exist_ok: bool = True) -> Path:
+    """Create an empty file or update its modification timestamp."""
+    candidate = _to_path(path)
+    if candidate.parent:
+        mkdir(candidate.parent, parents=True, exist_ok=True)
+    candidate.touch(mode=mode, exist_ok=exist_ok)
+    return candidate
+
+
+def clear(path: PathInput) -> None:
+    """Remove all entries inside a directory while preserving the directory itself."""
+    candidate = _to_path(path)
+    if not exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    if not is_dir(candidate):
+        raise ValueError(f"clear() requires a directory: {candidate}")
+    _reject_root_path(candidate, "clear")
+    for entry in candidate.iterdir():
+        remove(entry, recursive=True)
+
+
+def replace(source: PathInput, target: PathInput) -> Path:
+    """Atomically replace ``target`` with ``source`` where supported by the OS."""
+    src = _to_path(source)
+    dst = _to_path(target)
+    if not _entry_exists(src):
+        raise FileNotFoundError(f"Source does not exist: {src}")
+    if dst.parent:
+        mkdir(dst.parent, parents=True, exist_ok=True)
+    os.replace(src, dst)
+    return dst
+
+
+def sync(
+    source: PathInput,
+    target: PathInput,
+    *,
+    delete: bool = False,
+    overwrite: bool = True,
+) -> dict[str, int]:
+    """Synchronize files from ``source`` directory into ``target`` directory."""
+    src_dir = _to_path(source)
+    dst_dir = _to_path(target)
+    if not is_dir(src_dir):
+        raise ValueError(f"sync() source must be a directory: {src_dir}")
+    _reject_root_path(dst_dir, "sync")
+    mkdir(dst_dir, parents=True, exist_ok=True)
+
+    copied = 0
+    skipped = 0
+    deleted = 0
+    src_rel_paths: set[Path] = set()
+
+    for item in src_dir.rglob("*"):
+        if item.is_symlink():
+            continue
+        rel = item.relative_to(src_dir)
+        src_rel_paths.add(rel)
+        dest_item = dst_dir / rel
+        if item.is_dir():
+            mkdir(dest_item, parents=True, exist_ok=True)
+        elif item.is_file():
+            if dest_item.exists() and not overwrite:
+                skipped += 1
+                continue
+            src_stat = item.stat()
+            if (
+                dest_item.exists()
+                and dest_item.is_file()
+                and dest_item.stat().st_size == src_stat.st_size
+                and int(dest_item.stat().st_mtime) == int(src_stat.st_mtime)
+            ):
+                skipped += 1
+                continue
+            mkdir(dest_item.parent, parents=True, exist_ok=True)
+            shutil.copy2(item, dest_item)
+            copied += 1
+
+    if delete:
+        for existing in sorted(dst_dir.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            rel = existing.relative_to(dst_dir)
+            if rel not in src_rel_paths:
+                remove(existing, recursive=True, missing_ok=True)
+                deleted += 1
+
+    return {"copied": copied, "skipped": skipped, "deleted": deleted}
+
+
+def truncate(path: PathInput, size: int = 0) -> Path:
+    """Truncate a regular file to ``size`` bytes."""
+    validate_type(size, int, "size")
+    if size < 0:
+        raise ValueError("size must be non-negative")
+    candidate = _to_path(path)
+    if not is_file(candidate):
+        raise FileNotFoundError(f"File does not exist: {candidate}")
+    with candidate.open("r+b") as stream:
+        stream.truncate(size)
+    return candidate
+
+
+def symlink(
+    target: PathInput,
+    link_path: PathInput,
+    *,
+    target_is_directory: Optional[bool] = None,
+    overwrite: bool = False,
+) -> Path:
+    """Create a symbolic link at ``link_path`` pointing to ``target``."""
+    tgt = _to_path(target, expand_user=False)
+    lnk = _to_path(link_path)
+    if _entry_exists(lnk):
+        if not overwrite:
+            raise FileExistsError(f"Destination exists: {lnk}")
+        remove(lnk, recursive=False)
+    if lnk.parent:
+        mkdir(lnk.parent, parents=True, exist_ok=True)
+    is_dir_flag = is_dir(tgt) if target_is_directory is None else bool(target_is_directory)
+    lnk.symlink_to(tgt, target_is_directory=is_dir_flag)
+    return lnk
+
+
+def hardlink(target: PathInput, link_path: PathInput, *, overwrite: bool = False) -> Path:
+    """Create a hard link at ``link_path`` pointing to existing file ``target``."""
+    tgt = _to_path(target)
+    lnk = _to_path(link_path)
+    if not is_file(tgt):
+        raise FileNotFoundError(f"Target file does not exist: {tgt}")
+    if _entry_exists(lnk):
+        if not overwrite:
+            raise FileExistsError(f"Destination exists: {lnk}")
+        remove(lnk, recursive=False)
+    if lnk.parent:
+        mkdir(lnk.parent, parents=True, exist_ok=True)
+    os.link(tgt, lnk)
+    return lnk
+
+
+def readlink(path: PathInput) -> Path:
+    """Return the target path referenced by a symbolic link."""
+    candidate = _to_path(path, expand_user=False)
+    if not is_symlink(candidate):
+        raise ValueError(f"Path is not a symbolic link: {candidate}")
+    return Path(os.readlink(candidate))
+
+
+def chmod(path: PathInput, mode: int, *, follow_symlinks: bool = True) -> Path:
+    """Change file or directory permission bits."""
+    validate_type(mode, int, "mode")
+    candidate = _to_path(path)
+    if not _entry_exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    os.chmod(candidate, mode, follow_symlinks=follow_symlinks) if hasattr(os, "supports_follow_symlinks") and os.chmod in os.supports_follow_symlinks else os.chmod(candidate, mode)
+    return candidate
+
+
+def chown(
+    path: PathInput,
+    user: Optional[int | str] = None,
+    group: Optional[int | str] = None,
+) -> Path:
+    """Change file or directory owner/group where supported by the OS."""
+    candidate = _to_path(path)
+    if not exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    if not hasattr(shutil, "chown") or os.name == "nt":
+        raise NotImplementedError("chown() is not supported on this platform.")
+    shutil.chown(candidate, user=user, group=group)
+    return candidate
+
+
+def utime(
+    path: PathInput,
+    times: Optional[tuple[float, float]] = None,
+    *,
+    follow_symlinks: bool = True,
+) -> Path:
+    """Set access and modification timestamps on ``path``."""
+    candidate = _to_path(path)
+    if not _entry_exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    os.utime(candidate, times=times, follow_symlinks=follow_symlinks)
+    return candidate
+
+
 __all__ = [
     "exists", "is_file", "is_dir", "is_symlink", "list_entries", "find", "iter_find", "walk",
     "mkdir", "copy", "move", "rename", "remove",
+    "is_empty", "is_mount", "is_junction", "touch", "clear", "replace", "sync",
+    "truncate", "symlink", "hardlink", "readlink", "chmod", "chown", "utime",
 ]

@@ -120,6 +120,17 @@ py7zr = [
 rarfile = [
     "rarfile",
 ]
+download-gdrive = [
+    "gdown",
+]
+download-gdrive-auth = [
+    "google-api-python-client",
+    "google-auth",
+    "google-auth-oauthlib",
+]
+download-huggingface = [
+    "huggingface-hub",
+]
 
 [project.scripts]
 klygo = "klygo.environments._cli:main"

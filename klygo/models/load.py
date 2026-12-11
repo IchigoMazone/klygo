@@ -202,8 +202,12 @@ def _instantiate(
     *,
     source_id: Any,
     overrides: Mapping[str, Any],
+    env: Any = None,
 ) -> BaseModel:
-    """Configure one metadata entry and instantiate its declared class."""
+    """Configure one metadata entry, validate environment, and instantiate its class."""
+    from ._environment import resolve_and_validate_environment
+
+    env_info = resolve_and_validate_environment(entry, source_id=source_id, env=env)
     model_id = entry.get("model_id") or source_id
     configured = configure(
         str(model_id),
@@ -214,10 +218,20 @@ def _instantiate(
 
     resolve_run(configured)
     cls = _resolve_class(configured.get("class"))
-    return cls(metadata=configured)
+    inst = cls(metadata=configured)
+    inst._env_info = env_info
+    return inst
 
 
-def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **kwargs) -> BaseModel:
+def load(
+    model: Union[str, Any],
+    *,
+    device=None,
+    dtype=None,
+    device_map=None,
+    env: Any = None,
+    **kwargs,
+) -> BaseModel:
     """Load a model from metadata or a model source.
 
     ``model`` may be an existing :class:`BaseModel`, a metadata mapping, a
@@ -261,7 +275,7 @@ def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **
 
     # 0. Return an existing BaseModel wrapper directly
     if isinstance(model, BaseModel):
-        if any(value is not None for value in (device, dtype, device_map)):
+        if any(value is not None for value in (device, dtype, device_map)) or env is not None:
             raise ValueError("Use the native model API to change an existing wrapper")
         return model
 
@@ -282,6 +296,7 @@ def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **
             entry,
             source_id=entry.get("model_id") or "custom-model",
             overrides=kwargs,
+            env=env,
         )
 
     try:
@@ -302,6 +317,7 @@ def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **
         final_metadata = {
             "class": "klygo.models.detection.Detector",
             "model_id": getattr(model, "name", getattr(model, "__name__", model_cls_name)),
+            "environment_profile": None,
             "details": {
                 "name": model_cls_name,
                 "task": getattr(model, "task", "Object-Detection"),
@@ -315,6 +331,13 @@ def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **
             "priority": {},
         }
         inst = Detector(metadata=final_metadata)
+        from ._environment import resolve_and_validate_environment
+
+        inst._env_info = resolve_and_validate_environment(
+            final_metadata,
+            source_id=final_metadata["model_id"],
+            env=env,
+        )
         if device_map is not None:
             raise ValueError("In-memory modules do not support device_map")
         move = {}
@@ -365,6 +388,7 @@ def load(model: Union[str, Any], *, device=None, dtype=None, device_map=None, **
         entry,
         source_id=model,
         overrides=kwargs,
+        env=env,
     )
 
 

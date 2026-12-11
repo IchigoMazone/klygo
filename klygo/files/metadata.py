@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from datetime import datetime
 from typing import Any, Dict, Union
 
@@ -56,7 +57,7 @@ def size(path: PathInput, human: bool = False) -> Union[int, str]:
     return _human_size(total) if human else total
 
 
-def hash(path: PathInput, algorithm: str = "sha256") -> str:
+def hash(path: PathInput, algorithm: str = "sha256", *, length: Optional[int] = None) -> str:
     """Calculate a streaming checksum for a file.
 
     Files are processed in chunks, so large files are not loaded fully into memory.
@@ -98,6 +99,10 @@ def hash(path: PathInput, algorithm: str = "sha256") -> str:
     with candidate.open("rb") as stream:
         for chunk in iter(lambda: stream.read(65536), b""):
             hasher.update(chunk)
+    if algorithm.lower().startswith("shake_"):
+        if length is None or length <= 0:
+            raise ValueError(f"Algorithm {algorithm!r} requires a positive integer length.")
+        return hasher.hexdigest(length)
     return hasher.hexdigest()
 
 
@@ -209,4 +214,106 @@ def compare(path1: PathInput, path2: PathInput, by: str = "content") -> bool:
                 return True
 
 
-__all__ = ["size", "hash", "info", "compare"]
+def disk_usage(path: PathInput = ".") -> dict[str, int]:
+    """Return total, used, and free bytes for the filesystem containing ``path``."""
+    import shutil
+
+    candidate = _to_path(path)
+    target = candidate if exists(candidate) else candidate.parent
+    usage = shutil.disk_usage(target)
+    return {"total": usage.total, "used": usage.used, "free": usage.free}
+
+
+def mime_type(path: PathInput) -> Optional[str]:
+    """Estimate the MIME type of ``path`` from its filename."""
+    import mimetypes
+
+    guessed, _encoding = mimetypes.guess_type(str(_to_path(path)))
+    return guessed
+
+
+def same_file(path1: PathInput, path2: PathInput) -> bool:
+    """Return whether ``path1`` and ``path2`` refer to the same underlying file."""
+    first = _to_path(path1)
+    second = _to_path(path2)
+    if not exists(first):
+        raise FileNotFoundError(f"Path does not exist: {first}")
+    if not exists(second):
+        raise FileNotFoundError(f"Path does not exist: {second}")
+    return os.path.samefile(first, second)
+
+
+def is_readable(path: PathInput) -> bool:
+    """Check advisory read access for ``path``."""
+    candidate = _to_path(path)
+    return exists(candidate) and os.access(candidate, os.R_OK)
+
+
+def is_writable(path: PathInput) -> bool:
+    """Check advisory write access for ``path``."""
+    candidate = _to_path(path)
+    return exists(candidate) and os.access(candidate, os.W_OK)
+
+
+def is_executable(path: PathInput) -> bool:
+    """Check advisory execute access for ``path``."""
+    candidate = _to_path(path)
+    return exists(candidate) and os.access(candidate, os.X_OK)
+
+
+def verify_hash(
+    path: PathInput,
+    expected: str,
+    algorithm: str = "sha256",
+    *,
+    length: Optional[int] = None,
+) -> bool:
+    """Return whether ``path`` matches the ``expected`` hex checksum."""
+    actual = hash(path, algorithm=algorithm, length=length)
+    return actual.lower() == str(expected).strip().lower()
+
+
+def stat(path: PathInput, *, follow_symlinks: bool = True) -> os.stat_result:
+    """Return the native ``os.stat_result`` for ``path``."""
+    candidate = _to_path(path)
+    if not exists(candidate) and follow_symlinks:
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    return candidate.stat() if follow_symlinks else candidate.lstat()
+
+
+def owner(path: PathInput) -> Optional[str]:
+    """Return the owner username of ``path``, or ``None`` when unsupported."""
+    candidate = _to_path(path)
+    if not exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    try:
+        return candidate.owner()
+    except (NotImplementedError, KeyError, OSError):
+        return None
+
+
+def group(path: PathInput) -> Optional[str]:
+    """Return the group name of ``path``, or ``None`` when unsupported."""
+    candidate = _to_path(path)
+    if not exists(candidate):
+        raise FileNotFoundError(f"Path does not exist: {candidate}")
+    try:
+        return candidate.group()
+    except (NotImplementedError, KeyError, OSError):
+        return None
+
+
+def permissions(path: PathInput) -> str:
+    """Return octal permission string (e.g. ``'0644'``) for ``path``."""
+    import stat as _stat
+
+    st = stat(path)
+    return format(_stat.S_IMODE(st.st_mode), "04o")
+
+
+__all__ = [
+    "size", "hash", "info", "compare",
+    "disk_usage", "mime_type", "same_file",
+    "is_readable", "is_writable", "is_executable",
+    "verify_hash", "stat", "owner", "group", "permissions",
+]
