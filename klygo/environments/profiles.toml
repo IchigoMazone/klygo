@@ -82,7 +82,7 @@ python_locked = false
 dependencies = ["paddlepaddle", "scikit-learn", "setuptools<80", "pyyaml", "opencv-python", "tqdm", "typeguard", "visualdl", "scipy", "pycocotools"]
 post_install = [
     ["{uv}", "pip", "install", "--python", "{python}", "git+https://github.com/PaddlePaddle/PaddleDetection.git@release/2.8"],
-    ["{python}", "-c", "import pathlib, ppdet, shutil, subprocess, tempfile; td = tempfile.mkdtemp(); subprocess.check_call(['git', 'clone', '--depth', '1', '--branch', 'release/2.8', 'https://github.com/PaddlePaddle/PaddleDetection.git', td]); shutil.copytree(pathlib.Path(td) / 'configs', pathlib.Path(ppdet.__file__).parent / 'configs', dirs_exist_ok=True); shutil.rmtree(td, ignore_errors=True)"],
+    ["{python}", "-c", "import pathlib, ppdet.utils.download as d, shutil, subprocess, tempfile; td = tempfile.mkdtemp(); subprocess.check_call(['git', 'clone', '--depth', '1', '--branch', 'release/2.8', 'https://github.com/PaddlePaddle/PaddleDetection.git', td]); shutil.copytree(pathlib.Path(td) / 'configs', pathlib.Path(d.CONFIGS_HOME), dirs_exist_ok=True); shutil.rmtree(td, ignore_errors=True)"],
 ]
 backend = "PaddleDetection"
 
