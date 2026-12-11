@@ -110,6 +110,7 @@ class LocateAnythingDetect(Detector):
             config=config,
             dtype=options["dtype"],
             device_map=options["device_map"],
+            low_cpu_mem_usage=True,
             **loading_kwargs,
         )
 

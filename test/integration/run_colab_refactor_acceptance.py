@@ -184,7 +184,11 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
             # Test model loading + env metadata + RNM inside this venv if a smoke model is mapped
             model_id = PROFILE_SMOKE_MODELS.get(profile_name)
             if model_id:
-                extra_load = ", model_trust_remote_code=True, dtype='float16'" if profile_name == "locate-anything" else ""
+                extra_load = ""
+                if profile_name == "locate-anything":
+                    extra_load = ", model_trust_remote_code=True, dtype='float16', device_map='auto'"
+                elif profile_name == "super-gradients":
+                    extra_load = ", model_pretrained_weights=None, model_num_classes=80"
                 raw_input = "[img]" if profile_name in ("torchvision", "transformers", "florence2") else "img"
                 smoke_code = (
                     "from PIL import Image; from klygo import models\n"

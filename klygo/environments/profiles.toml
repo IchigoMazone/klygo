@@ -79,7 +79,7 @@ backend = "TensorFlow"
 [profiles.paddle]
 python = "3.11"
 python_locked = false
-dependencies = ["paddlepaddle", "paddledet", "scikit-learn"]
+dependencies = ["paddlepaddle", "paddledet", "scikit-learn", "setuptools<80"]
 backend = "PaddleDetection"
 
 [profiles.detectron2]
