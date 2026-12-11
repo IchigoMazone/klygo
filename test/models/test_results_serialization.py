@@ -137,6 +137,55 @@ class TestResultsSerialization(unittest.TestCase):
             group.pack()
             self.assertEqual(len(group), 2)
 
+    def test_total_frames_preservation_filtering_and_validation(self):
+        original = self._sample_detections()
+        self.assertEqual(original.total_frames, 2)
+        self.assertEqual(original.count, 2)
+
+        # Filter down to 1 frame -> total_frames stays 2, count becomes 1
+        filtered = original.copy()
+        filtered.where(lambda frame: frame.frame_index == 0)
+        self.assertEqual(filtered.count, 1)
+        self.assertEqual(filtered.total_frames, 2)
+
+        restored = Detections.from_dict(filtered.to_dict())
+        self.assertEqual(restored.count, 1)
+        self.assertEqual(restored.total_frames, 2)
+        self.assertEqual(restored.to_dict(), filtered.to_dict())
+
+        # Empty filtered collection preserves initial total_frames
+        empty_filtered = original.copy()
+        empty_filtered.where(lambda _frame: False)
+        self.assertEqual(empty_filtered.count, 0)
+        self.assertEqual(empty_filtered.total_frames, 2)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            p = Path(tmpdir) / "filtered_empty.json"
+            empty_filtered.export(str(p), format="json", overwrite=True)
+            loaded = Detections.load(p)
+            self.assertEqual(loaded.count, 0)
+            self.assertEqual(loaded.total_frames, 2)
+            self.assertEqual(loaded.to_dict(), empty_filtered.to_dict())
+
+        # Legacy dict without total_frames uses constructor default (len(frames))
+        legacy_payload = filtered.to_dict()
+        legacy_payload.pop("total_frames")
+        legacy_restored = Detections.from_dict(legacy_payload)
+        self.assertEqual(legacy_restored.total_frames, 1)
+
+        # Unknown count (None)
+        none_payload = filtered.to_dict()
+        none_payload["total_frames"] = None
+        none_restored = Detections.from_dict(none_payload)
+        self.assertIsNone(none_restored.total_frames)
+
+        # Invalid total_frames rejected
+        for bad in (-1, True, False, "2", 1.5):
+            bad_payload = filtered.to_dict()
+            bad_payload["total_frames"] = bad
+            exc_type = ValueError if isinstance(bad, int) and not isinstance(bad, bool) else TypeError
+            with self.assertRaises(exc_type):
+                Detections.from_dict(bad_payload)
+
 
 if __name__ == "__main__":
     unittest.main()

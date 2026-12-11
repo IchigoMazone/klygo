@@ -2985,11 +2985,20 @@ class Detections:
         if isinstance(raw_frames, (str, bytes)) or not isinstance(raw_frames, Iterable):
             raise TypeError("frames must be an iterable of detection mappings")
         frames = [Detection.from_dict(frame) for frame in raw_frames]
-        return cls(
+        restored = cls(
             frames,
             metadata=data.get("metadata"),
             names=_coerce_names(data.get("names")),
         )
+        if "total_frames" in data:
+            total = data["total_frames"]
+            if total is not None:
+                if isinstance(total, bool) or not isinstance(total, int):
+                    raise TypeError("total_frames must be an integer or None")
+                if total < 0:
+                    raise ValueError("total_frames must be non-negative")
+            restored._total_frames = total
+        return restored
 
     @classmethod
     def load(cls, path: Any) -> "Detections":

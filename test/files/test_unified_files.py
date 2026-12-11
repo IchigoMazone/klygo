@@ -1,5 +1,6 @@
 """Tests for the Unified Files API (100 public APIs, 10 formats, 5 download providers)."""
 
+import hashlib
 import io
 import json
 import os
@@ -7,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -457,6 +460,325 @@ class TestUnifiedFilesAPI(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, msg=proc.stderr)
             records = list(files.iter_load(shared))
             self.assertEqual(records, [{"model_id": "m1", "score": 0.9}])
+
+    def test_download_cache_integrity_and_corrupt_recovery(self):
+        payload = b"verified-model-weights-v1"
+        digest = hashlib.sha256(payload).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            cache_dir = root / "cache"
+            call_count = 0
+            serve_bytes = payload
+
+            class _Resp(io.BytesIO):
+                status = 200
+
+                def __init__(self, data: bytes):
+                    super().__init__(data)
+                    self.headers = {"content-length": str(len(data))}
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.close()
+
+            def fake_urlopen(req, **kwargs):
+                nonlocal call_count
+                call_count += 1
+                return _Resp(serve_bytes)
+
+            with self.assertRaises(ValueError):
+                files.download(
+                    "https://example.test/weights.bin",
+                    destination=root / "bad_args",
+                    checksum="deadbeef",
+                    expected_sha256=digest,
+                    verbose=False,
+                )
+            with self.assertRaises(ValueError):
+                files.download(
+                    "https://example.test/weights.bin",
+                    destination=root / "bad_size",
+                    expected_size=-1,
+                    verbose=False,
+                )
+            with self.assertRaises(ValueError):
+                files.download(
+                    "https://example.test/weights.bin",
+                    destination=root / "bad_alg",
+                    checksum=digest,
+                    algorithm="not_a_real_hash_alg",
+                    verbose=False,
+                )
+
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                out1 = files.download(
+                    "https://example.test/weights.bin",
+                    destination=root / "d1",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    expected_sha256=digest,
+                    expected_size=len(payload),
+                    return_path=True,
+                    verbose=False,
+                )
+                self.assertEqual(out1.read_bytes(), payload)
+                self.assertEqual(call_count, 1)
+
+                # Cache hit with matching integrity
+                out2 = files.download(
+                    "https://example.test/weights.bin",
+                    destination=root / "d2",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    expected_sha256=digest,
+                    expected_size=len(payload),
+                    return_path=True,
+                    verbose=False,
+                )
+                self.assertEqual(out2.read_bytes(), payload)
+                self.assertEqual(call_count, 1)
+
+                # Corrupt cache entry -> treated as miss, unlinked, and re-downloaded
+                cached_files = [
+                    p for p in cache_dir.rglob("weights.bin") if p.is_file()
+                ]
+                self.assertEqual(len(cached_files), 1)
+                cached_files[0].write_bytes(b"corrupt-cache-bytes!!!!!!")
+
+                out3 = files.download(
+                    "https://example.test/weights.bin",
+                    destination=root / "d3",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    expected_sha256=digest,
+                    expected_size=len(payload),
+                    return_path=True,
+                    verbose=False,
+                )
+                self.assertEqual(out3.read_bytes(), payload)
+                self.assertEqual(call_count, 2)
+                self.assertEqual(cached_files[0].read_bytes(), payload)
+
+                # Existing destination with bad bytes and overwrite=False must not succeed
+                bad_dest = root / "d4"
+                bad_dest.mkdir(parents=True, exist_ok=True)
+                (bad_dest / "weights.bin").write_bytes(b"stale-bad-bytes")
+                with self.assertRaises((OSError, ValueError)):
+                    files.download(
+                        "https://example.test/weights.bin",
+                        destination=bad_dest,
+                        cache=True,
+                        cache_dir=cache_dir,
+                        expected_sha256=digest,
+                        expected_size=len(payload),
+                        overwrite=False,
+                        verbose=False,
+                    )
+
+                # Failed fresh download must not populate cache
+                serve_bytes = b"wrong-payload"
+                with self.assertRaises((OSError, ValueError)):
+                    files.download(
+                        "https://example.test/fresh_fail.bin",
+                        destination=root / "d5",
+                        cache=True,
+                        cache_dir=cache_dir,
+                        expected_sha256=digest,
+                        verbose=False,
+                    )
+                self.assertEqual(list(cache_dir.rglob("fresh_fail.bin")), [])
+
+    def test_download_cache_bypass_for_auth_headers_signed_urls_and_env_tokens(self):
+        payload = b"secret-or-public"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            cache_dir = root / "cache"
+            call_count = 0
+
+            class _Resp(io.BytesIO):
+                status = 200
+
+                def __init__(self, data: bytes):
+                    super().__init__(data)
+                    self.headers = {"content-length": str(len(data))}
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.close()
+
+            def fake_urlopen(req, **kwargs):
+                nonlocal call_count
+                call_count += 1
+                return _Resp(payload)
+
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                # Populate public cache first
+                files.download(
+                    "https://example.test/shared.bin",
+                    destination=root / "pub",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    verbose=False,
+                )
+                self.assertEqual(call_count, 1)
+
+                # Authenticated request must NOT reuse public cache
+                files.download(
+                    "https://example.test/shared.bin",
+                    destination=root / "auth_req",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    auth=("user", "pass"),
+                    verbose=False,
+                )
+                self.assertEqual(call_count, 2)
+
+                # Custom headers (Authorization / Cookie) must bypass cache
+                files.download(
+                    "https://example.test/shared.bin",
+                    destination=root / "hdr_auth",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    headers={"Authorization": "Bearer secret"},
+                    verbose=False,
+                )
+                files.download(
+                    "https://example.test/shared.bin",
+                    destination=root / "hdr_cookie",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    headers={"Cookie": "sid=abc"},
+                    verbose=False,
+                )
+                self.assertEqual(call_count, 4)
+
+                # Signed URL must bypass cache and not populate it
+                files.download(
+                    "https://example.test/signed.bin?X-Amz-Signature=deadbeef",
+                    destination=root / "signed",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    verbose=False,
+                )
+                self.assertEqual(call_count, 5)
+                self.assertEqual(list(cache_dir.rglob("signed.bin")), [])
+
+            # Implicit provider env token must bypass cache
+            hf_calls = 0
+
+            def fake_hf_download(self, resource, destination, **kwargs):
+                nonlocal hf_calls
+                hf_calls += 1
+                out = Path(destination) / "model.bin"
+                out.write_bytes(payload)
+                return out
+
+            with mock.patch.dict(os.environ, {"HF_TOKEN": "hf_secret_token"}):
+                with mock.patch("klygo.files._download.huggingface.HuggingFaceProvider.download_file", fake_hf_download):
+                    files.download(
+                        "hf://org/repo/model.bin",
+                        destination=root / "hf1",
+                        cache=True,
+                        cache_dir=cache_dir,
+                        verbose=False,
+                    )
+                    files.download(
+                        "hf://org/repo/model.bin",
+                        destination=root / "hf2",
+                        cache=True,
+                        cache_dir=cache_dir,
+                        verbose=False,
+                    )
+            self.assertEqual(hf_calls, 2)
+
+    def test_download_cache_extract_preserves_archive_and_concurrency(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            cache_dir = root / "cache"
+            zip_buf = io.BytesIO()
+            with zipfile.ZipFile(zip_buf, "w") as zf:
+                zf.writestr("inner/hello.txt", "hello from zip")
+            zip_bytes = zip_buf.getvalue()
+            zip_sha = hashlib.sha256(zip_bytes).hexdigest()
+            call_count = 0
+
+            class _Resp(io.BytesIO):
+                status = 200
+
+                def __init__(self, data: bytes):
+                    super().__init__(data)
+                    self.headers = {"content-length": str(len(data))}
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.close()
+
+            def fake_urlopen(req, **kwargs):
+                nonlocal call_count
+                call_count += 1
+                return _Resp(zip_bytes)
+
+            with mock.patch("urllib.request.urlopen", side_effect=fake_urlopen):
+                out1 = files.download(
+                    "https://example.test/bundle.zip",
+                    destination=root / "ex1",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    extract=True,
+                    keep_archive=False,
+                    expected_sha256=zip_sha,
+                    return_path=True,
+                    verbose=False,
+                )
+                self.assertTrue((Path(out1) / "inner" / "hello.txt").is_file())
+                self.assertEqual(call_count, 1)
+
+                # Shared cached archive must still exist intact even though keep_archive=False
+                cached_zips = list(cache_dir.rglob("bundle.zip"))
+                self.assertEqual(len(cached_zips), 1)
+                self.assertEqual(cached_zips[0].read_bytes(), zip_bytes)
+
+                # Second call with extract=True uses cache hit and extracts cleanly
+                out2 = files.download(
+                    "https://example.test/bundle.zip",
+                    destination=root / "ex2",
+                    cache=True,
+                    cache_dir=cache_dir,
+                    extract=True,
+                    keep_archive=False,
+                    expected_sha256=zip_sha,
+                    return_path=True,
+                    verbose=False,
+                )
+                self.assertEqual((Path(out2) / "inner" / "hello.txt").read_text(encoding="utf-8"), "hello from zip")
+                self.assertEqual(call_count, 1)
+
+                # Concurrent cache access
+                def worker(idx: int) -> bytes:
+                    p = files.download(
+                        "https://example.test/concurrent.bin",
+                        destination=root / f"conc_{idx}",
+                        cache=True,
+                        cache_dir=cache_dir,
+                        expected_sha256=zip_sha,
+                        return_path=True,
+                        verbose=False,
+                    )
+                    return Path(p).read_bytes()
+
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    results = list(pool.map(worker, range(4)))
+                for data in results:
+                    self.assertEqual(data, zip_bytes)
+                self.assertEqual(list(cache_dir.rglob("*.tmp")), [])
 
 
 if __name__ == "__main__":
