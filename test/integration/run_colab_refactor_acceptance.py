@@ -185,10 +185,12 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
             model_id = PROFILE_SMOKE_MODELS.get(profile_name)
             if model_id:
                 extra_load = ""
+                dev_expr = "dev"
                 if profile_name == "locate-anything":
+                    dev_expr = "None"
                     extra_load = ", model_trust_remote_code=True, dtype='float16', device_map='auto'"
                 elif profile_name == "super-gradients":
-                    extra_load = ", model_pretrained_weights=None, model_num_classes=80"
+                    extra_load = ", model_pretrained_weights=None, model_num_classes=80, model_class_names=[f'cls_{i}' for i in range(80)]"
                 raw_input = "[img]" if profile_name in ("torchvision", "transformers", "florence2") else "img"
                 smoke_code = (
                     "from PIL import Image; from klygo import models\n"
@@ -197,7 +199,7 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
                     "    dev = 'cuda' if torch.cuda.is_available() else 'cpu'\n"
                     "except ImportError:\n"
                     "    dev = 'cpu'\n"
-                    f"m = models.load({model_id!r}, device=dev{extra_load})\n"
+                    f"m = models.load({model_id!r}, device={dev_expr}{extra_load})\n"
                     "img = Image.new('RGB', (128, 128))\n"
                     "out_m = m.predict(img)\n"
                     "out_n = m.predict(img, native=True)\n"
