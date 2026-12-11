@@ -94,9 +94,9 @@ backend = "Detectron2"
 [profiles.mmdet]
 python = "3.11"
 python_locked = false
-dependencies = ["torch==2.4.1", "torchvision==0.19.1", "setuptools<80", "wheel", "mmengine"]
+dependencies = ["numpy<2", "torch==2.1.2", "torchvision==0.16.2", "setuptools<80", "wheel", "mmengine"]
 post_install = [
-    ["{uv}", "pip", "install", "--python", "{python}", "--find-links", "https://download.openmmlab.com/mmcv/dist/cu121/torch2.4/index.html", "mmcv==2.2.0", "mmdet"],
+    ["{uv}", "pip", "install", "--python", "{python}", "--find-links", "https://download.openmmlab.com/mmcv/dist/cu121/torch2.1/index.html", "mmcv==2.1.0", "mmdet"],
 ]
 backend = "MMDetection"
 
