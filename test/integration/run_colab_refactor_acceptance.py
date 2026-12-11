@@ -35,12 +35,18 @@ ALL_PROFILES = [
 ]
 
 PROFILE_SMOKE_MODELS = {
-    "ultralytics": "yolov8n.pt",
-    "torchvision": "fasterrcnn_mobilenet_v3_large_fpn",
-    "transformers": "detr-resnet-50",
-    "florence2": "florence-2-base",
-    "locate-anything": "locate-anything",
+    "ultralytics": "ultralytics/yolov8n",
+    "torchvision": "torchvision/faster-rcnn-mobilenet-v3-large-fpn",
+    "transformers": "huggingface/detr-resnet-50",
+    "florence2": "huggingface/florence-2-base",
+    "locate-anything": "huggingface/locate-anything-3b",
     "rfdetr": "rfdetr/nano",
+}
+
+PROFILE_IMPORT_CHECKS = {
+    "detectron2": "import torch, detectron2; print('detectron2:', detectron2.__file__)",
+    "mmdet": "import torch, mmengine, mmcv, mmdet; print('mmdet:', mmdet.__version__, 'mmcv:', mmcv.__version__)",
+    "super-gradients": "import torch, super_gradients; print('super_gradients:', super_gradients.__version__)",
 }
 
 
@@ -132,21 +138,39 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
         t0 = time.monotonic()
         entry: dict = {"profile": profile_name}
         try:
-            if environments.exists(profile_name, root=env_root):
-                env = environments.get(profile_name, root=env_root)
-            else:
-                env = environments.install(
-                    profile_name,
-                    mode="venv",
-                    backend="uv",
-                    root=env_root,
-                )
-                env.install([repo_root])
+            policy = "recreate" if os.environ.get("KLYGO_RECREATE_ENVS") == "1" else "reuse"
+            env = environments.install(
+                profile_name,
+                mode="venv",
+                backend="uv",
+                policy=policy,
+                root=env_root,
+            )
+            env.install([repo_root])
 
             chk = env.check()
             entry["provision_s"] = round(time.monotonic() - t0, 2)
             entry["python"] = str(env.python)
             entry["check_ok"] = bool(chk.get("ok"))
+
+            import_code = PROFILE_IMPORT_CHECKS.get(profile_name)
+            if import_code:
+                imp_proc = subprocess.run(
+                    [str(env.python), "-c", import_code],
+                    env=env.environ,
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=False,
+                )
+                entry["import_rc"] = imp_proc.returncode
+                entry["import_out"] = (imp_proc.stdout or "").strip().splitlines()[-1:] or []
+                if imp_proc.returncode != 0:
+                    entry["import_err"] = (imp_proc.stderr or "").strip()[-500:]
+                    entry["status"] = "FAIL"
+                    report[profile_name] = entry
+                    print(f"[{entry['status']}] {profile_name} ({entry.get('provision_s')}s)", flush=True)
+                    continue
 
             # Test model loading + env metadata + RNM inside this venv if a smoke model is mapped
             model_id = PROFILE_SMOKE_MODELS.get(profile_name)
