@@ -175,8 +175,8 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
             # Test model loading + env metadata + RNM inside this venv if a smoke model is mapped
             model_id = PROFILE_SMOKE_MODELS.get(profile_name)
             if model_id:
-                extra_load = ", model_trust_remote_code=True" if profile_name == "locate-anything" else ""
-                raw_input = "[img]" if profile_name in ("transformers", "florence2") else "img"
+                extra_load = ", model_trust_remote_code=True, dtype='float16'" if profile_name == "locate-anything" else ""
+                raw_input = "[img]" if profile_name in ("torchvision", "transformers", "florence2") else "img"
                 smoke_code = (
                     "import torch; from PIL import Image; from klygo import models; "
                     "dev = 'cuda' if torch.cuda.is_available() else 'cpu'; "
