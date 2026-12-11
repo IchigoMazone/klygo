@@ -1,6 +1,7 @@
 """SuperGradients YOLO-NAS COCO detection using its native prediction pipeline."""
 
 from typing import Any
+import warnings
 
 try:
     import torch
@@ -14,6 +15,7 @@ from klygo import utils
 
 from ..base import Detector
 from .._checkpoint import checkpoint_metadata, class_names
+from .._labels import COCO
 from ..hooks import ClassPrompt, SuperGradientsDetectionOutput
 
 __all__ = ["SuperGradientsYOLONASDetect"]
@@ -41,6 +43,14 @@ class SuperGradientsYOLONASDetect(Detector):
         options = {**options, **saved.get("model_config", {})}
         if saved.get("names") is not None and options.get("num_classes") is None:
             options["num_classes"] = max(class_names(saved["names"])) + 1
+        random_init = options["weights"] is None and options["pretrained_weights"] is None
+        if random_init and options.get("num_classes") is None:
+            options["num_classes"] = len(COCO)
+            warnings.warn(
+                f"Initializing '{self.model_id}' with random weights (pretrained_weights=None).",
+                UserWarning,
+                stacklevel=2,
+            )
         self.model = sg_models.get(
             self.model_id,
             checkpoint_path=None if options["weights"] is None else str(options["weights"]),
@@ -73,10 +83,16 @@ class SuperGradientsYOLONASDetect(Detector):
             ),
         ).eval()
         processing = options.get("processing") or saved.get("preprocessing")
+        if processing is None and random_init:
+            from super_gradients.training.processing.processing import default_yolo_nas_coco_processing_params
+
+            processing = default_yolo_nas_coco_processing_params()
         if processing is not None:
             self.model.set_dataset_processing_params(**processing)
 
         names = self.model._class_names or saved.get("names")
+        if names is None and random_init:
+            names = list(COCO)
         if names is None:
             raise ValueError("SuperGradients model must expose native class names")
 

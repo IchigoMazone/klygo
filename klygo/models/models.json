@@ -377,7 +377,8 @@
       "top_p": 0.9,
       "repetition_penalty": 1.1,
       "do_sample": false
-    }
+    },
+    "status": "experimental"
   },
   "torchvision/faster-rcnn-mobilenet-v3-large-fpn": {
     "class": "klygo.models.detection.FasterRCNNDetect",
@@ -765,7 +766,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "detectron2/faster-rcnn-r101-fpn": {
     "class": "klygo.models.detection.Detectron2FasterRCNNDetect",
@@ -800,7 +802,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "detectron2/faster-rcnn-x101-fpn": {
     "class": "klygo.models.detection.Detectron2FasterRCNNDetect",
@@ -835,7 +838,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "mmdet/rtmdet-tiny": {
     "class": "klygo.models.detection.MMDetRTMDetDetect",
@@ -1065,7 +1069,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "tensorflow/ssd-mobilenet-v2-fpnlite-320-coco": {
     "class": "klygo.models.detection.TensorFlowSSDMobileNetV2Detect",
@@ -1110,7 +1115,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "tensorflow/ssd-mobilenet-v2-fpnlite-640-coco": {
     "class": "klygo.models.detection.TensorFlowSSDMobileNetV2Detect",
@@ -1155,7 +1161,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "tensorflow/ssd-mobilenet-v1-fpn-640-coco": {
     "class": "klygo.models.detection.TensorFlowSSDMobileNetV2Detect",
@@ -1200,7 +1207,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "paddledetection/ppyoloe-plus-s-coco": {
     "class": "klygo.models.detection.PaddlePPYOLOEDetect",
@@ -1237,7 +1245,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "paddledetection/ppyoloe-plus-m-coco": {
     "class": "klygo.models.detection.PaddlePPYOLOEDetect",
@@ -1274,7 +1283,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "paddledetection/ppyoloe-plus-l-coco": {
     "class": "klygo.models.detection.PaddlePPYOLOEDetect",
@@ -1311,7 +1321,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "paddledetection/ppyoloe-plus-x-coco": {
     "class": "klygo.models.detection.PaddlePPYOLOEDetect",
@@ -1348,7 +1359,8 @@
     },
     "post": {
       "threshold": 0.25
-    }
+    },
+    "status": "legacy"
   },
   "keras-hub/retinanet-resnet50-fpn-coco": {
     "class": "klygo.models.detection.KerasHubRetinaNetDetect",
@@ -1471,7 +1483,9 @@
     "post": {
       "threshold": 0.25,
       "iou": 0.5
-    }
+    },
+    "status": "deprecated",
+    "replacement": "keras-hub/dfine-nano-coco"
   },
   "torch/tiny-yolov2-voc": {
     "class": "klygo.models.detection.TorchTinyYOLOV2Detect",
@@ -1725,7 +1739,9 @@
       "threshold": 0.25,
       "iou": 0.7,
       "fp16": false
-    }
+    },
+    "status": "deprecated",
+    "replacement": "ultralytics/yolo11s"
   },
   "super-gradients/yolo-nas-m": {
     "class": "klygo.models.detection.SuperGradientsYOLONASDetect",
@@ -1769,7 +1785,9 @@
       "threshold": 0.25,
       "iou": 0.7,
       "fp16": false
-    }
+    },
+    "status": "deprecated",
+    "replacement": "ultralytics/yolo11m"
   },
   "super-gradients/yolo-nas-l": {
     "class": "klygo.models.detection.SuperGradientsYOLONASDetect",
@@ -1813,7 +1831,9 @@
       "threshold": 0.25,
       "iou": 0.7,
       "fp16": false
-    }
+    },
+    "status": "deprecated",
+    "replacement": "ultralytics/yolo11l"
   },
   "rfdetr/nano": {
     "class": "klygo.models.detection.RFDETRDetect",

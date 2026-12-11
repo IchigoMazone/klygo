@@ -4,6 +4,7 @@
 import os
 import fnmatch
 import importlib
+import warnings
 from typing import Dict, Any, Optional, Union, Mapping, Sequence
 from functools import lru_cache
 from box import Box
@@ -217,6 +218,15 @@ def _instantiate(
     from ._checkpoint_run import resolve_run
 
     resolve_run(configured)
+    status = str(configured.get("status") or (configured.get("details") or {}).get("status") or "active")
+    if status == "deprecated":
+        replacement = configured.get("replacement") or (configured.get("details") or {}).get("replacement")
+        hint = f" Use '{replacement}' instead." if replacement else ""
+        warnings.warn(
+            f"Model '{model_id}' is marked deprecated and is no longer actively maintained.{hint}",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     cls = _resolve_class(configured.get("class"))
     inst = cls(metadata=configured)
     inst._env_info = env_info

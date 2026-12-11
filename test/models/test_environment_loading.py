@@ -3,6 +3,7 @@
 import os
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -90,6 +91,39 @@ class TestEnvironmentAwareModelLoading(unittest.TestCase):
                     with self.assertRaises(RuntimeError) as ctx:
                         models.load(custom_entry)
         self.assertIn("mmdet", str(ctx.exception))
+
+    def test_model_status_flags_and_deprecation_warning(self):
+        deprecated_entry = {
+            "class": "klygo.models.detection.Detector",
+            "model_id": "custom-deprecated",
+            "environment_profile": None,
+            "status": "deprecated",
+            "replacement": "ultralytics/yolo11s",
+            "details": {"backend": "Custom"},
+            "flags": {"model": False, "post": True},
+        }
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            dep_model = models.load(deprecated_entry)
+        self.assertEqual(dep_model.status, "deprecated")
+        self.assertEqual(dep_model.replacement, "ultralytics/yolo11s")
+        self.assertTrue(
+            any(issubclass(w.category, DeprecationWarning) and "ultralytics/yolo11s" in str(w.message) for w in caught)
+        )
+
+        legacy_entry = {
+            "class": "klygo.models.detection.Detector",
+            "model_id": "custom-legacy",
+            "environment_profile": None,
+            "status": "legacy",
+            "details": {"backend": "Custom"},
+            "flags": {"model": False, "post": True},
+        }
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            leg_model = models.load(legacy_entry)
+        self.assertEqual(leg_model.status, "legacy")
+        self.assertFalse(any(issubclass(w.category, DeprecationWarning) for w in caught))
 
 
 if __name__ == "__main__":

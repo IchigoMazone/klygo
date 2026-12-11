@@ -47,6 +47,12 @@ class BaseModel(ABC):
         self.task: str = str(
             task or self.metadata.get("task") or self.details.get("task") or "Universal"
         )
+        self.status: str = str(
+            self.metadata.get("status") or self.details.get("status") or "active"
+        )
+        self.replacement: Optional[str] = (
+            self.metadata.get("replacement") or self.details.get("replacement")
+        )
         self.class_name: str = f"{self.__class__.__module__}.{self.__class__.__qualname__}"
         self._settings: Dict[str, Any] = utils.parameter_groups(self.metadata)
         self._env_info: Optional[Dict[str, Any]] = (
