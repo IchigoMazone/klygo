@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import importlib.metadata
 import importlib.util
-import os
 import platform
 import re
 import sys
 import sysconfig
-from pathlib import Path
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 from klygo import environments
@@ -92,15 +90,6 @@ def resolve_environment_profile(
     return None
 
 
-def _paths_match(left: Path, right: Path) -> bool:
-    try:
-        if left.exists() and right.exists():
-            return os.path.samefile(left, right)
-    except OSError:
-        pass
-    return str(left.expanduser().resolve()).lower() == str(right.expanduser().resolve()).lower()
-
-
 def _parse_version_tuple(version_str: str) -> Tuple[int, ...]:
     core = version_str.split("+", 1)[0]
     parts = []
@@ -155,8 +144,6 @@ def _check_specifier(installed: str, spec_clause: str) -> bool:
 def _validate_profile_dependencies(
     profile_name: str,
     env_obj: Environment,
-    *,
-    selection_mode: str = "auto",
 ) -> None:
     if profile_name not in set(list_profiles()):
         return
@@ -220,42 +207,13 @@ def resolve_and_validate_environment(
     entry: Optional[Mapping[str, Any]],
     *,
     source_id: Any = None,
-    env: Any = None,
 ) -> Dict[str, Any]:
     """Resolve and validate execution environment metadata before model loading."""
-    if env is None or env == "local":
-        env_obj: Environment = environments.current()
-        selection_mode = "local" if env == "local" else "auto"
-    elif isinstance(env, Environment):
-        env_obj = env
-        selection_mode = "explicit"
-    elif isinstance(env, str):
-        env_obj = environments.get(env)
-        selection_mode = "explicit"
-    else:
-        raise TypeError(
-            "env must be None, 'local', a registered environment name, or an Environment instance."
-        )
-
-    current_exe = Path(sys.executable)
-    if not _paths_match(env_obj.python, current_exe):
-        raise RuntimeError(
-            f"Cannot load a callable model from non-current interpreter '{env_obj.python}' "
-            f"(current interpreter is '{current_exe}'). "
-            f"Run your model script in that environment instead: "
-            f"subprocess.Popen([str(env.python), 'script.py'], env=env.environ)."
-        )
-
-    if selection_mode == "explicit" and env_obj.type != "system":
-        report = env_obj.check()
-        if not report.get("ok", False):
-            raise RuntimeError(
-                f"Environment '{env_obj.name}' failed check(): {report.get('issues')}"
-            )
+    env_obj = environments.current()
 
     profile_name = resolve_environment_profile(entry, source_id=source_id)
     if profile_name is not None:
-        _validate_profile_dependencies(profile_name, env_obj, selection_mode=selection_mode)
+        _validate_profile_dependencies(profile_name, env_obj)
 
     details = (entry.get("details") or {}) if entry is not None else {}
     backend = str(
@@ -274,5 +232,5 @@ def resolve_and_validate_environment(
         "abi": sysconfig.get_platform(),
         "klygo_version": importlib.metadata.version("klygo") if importlib.util.find_spec("klygo") else None,
         "profile": profile_name,
-        "selection": selection_mode,
+        "selection": "auto",
     }

@@ -203,12 +203,11 @@ def _instantiate(
     *,
     source_id: Any,
     overrides: Mapping[str, Any],
-    env: Any = None,
 ) -> BaseModel:
     """Configure one metadata entry, validate environment, and instantiate its class."""
     from ._environment import resolve_and_validate_environment
 
-    env_info = resolve_and_validate_environment(entry, source_id=source_id, env=env)
+    env_info = resolve_and_validate_environment(entry, source_id=source_id)
     model_id = entry.get("model_id") or source_id
     configured = configure(
         str(model_id),
@@ -239,7 +238,6 @@ def load(
     device=None,
     dtype=None,
     device_map=None,
-    env: Any = None,
     **kwargs,
 ) -> BaseModel:
     """Load a model from metadata or a model source.
@@ -277,6 +275,8 @@ def load(
         If the source cannot be resolved, its class is missing, or an override
         does not map to a declared parameter group.
     """
+    if "env" in kwargs:
+        raise TypeError("models.load() uses the current environment; env is no longer supported")
     for name, value in (("device", device), ("dtype", dtype), ("device_map", device_map)):
         if value is not None:
             if name in kwargs.get("model", {}) or f"model_{name}" in kwargs:
@@ -285,7 +285,7 @@ def load(
 
     # 0. Return an existing BaseModel wrapper directly
     if isinstance(model, BaseModel):
-        if any(value is not None for value in (device, dtype, device_map)) or env is not None:
+        if any(value is not None for value in (device, dtype, device_map)):
             raise ValueError("Use the native model API to change an existing wrapper")
         return model
 
@@ -306,7 +306,6 @@ def load(
             entry,
             source_id=entry.get("model_id") or "custom-model",
             overrides=kwargs,
-            env=env,
         )
 
     try:
@@ -346,7 +345,6 @@ def load(
         inst._env_info = resolve_and_validate_environment(
             final_metadata,
             source_id=final_metadata["model_id"],
-            env=env,
         )
         if device_map is not None:
             raise ValueError("In-memory modules do not support device_map")
@@ -398,7 +396,6 @@ def load(
         entry,
         source_id=model,
         overrides=kwargs,
-        env=env,
     )
 
 
