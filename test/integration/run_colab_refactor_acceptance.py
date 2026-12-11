@@ -186,23 +186,27 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
             if model_id:
                 extra_load = ""
                 dev_expr = "dev"
+                pre_code = ""
+                pred_args = ""
                 if profile_name == "locate-anything":
                     dev_expr = "None"
                     extra_load = ", model_trust_remote_code=True, dtype='float16', device_map='auto'"
+                    pred_args = ", prompt='person'"
                 elif profile_name == "super-gradients":
-                    extra_load = ", model_pretrained_weights=None, model_num_classes=80, model_class_names=[f'cls_{i}' for i in range(80)]"
-                raw_input = "[img]" if profile_name in ("torchvision", "transformers", "florence2") else "img"
+                    pre_code = "from super_gradients.training.processing.processing import default_yolo_nas_coco_processing_params\n_sg_proc = default_yolo_nas_coco_processing_params()\n"
+                    extra_load = ", model_pretrained_weights=None, model_num_classes=80, model_class_names=[f'cls_{i}' for i in range(80)], model_processing=_sg_proc"
                 smoke_code = (
                     "from PIL import Image; from klygo import models\n"
-                    "try:\n"
+                    + pre_code
+                    + "try:\n"
                     "    import torch\n"
                     "    dev = 'cuda' if torch.cuda.is_available() else 'cpu'\n"
                     "except ImportError:\n"
                     "    dev = 'cpu'\n"
                     f"m = models.load({model_id!r}, device={dev_expr}{extra_load})\n"
                     "img = Image.new('RGB', (128, 128))\n"
-                    "out_m = m.predict(img)\n"
-                    "out_n = m.predict(img, native=True)\n"
+                    f"out_m = m.predict(img{pred_args})\n"
+                    f"out_n = m.predict(img{pred_args}, native=True)\n"
                     "print({'env': m.env, 'managed_n': len(out_m), 'native_ok': out_n is not None})\n"
                 )
                 proc = subprocess.run(
