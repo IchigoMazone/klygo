@@ -13,11 +13,10 @@ from typing import Any, Dict, Optional
 from klygo.utils.progress import ProgressBar
 from klygo.validators import validate_type
 
-import hashlib
 import shutil
 from urllib.parse import parse_qs, urlparse
 
-from klygo.environments._locking import file_lock
+from klygo.utils.locking import file_lock
 
 from ._atomic import atomic_write_path
 from ._download import DownloadState, get_provider

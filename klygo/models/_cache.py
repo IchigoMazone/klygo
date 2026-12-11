@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from typing import Iterator
 
 from klygo import files
-from klygo.environments._locking import file_lock
+from klygo.utils.locking import file_lock
 
 
 def lock_path_for(resource: object) -> str:
