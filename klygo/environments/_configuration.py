@@ -1,7 +1,6 @@
 """Configuration export/load, dotenv parsing, and safe cleanup operations."""
 
 from pathlib import Path
-import shlex
 import shutil
 from typing import Any, Mapping, Optional
 
@@ -12,6 +11,7 @@ try:
 except ImportError:
     import tomli as tomllib  # type: ignore[no-redef]
 
+from klygo import files
 from ._locking import active_leases, file_lock
 from ._registry import EnvironmentRegistry
 from ._resources import cache, layout_paths, measure_directory
@@ -28,38 +28,12 @@ from ._security import (
 def format_dotenv(variables: Mapping[str, str], *, redact: bool = True) -> str:
     """Format explicit variables into properly quoted dotenv lines."""
     source = redact_mapping(variables) if redact else dict(variables)
-    lines = []
-    for key, val in sorted(source.items()):
-        escaped = str(val).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-        lines.append(f'{key}="{escaped}"')
-    return "\n".join(lines) + ("\n" if lines else "")
+    return str(files.dumps(dict(sorted(source.items())), format="env", quote_all=True))
 
 
 def parse_dotenv(text: str) -> dict[str, str]:
     """Parse dotenv content with quoting support and without shell execution."""
-    result: dict[str, str] = {}
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, val = line.split("=", 1)
-        key = key.strip()
-        val = val.strip()
-        if len(val) >= 2 and val[0] == val[-1] and val[0] in {'"', "'"}:
-            quote = val[0]
-            inner = val[1:-1]
-            if quote == '"':
-                inner = inner.replace("\\n", "\n").replace('\\"', '"').replace("\\\\", "\\")
-            val = inner
-        else:
-            try:
-                parts = shlex.split(val, posix=True)
-                val = parts[0] if len(parts) == 1 else val
-            except ValueError:
-                pass
-        if key:
-            result[key] = val
-    return result
+    return dict(files.loads(text, format="env"))
 
 
 def export_environment(

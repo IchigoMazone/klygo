@@ -479,10 +479,11 @@ def env_load(path: Path, **kwargs: Any) -> Dict[str, str]:
 
 
 def env_dumps(data: Dict[str, Any], **kwargs: Any) -> str:
+    quote_all = bool(kwargs.pop("quote_all", False))
     lines = []
     for key, value in data.items():
         text_val = "" if value is None else str(value)
-        if any(ch in text_val for ch in (" ", "#", "\n", '"', "'")) or text_val != text_val.strip():
+        if quote_all or any(ch in text_val for ch in (" ", "#", "\n", '"', "'")) or text_val != text_val.strip():
             escaped = (
                 text_val.replace("\\", "\\\\")
                 .replace('"', '\\"')

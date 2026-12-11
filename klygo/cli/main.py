@@ -6,9 +6,13 @@ import sys
 from typing import Callable, Dict, Optional, Sequence
 
 from .env import handle_env
+from .files import handle_files
+from .models import handle_models
 
 _SUBCOMMANDS: Dict[str, Callable[[Sequence[str]], int]] = {
     "env": handle_env,
+    "files": handle_files,
+    "models": handle_models,
 }
 
 

@@ -1,63 +1,23 @@
-"""Per-resource cache initialization locks, shared by threads and processes."""
+"""Thread-safe and process-safe artifact caching locks."""
+
+from __future__ import annotations
 
 from contextlib import contextmanager
-import errno
-import os
-import threading
-import time
-from weakref import WeakValueDictionary
+from typing import Iterator
 
 from klygo import files
+from klygo.environments._locking import file_lock
 
-if os.name == "nt":
-    import msvcrt
-else:
-    import fcntl
 
-_LOCKS = WeakValueDictionary()
-_LOCKS_GUARD = threading.Lock()
+def lock_path_for(resource: object) -> str:
+    """Return the companion lockfile path for a target file or directory."""
+    resolved = files.resolve(resource)
+    return str(files.join(files.parent(resolved), f".{files.name(resolved)}.lock"))
 
 
 @contextmanager
-def cache_lock(resource):
-    """Lock one cache entry; never hold this lock during model inference."""
-    resource = files.resolve(resource)
-    key = str(resource)
-    with _LOCKS_GUARD:
-        lock = _LOCKS.get(key)
-        if lock is None:
-            lock = threading.Lock()
-            _LOCKS[key] = lock
-    with lock:
-        files.mkdir(resource.parent)
-        path = resource.parent / f".{resource.name}.lock"
-        # The lock file remains in place so contenders always lock the same inode.
-        with path.open("a+b") as stream:
-            if os.name == "nt":
-                stream.seek(0, 2)
-                if stream.tell() == 0:
-                    stream.write(b"\0")
-                    stream.flush()
-                stream.seek(0)
-                while True:
-                    try:
-                        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                        break
-                    except OSError as error:
-                        if error.errno not in {
-                            errno.EACCES,
-                            errno.EAGAIN,
-                            errno.EDEADLK,
-                        }:
-                            raise
-                        time.sleep(0.05)
-            else:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            try:
-                yield
-            finally:
-                if os.name == "nt":
-                    stream.seek(0)
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-                else:
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+def cache_lock(resource: object) -> Iterator[None]:
+    """Serialize concurrent thread and process mutations on ``resource``."""
+    lock_file_path = lock_path_for(resource)
+    with file_lock(files.path(lock_file_path)):
+        yield
