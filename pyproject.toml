@@ -133,7 +133,7 @@ download-huggingface = [
 ]
 
 [project.scripts]
-klygo = "klygo.environments._cli:main"
+klygo = "klygo.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/IchigoMazone/klygo"
