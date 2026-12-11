@@ -115,6 +115,7 @@ def _default_compatibility_inputs(*, cache=True, cache_dir=None, verbose=True, e
         files.download(
             _COMPAT_DATA_URL,
             download_dir,
+            backend="http",
             verbose=verbose if emit is None else False,
             retries=2,
         )

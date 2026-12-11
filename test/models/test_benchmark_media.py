@@ -384,6 +384,7 @@ class TestBenchmarkMedia(unittest.TestCase):
                 self.assertIn("downloading benchmark inputs", events[0])
                 self.assertIn("downloaded and verified", events[1])
                 self.assertEqual(dl.call_count, 1)
+                self.assertEqual(dl.call_args.kwargs["backend"], "http")
                 self.assertFalse(files.exists(cache_root / "benchmark_cache.json"))
                 # 2nd call reuses the exact cached folder without downloading
                 imgs2, vid2 = bm._default_compatibility_inputs(
