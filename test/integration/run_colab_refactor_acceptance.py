@@ -35,11 +35,11 @@ ALL_PROFILES = [
 ]
 
 PROFILE_SMOKE_MODELS = {
-    "ultralytics": "ultralytics/yolov8n",
-    "torchvision": "torchvision/fasterrcnn-mobilenet-v3-large-fpn",
-    "transformers": "huggingface/detr-resnet-50",
-    "florence2": "huggingface/florence-2-base",
-    "locate-anything": "huggingface/locate-anything-3b",
+    "ultralytics": "yolov8n.pt",
+    "torchvision": "fasterrcnn_mobilenet_v3_large_fpn",
+    "transformers": "detr-resnet-50",
+    "florence2": "florence-2-base",
+    "locate-anything": "locate-anything",
     "rfdetr": "rfdetr/nano",
 }
 
@@ -151,14 +151,16 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
             # Test model loading + env metadata + RNM inside this venv if a smoke model is mapped
             model_id = PROFILE_SMOKE_MODELS.get(profile_name)
             if model_id:
+                extra_load = ", model_trust_remote_code=True" if profile_name == "locate-anything" else ""
+                raw_input = "[img]" if profile_name in ("transformers", "florence2") else "img"
                 smoke_code = (
                     "import torch; from PIL import Image; from klygo import models; "
                     "dev = 'cuda' if torch.cuda.is_available() else 'cpu'; "
-                    f"m = models.load({model_id!r}, device=dev); "
+                    f"m = models.load({model_id!r}, device=dev{extra_load}); "
                     "img = Image.new('RGB', (128, 128)); "
                     "out_m = m.predict(img); "
                     "out_n = m.predict(img, native=True); "
-                    "out_r = m.predict(img, raw=True); "
+                    f"out_r = m.predict({raw_input}, raw=True); "
                     "print({'env': m.env, 'managed_n': len(out_m), 'native_ok': out_n is not None, 'raw_ok': out_r is not None})"
                 )
                 proc = subprocess.run(

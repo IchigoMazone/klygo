@@ -85,17 +85,23 @@ backend = "PaddleDetection"
 [profiles.detectron2]
 python = "3.11"
 python_locked = false
-dependencies = ["torch>=2.7,<3.0", "detectron2"]
+dependencies = ["torch>=2.7,<3.0", "torchvision>=0.22,<1.0", "setuptools<80", "wheel", "ninja"]
+post_install = [
+    ["{uv}", "pip", "install", "--python", "{python}", "--no-build-isolation", "git+https://github.com/facebookresearch/detectron2.git"],
+]
 backend = "Detectron2"
 
 [profiles.mmdet]
 python = "3.11"
 python_locked = false
-dependencies = ["torch>=2.7,<3.0", "mmdet", "mmcv", "mmengine"]
+dependencies = ["torch>=2.4,<2.7", "torchvision>=0.19,<0.22", "pip", "setuptools<80", "wheel", "openmim", "mmengine"]
+post_install = [
+    ["{python}", "-m", "mim", "install", "mmcv>=2.0.0,<2.3.0", "mmdet"],
+]
 backend = "MMDetection"
 
 [profiles.super-gradients]
-python = "3.11"
+python = "3.10"
 python_locked = false
-dependencies = ["super-gradients"]
+dependencies = ["super-gradients==3.6.1"]
 backend = "SuperGradients"

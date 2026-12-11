@@ -77,6 +77,36 @@ def install_packages(
         raise EnvironmentError(f"Package installation failed (exit {rc}): {tail}", code="INSTALL_FAILED")
 
 
+def run_post_install(
+    *,
+    prefix: Path,
+    python_exe: Path,
+    steps: Sequence[Sequence[str]],
+    env: Optional[Mapping[str, str]] = None,
+    log_path: Optional[Path] = None,
+) -> None:
+    """Execute optional post-install commands inside a provisioned environment."""
+    if not steps:
+        return
+    uv_exe = require_tool("uv", remediation="Install uv to run post-install commands.")
+    for step in steps:
+        argv = [
+            str(part)
+            .replace("{python}", str(python_exe))
+            .replace("{py_bin}", str(python_exe))
+            .replace("{prefix}", str(prefix))
+            .replace("{venv_dir}", str(prefix))
+            .replace("{uv}", uv_exe)
+            for part in step
+        ]
+        if not argv:
+            continue
+        rc, output = run_logged_command(argv, env=env, env_name=prefix.name, job_name="post_install", log_path=log_path)
+        if rc != 0:
+            tail = "\n".join(output[-10:])
+            raise EnvironmentError(f"Post-install command failed (exit {rc}): {tail}", code="INSTALL_FAILED")
+
+
 def uninstall_packages(
     *,
     env_type: str,

@@ -16,7 +16,7 @@ from ._configuration import (
     load_configuration_spec,
     remove_environments,
 )
-from ._dependencies import install_packages
+from ._dependencies import install_packages, run_post_install
 from ._fingerprint import actual_fingerprint, config_fingerprint
 from ._locking import file_lock
 from ._native import (
@@ -358,8 +358,10 @@ def install(
                     code="ENV_NOT_READY",
                 )
 
+        post_steps = _builtins.list(spec.get("post_install", ()))
+        created_env: Environment
         if mode == "venv":
-            return venv(
+            created_env = venv(
                 name=prof_name,
                 python=py_req,
                 backend=backend or "uv",
@@ -368,8 +370,8 @@ def install(
                 offline=offline,
                 root=root,
             )
-        if mode == "conda":
-            return conda(
+        elif mode == "conda":
+            created_env = conda(
                 name=prof_name,
                 python=py_req,
                 backend=backend or "conda",
@@ -377,7 +379,20 @@ def install(
                 offline=offline,
                 root=root,
             )
-        raise ValueError(f"Unsupported environment mode {mode!r}; expected 'venv', 'conda', or 'system'.")
+        else:
+            raise ValueError(f"Unsupported environment mode {mode!r}; expected 'venv', 'conda', or 'system'.")
+
+        if post_steps:
+            paths = ensure_layout(root)
+            run_post_install(
+                prefix=created_env.path,
+                python_exe=created_env.python,
+                steps=post_steps,
+                env=created_env.environ,
+                log_path=paths["logs"] / f"{prof_name}.log",
+            )
+            created_env._refresh_actual_fingerprint()
+        return created_env
 
     if len(names) == 1 and isinstance(profile, str) and profile != "all":
         return _install_one(names[0])
