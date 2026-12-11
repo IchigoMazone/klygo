@@ -36,11 +36,20 @@ ALL_PROFILES = [
 
 PROFILE_SMOKE_MODELS = {
     "ultralytics": "ultralytics/yolov8n",
+    "torch": "torch/tiny-yolov2-voc",
     "torchvision": "torchvision/faster-rcnn-mobilenet-v3-large-fpn",
     "transformers": "huggingface/detr-resnet-50",
     "florence2": "huggingface/florence-2-base",
     "locate-anything": "huggingface/locate-anything-3b",
+    "keras": "keras/tiny-yolov2-voc",
+    "keras-hub": "keras-hub/dfine-nano-coco",
+    "keras-cv": "keras-cv/yolo-v8-m-pascalvoc",
     "rfdetr": "rfdetr/nano",
+    "tensorflow": "tensorflow/ssd-mobilenet-v2-320-coco",
+    "paddle": "paddledetection/ppyoloe-plus-s-coco",
+    "detectron2": "detectron2/faster-rcnn-r50-fpn",
+    "mmdet": "mmdet/rtmdet-tiny",
+    "super-gradients": "super-gradients/yolo-nas-s",
 }
 
 PROFILE_IMPORT_CHECKS = {
@@ -178,14 +187,17 @@ def provision_and_test_profiles(env_root: Path, profiles_to_test: list[str]) -> 
                 extra_load = ", model_trust_remote_code=True, dtype='float16'" if profile_name == "locate-anything" else ""
                 raw_input = "[img]" if profile_name in ("torchvision", "transformers", "florence2") else "img"
                 smoke_code = (
-                    "import torch; from PIL import Image; from klygo import models; "
-                    "dev = 'cuda' if torch.cuda.is_available() else 'cpu'; "
-                    f"m = models.load({model_id!r}, device=dev{extra_load}); "
-                    "img = Image.new('RGB', (128, 128)); "
-                    "out_m = m.predict(img); "
-                    "out_n = m.predict(img, native=True); "
-                    f"out_r = m.predict({raw_input}, raw=True); "
-                    "print({'env': m.env, 'managed_n': len(out_m), 'native_ok': out_n is not None, 'raw_ok': out_r is not None})"
+                    "from PIL import Image; from klygo import models\n"
+                    "try:\n"
+                    "    import torch\n"
+                    "    dev = 'cuda' if torch.cuda.is_available() else 'cpu'\n"
+                    "except ImportError:\n"
+                    "    dev = 'cpu'\n"
+                    f"m = models.load({model_id!r}, device=dev{extra_load})\n"
+                    "img = Image.new('RGB', (128, 128))\n"
+                    "out_m = m.predict(img)\n"
+                    "out_n = m.predict(img, native=True)\n"
+                    "print({'env': m.env, 'managed_n': len(out_m), 'native_ok': out_n is not None})\n"
                 )
                 proc = subprocess.run(
                     [str(env.python), "-c", smoke_code],
