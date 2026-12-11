@@ -385,10 +385,6 @@ class _Progress:
                 return
             status = rest.split(maxsplit=1)[0]
             if status in _ALL_OUTCOMES:
-                if status == "PASS":
-                    self.job_counts["PASS"] = self.job_counts.get("PASS", 0) + 1
-                elif status in {"FAIL", "OOM", "TIMEOUT", "INTERRUPTED"}:
-                    self.job_counts["FAIL"] = self.job_counts.get("FAIL", 0) + 1
                 self.current_case = ""
                 self.current_step = status
                 self.step_started = time.monotonic()
@@ -527,7 +523,7 @@ class _Progress:
                     self._next_slow_warn = elapsed + 60
                 self._render()
 
-    def update(self, message):
+    def update(self, message, *, job_counts=None):
         # File logs and IPC contain plain text only, even for colored backend logs.
         message = _ANSI.sub("", str(message))
         if self.sink is not None:
@@ -537,6 +533,12 @@ class _Progress:
         with self.lock:
             if self._closed:
                 return
+            if job_counts is not None:
+                self.job_counts["PASS"] = job_counts.get("PASS", 0)
+                self.job_counts["FAIL"] = sum(
+                    job_counts.get(status, 0)
+                    for status in ("FAIL", "OOM", "TIMEOUT", "INTERRUPTED")
+                )
             first = not self.lines
             for raw in message.replace("\r\n", "\n").splitlines():
                 line = raw.rsplit("\r", 1)[-1].strip()

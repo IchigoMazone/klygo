@@ -348,6 +348,24 @@ class TestWorkerProgress(unittest.TestCase):
             self.assertTrue(any(" COMP        -  PASS=1" in l for l in lines))
             self.assertTrue(any(" SUM " in l and "Total=1" in l for l in lines))
 
+    def test_live_header_counts_jobs_separately_from_case_results(self):
+        handle = Mock()
+        shell = SimpleNamespace(kernel=object(), display_pub=Mock())
+        with (
+            patch("IPython.get_ipython", return_value=shell),
+            patch("IPython.display.DisplayHandle", return_value=handle),
+            _Progress(True) as progress,
+        ):
+            progress.update("[2/3] LOADING model seed=42 {}", job_counts={"PASS": 1})
+            progress.update("[2/3] PASS loading/info (0.01s)")
+            progress.update("[2/3] FAIL batching/case (0.01s)")
+            progress.update("[2/3] FAIL model seed=42 {}", job_counts={"PASS": 1, "FAIL": 1})
+            progress.update("[3/3] PASS model-two seed=42 {}", job_counts={"PASS": 2, "FAIL": 1})
+        rendered = handle.update.call_args.args[0].data
+        self.assertIn("PASS=2 FAIL=1", rendered.splitlines()[0])
+        self.assertIn("loading/info", rendered)
+        self.assertIn("batching/case", rendered)
+
     def test_aligned_counter_and_ansi_free_file_log(self):
         with tempfile.TemporaryDirectory() as root:
             path = files.path(root) / "benchmark.log"

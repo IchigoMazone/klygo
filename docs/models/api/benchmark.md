@@ -81,7 +81,8 @@ environment differs or the old checkpoint cannot verify the per-job target.
 ## Progress and durable logs
 
 The notebook shows a bounded live view. Terminals retain events above a live
-status line, and redirected output emits newline-delimited events. If notebook
+status line, and redirected output emits newline-delimited events. The live
+header counts model jobs, while per-model completion lines count cases. If notebook
 display fails, Klygo falls back to stream output. `verbose=False` suppresses
 progress display. With `save` set and `save_logs=True`, `benchmark.log`
 retains timestamped events independently of display and `max_log_lines`.

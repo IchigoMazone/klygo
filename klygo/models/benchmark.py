@@ -850,7 +850,8 @@ def benchmark(
                 ] + [record]
                 store.flush()
                 store.progress.update(
-                    f"[{job_index}/{total_jobs}] LOADING {name} seed={run_seed} {_plain(runtime)}"
+                    f"[{job_index}/{total_jobs}] LOADING {name} seed={run_seed} {_plain(runtime)}",
+                    job_counts=store.report["counts"],
                 )
 
                 def job_progress(message):
@@ -910,7 +911,8 @@ def benchmark(
                 finally:
                     store.flush()
                 store.progress.update(
-                    f"[{job_index}/{total_jobs}] {record['status']} {name} seed={run_seed} {_plain(runtime)} {record.get('reason', '')}"
+                    f"[{job_index}/{total_jobs}] {record['status']} {name} seed={run_seed} {_plain(runtime)} {record.get('reason', '')}",
+                    job_counts=store.report["counts"],
                 )
             store.report["complete"] = True
             store.report["passed"] = all(
